@@ -1,0 +1,67 @@
+:root {
+  color-scheme: light dark;
+  --page-bg: light-dark(#f8fafc, #111722);
+  --surface: light-dark(#fff, #1c2635);
+  --input-bg: light-dark(#fff, #0e131d);
+  --text: light-dark(#142332, #eef4fb);
+  --text-muted: light-dark(#53657b, #a9b6c9);
+  --text-accent: light-dark(#28564e, #c5ebdf);
+  --ink: light-dark(#086759, #8ae4d2);
+  --link: light-dark(#225c9c, #96c5ff);
+  --error: light-dark(#9b2828, #ffaaa9);
+  --divider: light-dark(#cbd4e0, rgba(170, 187, 210, .19));
+  --button-top: #52a8ff;
+  --button-mid: #1e7bff;
+  --button-base: #0e5ce6;
+  --button-text: #fff;
+  --ease: cubic-bezier(.22, 1, .36, 1);
+  font-family: system-ui, "Microsoft YaHei", sans-serif;
+  line-height: 1.6;
+}
+
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+@font-face {
+  font-family: "Syncroom Title";
+  src: url("/fonts/syncroom-title.woff2") format("woff2");
+  font-display: swap;
+}
+*, *::before, *::after { box-sizing: border-box; }
+button, input { font: inherit; }
+button { padding: 0; border: 0; color: inherit; background: transparent; cursor: pointer; }
+button:disabled { cursor: default; }
+a { color: var(--link); }
+:focus-visible { outline: 2px solid var(--link); outline-offset: 3px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  :where(button:enabled, a[href]) {
+    transition: transform 200ms var(--ease), box-shadow 220ms var(--ease);
+  }
+  @media (hover: hover) {
+    :where(button:enabled, a[href]):hover { transform: translateY(-1.5px); }
+  }
+  :where(button:enabled, a[href]):active { transform: translateY(1.5px) scale(.985); }
+}
+
+body {
+  margin: 0;
+  background: var(--page-bg);
+  color: var(--text);
+}
+
+.page-enter-active,
+.page-leave-active {
+  transition: opacity 340ms ease;
+}
+
+.page-enter-from,
+.page-leave-to {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-enter-active,
+  .page-leave-active {
+    transition: none;
+  }
+}
