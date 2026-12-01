@@ -43,16 +43,21 @@ async function request(path: string, init: RequestInit = {}) {
   }
 }
 
-async function submit(path: string, payload: unknown, signal?: AbortSignal) {
+export async function csrfToken(signal?: AbortSignal) {
   const protection = await request('/auth/csrf', { signal })
   if (!protection.ok) throw await readError(protection)
   const data: unknown = await protection.json()
   if (typeof data !== 'object' || data === null || !('csrf_token' in data) || typeof data.csrf_token !== 'string') {
     throw new Error('无法验证会话，请刷新页面重试')
   }
+  return data.csrf_token
+}
+
+async function submit(path: string, payload: unknown, signal?: AbortSignal) {
+  const token = await csrfToken(signal)
   const response = await request(path, {
     method: 'POST', signal,
-    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': data.csrf_token },
+    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': token },
     body: JSON.stringify(payload),
   })
   if (!response.ok) throw await readError(response)
