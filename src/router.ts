@@ -7,7 +7,12 @@ const AccountPage = () => import('./pages/AccountPage.vue')
 export const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
-    { path: '/', redirect: '/login' },
+    { path: '/', redirect: '/library' },
+    { path: '/library', name: 'library', component: () => import('./pages/LibraryPage.vue') },
+    { path: '/videos/:id', name: 'video', component: () => import('./pages/VideoDetailPage.vue') },
+    { path: '/me/videos/:id', name: 'manage-video', component: () => import('./pages/VideoDetailPage.vue') },
+    { path: '/admin/media', name: 'review', component: () => import('./pages/LibraryPage.vue') },
+    { path: '/me/videos', name: 'my-videos', component: () => import('./pages/MediaPage.vue') },
     { path: '/login', name: 'login', component: AccountPage },
     { path: '/register', name: 'register', component: AccountPage },
     { path: '/status', name: 'service-status', component: ServiceStatusPage },
@@ -21,7 +26,7 @@ export function loginDestination(redirect: unknown) {
       return target.fullPath
     }
   }
-  return '/status'
+  return '/library'
 }
 
 router.beforeEach(async (to) => {
@@ -32,5 +37,7 @@ router.beforeEach(async (to) => {
     // The form provides an actionable error on submit if the API is offline.
     account.user = null
   }
+  if (!account.user && (to.name === 'my-videos' || to.name === 'manage-video' || to.name === 'review' || (to.name === 'library' && to.query.scope === 'private'))) return { name: 'login', query: { redirect: to.fullPath } }
+  if (to.name === 'review' && account.user?.role === 'user') return '/library'
   if (account.user && (to.name === 'login' || to.name === 'register')) return loginDestination(to.query.redirect)
 })

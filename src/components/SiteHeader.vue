@@ -3,6 +3,7 @@ import { onMounted, onUnmounted, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { useAccountStore } from '../features/auth/account'
 import AppButton from './ui/AppButton.vue'
+import AccountIdentity from '../features/auth/AccountIdentity.vue'
 
 const router = useRouter()
 const account = useAccountStore()
@@ -48,6 +49,7 @@ async function signOut() {
         <span class="logo"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="5" stroke="currentColor" stroke-width="1.8"/><path d="m10 8 5 4-5 4z" fill="currentColor"/></svg></span>
         <b>同幕</b><span class="wordmark">Syncroom</span>
       </RouterLink>
+      <nav aria-label="主导航"><RouterLink to="/library">片库</RouterLink></nav>
       <div class="actions">
         <AppButton class="theme" variant="plain" :aria-label="isDark ? '切换为浅色' : '切换为深色'" @click="switchTheme">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
@@ -56,7 +58,9 @@ async function signOut() {
           </svg>
         </AppButton>
         <template v-if="account.user">
-          <span class="nickname">{{ account.user.nickname }}</span>
+          <RouterLink v-if="account.user.role !== 'user'" to="/admin/media">内容审核</RouterLink>
+          <RouterLink to="/me/videos">我的视频</RouterLink>
+          <AccountIdentity :key="account.user.id" :id="account.user.id" :nickname="account.user.nickname" />
           <AppButton variant="plain" :busy="busy" @click="signOut">退出</AppButton>
         </template>
         <template v-else><RouterLink to="/login">登录</RouterLink><RouterLink class="register" to="/register">注册</RouterLink></template>
@@ -69,6 +73,8 @@ async function signOut() {
 <style scoped>
 .masthead { border-bottom: 1px solid var(--divider); }
 .bar { min-height: 64px; max-width: 1640px; margin: auto; padding: 0 clamp(16px, 3vw, 48px); display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+nav { margin-right: auto; margin-left: 18px; }
+nav a { font-size: 14px; text-decoration: none; }
 .brand, .actions { display: flex; align-items: center; gap: 9px; }
 .brand, .actions a { color: var(--text); text-decoration: none; }
 .brand b { font-size: 21px; }
@@ -79,12 +85,12 @@ async function signOut() {
 .theme { width: 36px; height: 36px; color: var(--text-muted); }
 .theme svg { width: 20px; vertical-align: middle; }
 .register { padding: 4px 11px; border-radius: 8px; border: 1px solid var(--divider); }
-.nickname { overflow: hidden; max-width: 8em; text-overflow: ellipsis; white-space: nowrap; }
 p { color: var(--error); text-align: right; margin: 0 3vw 8px; }
 @media (max-width: 480px) {
   .bar { min-height: 54px; }
+  nav { display: none; }
   .actions, .brand { gap: 6px; }
-  .wordmark { font-size: 11px; }
-  .nickname { max-width: 5em; }
+  .wordmark { display: none; }
+  .actions { font-size: 12px; }
 }
 </style>

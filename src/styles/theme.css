@@ -10,6 +10,10 @@
   --link: light-dark(#225c9c, #96c5ff);
   --error: light-dark(#9b2828, #ffaaa9);
   --divider: light-dark(#cbd4e0, rgba(170, 187, 210, .19));
+  --review-label: light-dark(#725015, #ffdc99);
+  --review-bg: light-dark(#fff1ce, #443624);
+  --published-bg: light-dark(#dfefe7, #263b34);
+  --offline-bg: light-dark(#f9e4e5, #462d36);
   --button-top: #52a8ff;
   --button-mid: #1e7bff;
   --button-base: #0e5ce6;
