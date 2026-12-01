@@ -27,6 +27,7 @@ const hasError = ref(false)
 const invalid = ref('')
 const recovery = ref(false)
 const loginMode = ref<'code' | 'password'>('code')
+const canSwitchLogin = computed(() => !isRegistration.value && method.value !== 'username')
 const needsCode = computed(() => method.value !== 'username' && (isRegistration.value || loginMode.value === 'code'))
 const needsOriginalPassword = ref(false)
 const needsPassword = computed(() => isRegistration.value || !needsCode.value || needsOriginalPassword.value)
@@ -40,6 +41,12 @@ function updateCountdown() {
   remaining.value = Math.max(0, Math.ceil((until - Date.now()) / 1000))
 }
 let current: AbortController | undefined
+
+async function switchLoginMode() {
+  loginMode.value = loginMode.value === 'code' ? 'password' : 'code'
+  await nextTick()
+  document.getElementById(needsCode.value ? 'verification-code' : 'password')?.focus()
+}
 
 function resetFormState() {
   current?.abort()
@@ -188,12 +195,11 @@ async function submit() {
             <div class="input-wrap"><input id="nickname" v-model="nickname" autocomplete="nickname" placeholder="输入账号昵称"
               :readonly="busy" :aria-invalid="invalid === 'nickname'" :aria-describedby="invalid === 'nickname' ? 'feedback' : undefined" required></div>
           </div>
-          <div v-if="!isRegistration && method !== 'username'" class="login-options" role="group" aria-label="登录方式">
-            <AppButton variant="plain" :disabled="busy || sending" :aria-pressed="loginMode === 'code'" @click="loginMode = 'code'">验证码登录</AppButton>
-            <AppButton variant="plain" :disabled="busy || sending" :aria-pressed="loginMode === 'password'" @click="loginMode = 'password'">密码登录</AppButton>
-          </div>
           <div v-if="needsCode" class="field">
-            <label for="verification-code">{{ method === 'phone' ? '短信验证码' : '邮箱验证码' }}</label>
+            <div class="field-heading">
+              <label for="verification-code">{{ method === 'phone' ? '短信验证码' : '邮箱验证码' }}</label>
+              <AppButton v-if="canSwitchLogin" class="login-switch" variant="plain" :disabled="busy || sending" @click="switchLoginMode">切换密码登录</AppButton>
+            </div>
             <div class="input-wrap">
               <input id="verification-code" v-model.trim="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="输入 6 位验证码"
                 :readonly="busy" :aria-invalid="invalid === 'verification-code'" :aria-describedby="invalid === 'verification-code' ? 'feedback' : undefined">
@@ -204,7 +210,8 @@ async function submit() {
           </div>
           <div v-if="needsPassword" class="field">
             <div class="field-heading"><label for="password">密码</label>
-              <AppButton v-if="!isRegistration" variant="plain" class="recovery-link" :aria-expanded="recovery" @click="recovery = !recovery">忘记密码？</AppButton>
+              <AppButton v-if="canSwitchLogin && !needsCode" class="login-switch" variant="plain" :disabled="busy || sending" @click="switchLoginMode">切换验证码登录</AppButton>
+              <AppButton v-else-if="!isRegistration" variant="plain" class="recovery-link" :aria-expanded="recovery" @click="recovery = !recovery">忘记密码？</AppButton>
             </div>
             <div class="input-wrap">
               <input id="password" v-model="password" :type="visible ? 'text' : 'password'" :readonly="busy"
@@ -213,6 +220,7 @@ async function submit() {
               <AppButton class="eye" variant="plain" :aria-label="visible ? '隐藏密码' : '显示密码'" :aria-pressed="visible" @click="visible = !visible">
                 <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/><path v-if="visible" d="m4 3 16 18"/></svg>
               </AppButton>
+              <AppButton v-if="canSwitchLogin && !needsCode" variant="plain" class="recovery-link inline-recovery" :aria-expanded="recovery" @click="recovery = !recovery">忘记密码？</AppButton>
             </div>
             <p v-if="recovery" class="hint" role="status">请联系平台管理员核验身份，协助恢复账号。</p>
           </div>
@@ -259,9 +267,9 @@ input::placeholder { color: var(--text-muted); }
 .eye { display: grid; place-items: center; width: 40px; height: 40px; color: var(--text-muted); }
 .eye svg { width: 18px; }
 .recovery-link { color: var(--link); font-size: 12px; }
-.login-options { display: flex; gap: 16px; }
-.login-options button, .send-code { color: var(--text-muted); font-size: 13px; }
-.login-options [aria-pressed="true"], .send-code:enabled { color: var(--link); font-weight: 650; }
+.inline-recovery { margin-right: 12px; white-space: nowrap; }
+.login-switch, .send-code { color: var(--text-muted); font-size: 13px; }
+.login-switch:enabled, .send-code:enabled { color: var(--link); font-weight: 650; }
 .send-code { min-height: 42px; padding: 0 12px; white-space: nowrap; }
 .hint, #feedback { margin: 0; color: var(--text-muted); font-size: 13px; }
 #feedback.error { color: var(--error); }
