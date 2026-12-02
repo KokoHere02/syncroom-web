@@ -3,7 +3,14 @@ import { isVideo, mediaPost, read, record, type Video } from './api'
 export interface CatalogItem extends Video { provider: string; rights_source?: string }
 export interface Person { id: string; nickname: string }
 export interface MediaEvent { id: number; action: string; note: string; actor: string; at_ms: number }
-export interface Management { grants: Person[]; events: MediaEvent[]; revision: number }
+export interface RoomGrant { id: string; name: string }
+export interface Management { grants: Person[]; roomGrants: RoomGrant[]; events: MediaEvent[]; revision: number }
+function isRoomGrant(v: unknown): v is RoomGrant { return record(v) && typeof v.id === 'string' && typeof v.name === 'string' }
+export async function grantTarget(asset: string, id: string, signal: AbortSignal) {
+  const data = await get(encodeURIComponent(asset) + '/grant-room/' + encodeURIComponent(id),signal)
+  if (!isRoomGrant(data)) throw new Error('无法确认目标房间')
+  return data
+}
 
 function isItem(value: unknown): value is CatalogItem {
   return record(value) && typeof value.provider === 'string'
@@ -33,7 +40,9 @@ export async function management(id: string, review: boolean, signal: AbortSigna
   const data = await get(encodeURIComponent(id) + '/management' + (review ? '?review=1' : ''), signal)
   if (!record(data) || !Array.isArray(data.grants) || !data.grants.every(isPerson) || typeof data.revision !== 'number'
     || !Array.isArray(data.events) || !data.events.every(isEvent)) throw new Error('无法读取管理信息')
-  return { grants: data.grants, events: data.events, revision: data.revision }
+  const rooms: unknown = data.room_grants ?? []
+  if (!Array.isArray(rooms) || !rooms.every(isRoomGrant)) throw new Error('无法读取房间授权')
+  return { grants: data.grants, roomGrants: rooms, events: data.events, revision: data.revision }
 }
 export async function findRecipient(id: string, identifier: string, signal: AbortSignal) {
   const data = await mediaPost(encodeURIComponent(id) + '/recipient', { identifier }, signal)
@@ -41,6 +50,7 @@ export async function findRecipient(id: string, identifier: string, signal: Abor
   return data
 }
 export const actionLabels: Record<string, string> = {
+  grant_room: '授权房间观看', revoke_room: '撤销房间授权',
   submit: '提交审核', withdraw: '撤回公开申请或发布', publish: '通过并发布', reject: '退回投稿',
   takedown: '下架视频', grant: '授权观看', revoke: '撤销授权', delete: '删除视频', edit_withdraw: '编辑后撤回',
 }

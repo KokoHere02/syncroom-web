@@ -3,13 +3,14 @@ import { computed, onUnmounted, ref } from 'vue'
 import AppButton from '../../components/ui/AppButton.vue'
 import ConfirmDialog from '../../components/ui/ConfirmDialog.vue'
 import { mediaPost, message } from './api'
-import { actionLabels, findRecipient, type CatalogItem, type Management, type Person } from './library'
+import { actionLabels, findRecipient, grantTarget, type CatalogItem, type Management, type Person } from './library'
 
 const props = defineProps<{ item: CatalogItem; management: Management; review: boolean }>()
 const emit = defineEmits<{ changed: [action: string] }>()
 const status = computed(() => props.item.publication_status)
 const recipient = ref<Person>()
 const identifier = ref('')
+const roomId = ref('')
 const note = ref('')
 const pending = ref('')
 const target = ref<Person>()
@@ -26,6 +27,15 @@ async function lookup() {
   catch (cause) { if (!signal.signal.aborted) error.value = message(cause) }
   finally { busy.value = false }
 }
+async function lookupRoom() {
+  if (busy.value) return
+  busy.value = true; error.value = ''
+  try {
+    const room = await grantTarget(props.item.id,roomId.value,signal.signal)
+    ask('grant_room',{id:room.id,nickname:room.name})
+  } catch(e) { error.value = message(e) }
+  finally { busy.value = false }
+}
 function ask(action: string, person?: Person) {
   error.value = ''
   target.value = person
@@ -36,6 +46,8 @@ const needsNote = computed(() => ['submit', 'reject', 'takedown'].includes(pendi
 const explanation = computed(() => {
   const limit = '已签发的播放地址最长仍可使用 15 分钟。'
   switch (pending.value) {
+    case 'grant_room': return '允许「' + target.value?.nickname + '」房间的成员观看《' + props.item.title + '》。'
+    case 'revoke_room': return '撤销「' + target.value?.nickname + '」的片源观看权。' + limit
     case 'delete': return '删除《' + props.item.title + '》后将从片库移除，同时解除 ' + props.management.grants.length + ' 项用户授权。' + limit
     case 'revoke': return '撤销 ' + target.value?.nickname + ' 的定向观看权。' + limit
     case 'grant': return '允许 ' + target.value?.nickname + ' 登录后在私有片库中观看此视频。'
@@ -81,6 +93,12 @@ async function confirm() {
       </form>
       <div v-if="recipient" class="line"><span>{{ recipient.nickname }}<small>{{ recipient.id }}</small></span><AppButton variant="plain" @click="ask('grant', recipient)">授权观看</AppButton></div>
       <div v-for="person in management.grants" :key="person.id" class="line"><span>{{ person.nickname }}<small>{{ person.id }}</small></span><AppButton variant="plain" @click="ask('revoke', person)">撤销授权</AppButton></div>
+      <h2>房间观看授权</h2>
+      <form v-if="item.status === 'ready' && !item.playback_blocked && status !== 'published'" @submit.prevent="lookupRoom">
+        <label>房间 ID<input v-model.trim="roomId" required maxlength="36" placeholder="填写使用本片的房间 ID" /></label>
+        <AppButton type="submit" variant="plain" :busy="busy">确认目标房间</AppButton>
+      </form>
+      <div v-for="room in management.roomGrants" :key="room.id" class="line"><span>{{ room.name }}<small>{{ room.id }}</small></span><AppButton variant="plain" @click="ask('revoke_room',{id:room.id,nickname:room.name})">撤销房间授权</AppButton></div>
     </template>
     <p v-if="error && !pending" role="alert">{{ error }}</p>
     <details v-if="management.events.length"><summary>操作记录</summary><ul><li v-for="entry in management.events" :key="entry.id"><strong>{{ actionLabels[entry.action] ?? entry.action }}</strong> · {{ entry.actor }} · {{ new Date(entry.at_ms).toLocaleString() }}<p v-if="entry.note">{{ entry.note }}</p></li></ul></details>
