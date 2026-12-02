@@ -2,6 +2,7 @@
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import AppButton from '../components/ui/AppButton.vue'
+import CreateRoomDialog from '../features/rooms/CreateRoomDialog.vue'
 import { useAccountStore } from '../features/auth/account'
 import { message, publicationLabels } from '../features/media/api'
 import { actionLabels, detail, duration, management, type CatalogItem, type Management } from '../features/media/library'
@@ -51,6 +52,7 @@ function changed(action: string) {
           <template v-else-if="item.status === 'ready'">
             <RouterLink v-if="!account.user" :to="{ name: 'login', query: { redirect: route.fullPath } }">登录后播放</RouterLink>
             <AppButton v-else-if="!playing" @click="playing = true">{{ review ? '审核预览' : '播放视频' }}</AppButton>
+            <CreateRoomDialog v-if="!review" :preselected="item" />
           </template>
         </section>
       </div>

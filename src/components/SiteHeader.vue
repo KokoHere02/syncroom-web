@@ -60,6 +60,7 @@ async function signOut() {
         <template v-if="account.user">
           <RouterLink v-if="account.user.role !== 'user'" to="/admin/media">内容审核</RouterLink>
           <RouterLink to="/me/videos">我的视频</RouterLink>
+          <RouterLink to="/me/rooms">我的房间</RouterLink>
           <AccountIdentity :key="account.user.id" :id="account.user.id" :nickname="account.user.nickname" />
           <AppButton variant="plain" :busy="busy" @click="signOut">退出</AppButton>
         </template>
@@ -88,6 +89,8 @@ nav a { font-size: 14px; text-decoration: none; }
 p { color: var(--error); text-align: right; margin: 0 3vw 8px; }
 @media (max-width: 480px) {
   .bar { min-height: 54px; }
+  .bar,.actions { flex-wrap:wrap; }
+  .actions { min-width:0; padding:4px 0; }
   nav { display: none; }
   .actions, .brand { gap: 6px; }
   .wordmark { display: none; }

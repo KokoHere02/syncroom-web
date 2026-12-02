@@ -2,6 +2,7 @@
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import AppButton from '../components/ui/AppButton.vue'
+import CreateRoomDialog from '../features/rooms/CreateRoomDialog.vue'
 import { useAccountStore } from '../features/auth/account'
 import { message, publicationLabels } from '../features/media/api'
 import { catalog, duration, type CatalogItem } from '../features/media/library'
@@ -65,6 +66,7 @@ watch([() => route.fullPath, () => account.user?.id, retry], async (_, __, clean
           <input v-model="keyword" type="search" aria-label="搜索标题、分类或标签" maxlength="256" enterkeyhint="search" placeholder="搜索标题、分类或标签…" />
         </div>
         <RouterLink v-if="!review" class="upload" to="/me/videos">上传视频</RouterLink>
+        <CreateRoomDialog v-if="!review" />
       </form>
     </header>
     <ReviewOverview v-if="review" @filter="browse" />
@@ -77,8 +79,12 @@ watch([() => route.fullPath, () => account.user?.id, retry], async (_, __, clean
     <p v-else-if="loading" role="status">正在读取片源…</p>
     <p v-else-if="!items.length" class="empty" role="status">{{ scope === 'collection' ? '暂无合集。' : review ? '当前队列为空。' : '没有匹配的片源。' }} <RouterLink v-if="!review" :to="{ name: 'library', query: { scope: 'all' } }">查看全部片源</RouterLink></p>
     <ul v-else class="grid" :key="route.fullPath">
-      <li v-for="item in items" :key="item.id"><RouterLink :to="{ name: 'video', params: { id: item.id }, query: review ? { review: '1' } : {} }">
-        <span class="cover"><img v-if="item.has_cover" :src="'/api/v1/media/' + item.id + '/cover' + (review ? '?review=1' : '')" alt="" loading="lazy" /><span v-else class="placeholder" aria-hidden="true">▶</span><span class="badge">{{ item.category || (item.publication_status === 'published' ? '公开' : '私有') }}</span></span>
+      <li v-for="item in items" :key="item.id">
+        <RouterLink v-if="!review && item.status === 'ready' && !item.playback_blocked" :to="{ name: 'video', params: { id: item.id }, query: { create: '1' } }" :aria-label="'用《' + item.title + '》建房共学'">
+          <span class="cover"><img v-if="item.has_cover" :src="'/api/v1/media/' + item.id + '/cover'" alt="" loading="lazy" /><span v-else class="placeholder" aria-hidden="true">▶</span><span class="badge">{{ item.category || (item.publication_status === 'published' ? '公开' : '私有') }}</span></span>
+        </RouterLink>
+        <RouterLink :to="{ name: 'video', params: { id: item.id }, query: review ? { review: '1' } : {} }">
+        <span v-if="review || item.status !== 'ready' || item.playback_blocked" class="cover"><img v-if="item.has_cover" :src="'/api/v1/media/' + item.id + '/cover' + (review ? '?review=1' : '')" alt="" loading="lazy" /><span v-else class="placeholder" aria-hidden="true">▶</span><span class="badge">{{ item.category || (item.publication_status === 'published' ? '公开' : '私有') }}</span></span>
         <span class="caption"><strong>{{ item.title }}</strong><small>{{ item.provider }} · {{ duration(item.duration_ms) }}</small></span>
         <span v-if="review" class="state" :data-state="item.publication_status">{{ publicationLabels[item.publication_status] }}</span>
         <span v-if="review" class="review-link">查看投稿 ›</span>
@@ -135,7 +141,7 @@ nav { gap: 18px; margin-top: 28px; }
 @media (max-width:760px) { .grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap:22px 13px; } .filters { margin: 18px 0; } }
 @media (max-width:560px) {
   .shelf { padding: 35px 16px 40px; } .shelf-head { align-items: stretch; flex-direction: column; gap: 14px; }
-  .tools { width: 100%; --tool-height: 44px; } .search { width: auto; min-width: 0; flex: 1; }
+  .tools { width: 100%; flex-wrap:wrap; --tool-height: 44px; } .search { width: auto; min-width: 110px; flex: 1; }
   .search input { font-size: 16px; } .search-submit { width: 38px; height: 38px; }
   .tabs { padding: 4px; gap: 4px; } .tabs button { padding: 8px 12px; }
   .review .cover { display: none; } .review li a { gap: 8px; } strong { font-size: 13px; }

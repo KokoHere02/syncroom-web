@@ -5,9 +5,9 @@ import SiteHeader from './components/SiteHeader.vue'
 
 <template>
   <SiteHeader />
-  <RouterView v-slot="{ Component }">
+  <RouterView v-slot="{ Component, route }">
     <Transition name="page" mode="out-in" appear>
-      <component :is="Component" />
+      <component :is="Component" :key="route.name === 'room' || route.name === 'invite' ? route.path : undefined" />
     </Transition>
   </RouterView>
 </template>
