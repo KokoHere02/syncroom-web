@@ -1,0 +1,15 @@
+.room-page { max-width: 1180px; margin: auto; padding: 32px clamp(16px,4vw,52px) 64px; overflow-wrap: anywhere; }
+.room-page h1,.room-dialog h2 { margin: 6px 0 16px; }
+.room-page h2 { font-size: 18px; }
+.room-page section { margin: 22px 0; }
+.room-page .row,.room-form footer { display:flex; flex-wrap:wrap; align-items:center; gap:12px; }
+.room-page .list { list-style:none; padding:0; }
+.room-page .list li { border-bottom:1px solid var(--divider); padding:12px 0; display:flex; align-items:center; flex-wrap:wrap; gap:12px; }
+.room-page .muted,.room-dialog p { color:var(--text-muted); }
+.room-page [role=alert],.room-dialog [role=alert] { color:var(--error); }
+.room-form label { display:block; margin-top:14px; }
+.room-form input,.room-form textarea { display:block; width:100%; max-width:100%; padding:10px 12px; border:1px solid var(--divider); border-radius:13px; font:inherit; color:var(--text); background:var(--input-bg); }
+.room-form input[type=checkbox] { display:inline; width:auto; }
+.room-form footer { margin-top:18px; justify-content:flex-end; }
+.room-overlay { position:fixed; inset:0; z-index:10; background:#070b11a8; }
+.room-dialog { position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); z-index:11; width:min(450px,94vw); max-height:88dvh; overflow:auto; background:var(--surface); color:var(--text); padding:24px; border:1px solid var(--divider); border-radius:15px; }

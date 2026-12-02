@@ -1,14 +1,22 @@
 <script setup lang="ts">
 import { DialogClose, DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
 import AppButton from './AppButton.vue'
-defineProps<{ open: boolean; title: string; description: string; busy: boolean }>()
+import { watch } from 'vue'
+const props = defineProps<{ open: boolean; title: string; description: string; busy: boolean }>()
+let trigger: HTMLElement | null = null
+watch(() => props.open, open => {
+  if (open) trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null
+}, { flush: 'sync' })
+function restoreFocus(event: Event) {
+  if (trigger?.isConnected) { event.preventDefault(); trigger.focus() }
+}
 defineEmits<{ 'update:open': [value: boolean]; confirm: [] }>()
 </script>
 <template>
   <DialogRoot :open="open" @update:open="!busy && $emit('update:open', $event)">
     <DialogPortal>
       <DialogOverlay class="overlay" />
-      <DialogContent class="dialog">
+      <DialogContent class="dialog" @close-auto-focus="restoreFocus">
         <DialogTitle class="title">{{ title }}</DialogTitle>
         <DialogDescription class="description">{{ description }}</DialogDescription>
         <slot />
