@@ -3,7 +3,7 @@ import { computed, nextTick, onUnmounted, reactive, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import AppButton from '../components/ui/AppButton.vue'
 import LessonPreview from '../features/auth/LessonPreview.vue'
-import { ContactPasswordRequired, useAccountStore, type LoginMethod } from '../features/auth/account'
+import { ContactPasswordRequired, RegistrationRequired, useAccountStore, type LoginMethod } from '../features/auth/account'
 import { loginDestination } from '../router'
 
 const methods = {
@@ -155,6 +155,15 @@ async function submit() {
       await router.replace(loginDestination(route.query.redirect))
     }
   } catch (error) {
+    if (!controller.signal.aborted && error instanceof RegistrationRequired) {
+      const verifiedCode = code.value
+      await router.push({ name: 'register', query: route.query })
+      code.value = verifiedCode
+      feedback.value = error.message
+      await nextTick()
+      document.getElementById('nickname')?.focus()
+      return
+    }
     if (!controller.signal.aborted && error instanceof ContactPasswordRequired) {
       needsOriginalPassword.value = true
       showError(error.message, 'password')
@@ -224,7 +233,7 @@ async function submit() {
             </div>
             <p v-if="recovery" class="hint" role="status">请联系平台管理员核验身份，协助恢复账号。</p>
           </div>
-          <p v-if="feedback" id="feedback" role="status" :class="{ error: hasError }">{{ feedback }}</p>
+          <p v-if="feedback" id="feedback" role="status" :class="{ error: hasError }">{{ feedback }} <RouterLink v-if="hasError && !isRegistration" :to="{ name: 'register', query: route.query }">注册新账号</RouterLink></p>
           <AppButton type="submit" :busy="busy" :disabled="sending">{{ busy ? '正在提交…' : isRegistration ? '注册账号' : '登录' }}</AppButton>
         </form>
       </div>

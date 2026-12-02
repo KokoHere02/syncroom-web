@@ -22,11 +22,13 @@ function isUser(data: unknown): data is User {
 }
 
 export class ContactPasswordRequired extends Error {}
+export class RegistrationRequired extends Error {}
 
 async function readError(response: Response) {
   const data: unknown = await response.json().catch(() => null)
   if (typeof data === 'object' && data !== null && 'message' in data && typeof data.message === 'string') {
     if ('code' in data && data.code === 'CONTACT_PASSWORD_REQUIRED') return new ContactPasswordRequired(data.message)
+    if ('code' in data && data.code === 'REGISTRATION_REQUIRED') return new RegistrationRequired(data.message)
     return new Error(data.message)
   }
   return new Error('账号服务暂时不可用，请稍后重试')
