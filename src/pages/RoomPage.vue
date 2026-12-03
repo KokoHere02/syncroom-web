@@ -5,6 +5,7 @@ import AppButton from '../components/ui/AppButton.vue'
 import ConfirmDialog from '../components/ui/ConfirmDialog.vue'
 import { useAccountStore } from '../features/auth/account'
 import { capabilities } from '../features/rooms/api'
+import RoomMediaPicker from '../features/rooms/RoomMediaPicker.vue'
 import RoomDeparture from '../features/rooms/RoomDeparture.vue'
 import MemberActions from '../features/rooms/MemberActions.vue'
 import PermissionHistory from '../features/rooms/PermissionHistory.vue'
@@ -13,7 +14,7 @@ import { useRoomSession } from '../features/rooms/useRoomSession'
 import { message } from '../features/media/api'
 import '../features/rooms/rooms.css'
 const id = String(useRoute().params.id)
-const { snapshot,connection,error,send } = useRoomSession(id)
+const { snapshot,connection,error,send,control,clock } = useRoomSession(id)
 const owner = computed(() => snapshot.value?.self.role === 'owner')
 const live = computed(() => connection.value === '已连接')
 const modal = ref<'settings' | ''>('')
@@ -87,10 +88,11 @@ async function confirm() {
       </header>
       <div ref="desk" class="columns" :style="{ '--watch-width': watchWidth + '%' }">
         <div class="watch-pane">
-          <RoomPlayer v-if="snapshot.self.can_watch && snapshot.media_version_id" :key="snapshot.media_version_id" :room-id="id" :video="{ title:snapshot.title,version_id:snapshot.media_version_id }"/>
+          <RoomPlayer v-if="snapshot.self.can_watch && snapshot.media_version_id" :key="snapshot.media_version_id + '/' + snapshot.media_epoch" :room-id="id" :sync="{room:snapshot,live,clock,control}" :video="{ title:snapshot.title,version_id:snapshot.media_version_id }"/>
           <div v-else class="unavailable"><strong>当前片源不可观看</strong><p>请联系片源所有者获取观看权</p></div>
           <div class="watch-meta">
             <div class="film-caption"><small>当前片源</small><h2>{{ snapshot.title || '片源不可用' }}</h2></div>
+            <RoomMediaPicker v-if="owner && snapshot.status === 'active' && snapshot.media_epoch" :room="snapshot" :live="live" :send="send" />
             <details><summary>房间信息</summary><p>房间 ID · {{ id }}</p></details>
           </div>
         </div>

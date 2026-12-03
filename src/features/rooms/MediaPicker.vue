@@ -4,6 +4,7 @@ import { ComboboxRoot, ComboboxInput, ComboboxContent, ComboboxItem, ComboboxAnc
 import { catalog, type CatalogItem } from '../media/library'
 import { message } from '../media/api'
 import AppButton from '../../components/ui/AppButton.vue'
+const props = defineProps<{roomId?:string}>()
 const selected = defineModel<CatalogItem>()
 const query = ref('')
 const page = ref(1)
@@ -13,13 +14,15 @@ const loading = ref(false)
 const error = ref('')
 const retry = ref(0)
 watch(query, () => { page.value = 1 })
-watch([query,page,retry], async (_,__,cleanup) => {
+watch([query,page,retry,() => props.roomId], async (_,__,cleanup) => {
   const ctrl = new AbortController()
   cleanup(() => ctrl.abort())
   loading.value = true
   items.value = []; error.value = ''; more.value = false
   try {
-    const result = await catalog(new URLSearchParams({scope:'all',q:query.value,page:String(page.value)}),ctrl.signal)
+    const params = new URLSearchParams({scope:'all',q:query.value,page:String(page.value)})
+    if (props.roomId) params.set('room_id', props.roomId)
+    const result = await catalog(params,ctrl.signal)
     if (!ctrl.signal.aborted) { items.value = result.items.filter(i => i.status === 'ready' && !i.playback_blocked); more.value = result.more }
   } catch (e) { if (!ctrl.signal.aborted) error.value = message(e) }
   finally { if (!ctrl.signal.aborted) loading.value = false }
