@@ -7,8 +7,26 @@ export interface Settings {
   capacity: number
   join_policy: string
 }
-export interface Member { user_id: string; nickname: string; presence: string }
+export const capabilities = [
+  { key: 'play_pause', label: '播放与暂停' }, { key: 'seek', label: '拖动进度' },
+  { key: 'rate', label: '修改倍速' }, { key: 'annotate', label: '画面批注' },
+] as const
+export interface Grant { grant_seq: number; expires_at_ms?: number }
+export interface Member {
+  user_id: string; nickname: string; presence: string; membership_version: number
+  grants?: Record<string, Grant>
+}
+function isGrants(v: unknown): v is Record<string, Grant> {
+  return record(v) && Object.values(v).every(g => record(g) && fields(g, [], ['grant_seq'])
+    && (g.expires_at_ms === undefined || Number.isSafeInteger(g.expires_at_ms)))
+}
+function isMember(v: unknown): v is Member {
+  return record(v) && fields(v, ['user_id','nickname','presence'], ['membership_version'])
+    && (v.grants === undefined || isGrants(v.grants))
+}
+export interface InviteRules { valid_hours: number; max_uses: number }
 export interface Snapshot extends Settings {
+  invite_rules?: InviteRules
   media_access: string
   media_version_id?: string
   share_target?: { asset_id: string; revision: number }
@@ -18,8 +36,10 @@ export interface Snapshot extends Settings {
   status: string
   last_seq: number
   settings_version: number
+  server_time_ms: number
   members: Member[]
-  self: { role: string; can_watch: boolean; capabilities: Record<string, boolean>; reason: string }
+  banned?: Member[]
+  self: { membership_version: number; grants: Record<string, Grant>; role: string; can_watch: boolean; capabilities: Record<string, boolean>; reason: string }
 }
 export interface Ack { type: 'ack'; command_id: string; room_id: string; seq: number; settings_version: number; invite_id?: string }
 export interface Invite { invite_id: string; token?: string; expires_at_ms: number; used_count: number; max_uses: number; status: string; revoked: boolean }
@@ -28,15 +48,28 @@ function fields(v: Record<string, unknown>, strings: string[], numbers: string[]
   return strings.every(k => typeof v[k] === 'string') && numbers.every(k => Number.isSafeInteger(v[k]))
 }
 export function isSnapshot(v: unknown): v is Snapshot {
-  return record(v) && fields(v, ['id','name','description','join_policy','status','owner_id','title'], ['last_seq','settings_version','capacity'])
+  return record(v) && fields(v, ['id','name','description','join_policy','status','owner_id','title'], ['last_seq','settings_version','capacity','server_time_ms'])
+    && (v.invite_rules === undefined || (record(v.invite_rules) && fields(v.invite_rules, [], ['valid_hours','max_uses'])))
     && typeof v.media_access === 'string' && (v.media_version_id === undefined || typeof v.media_version_id === 'string')
     && (v.share_target === undefined || (record(v.share_target) && fields(v.share_target,['asset_id'],['revision'])))
-    && Array.isArray(v.members) && v.members.every((m: unknown) => record(m) && fields(m,['user_id','nickname','presence']))
-    && record(v.self) && fields(v.self,['role','reason']) && typeof v.self.can_watch === 'boolean' && record(v.self.capabilities)
+    && Array.isArray(v.members) && v.members.every(isMember) && (v.banned === undefined || (Array.isArray(v.banned) && v.banned.every(isMember)))
+    && record(v.self) && fields(v.self,['role','reason'],['membership_version']) && isGrants(v.self.grants) && typeof v.self.can_watch === 'boolean' && record(v.self.capabilities)
     && Object.values(v.self.capabilities).every(x => typeof x === 'boolean')
 }
 export function isAck(v: unknown): v is Ack {
   return record(v) && v.type === 'ack' && fields(v,['command_id','room_id'],['seq','settings_version']) && (v.invite_id === undefined || typeof v.invite_id === 'string')
+}
+export interface Change {
+  seq: number; actor_name: string; target_name: string; action: string; capability?: string
+  effective_at_ms: number; after: unknown
+}
+export async function permissionHistory(id: string, before: number, signal: AbortSignal) {
+  const data = await request('/rooms/' + id + '/permission-changes' + (before ? '?before=' + before : ''), signal)
+  if (!record(data) || !Array.isArray(data.items) || !data.items.every((c: unknown): c is Change =>
+    record(c) && fields(c, ['actor_name','target_name','action'], ['seq','effective_at_ms'])
+    && (c.capability === undefined || typeof c.capability === 'string'))
+    || (data.next_cursor !== undefined && typeof data.next_cursor !== 'number')) throw new Error('变更记录格式有误')
+  return {items: data.items, next: data.next_cursor ?? 0}
 }
 export class RoomError extends Error {
   constructor(message: string, readonly status: number) { super(message) }
