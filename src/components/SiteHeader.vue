@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
-import { RouterLink, useRouter } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useAccountStore } from '../features/auth/account'
 import AppButton from './ui/AppButton.vue'
 import AccountIdentity from '../features/auth/AccountIdentity.vue'
 
+const route = useRoute()
 const router = useRouter()
 const account = useAccountStore()
 const media = window.matchMedia('(prefers-color-scheme: dark)')
@@ -49,7 +50,13 @@ async function signOut() {
         <span class="logo"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="5" stroke="currentColor" stroke-width="1.8"/><path d="m10 8 5 4-5 4z" fill="currentColor"/></svg></span>
         <b>同幕</b><span class="wordmark">Syncroom</span>
       </RouterLink>
-      <nav aria-label="主导航"><RouterLink to="/library">片库</RouterLink></nav>
+      <nav aria-label="主导航">
+        <RouterLink to="/library">片库</RouterLink>
+        <template v-if="account.user">
+          <RouterLink to="/me/rooms" :class="{ current:route.name === 'room' }">我的房间</RouterLink>
+          <RouterLink to="/me/videos" :class="{ current:route.name === 'manage-video' }">我的视频</RouterLink>
+        </template>
+      </nav>
       <div class="actions">
         <AppButton class="theme" variant="plain" :aria-label="isDark ? '切换为浅色' : '切换为深色'" @click="switchTheme">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
@@ -59,8 +66,6 @@ async function signOut() {
         </AppButton>
         <template v-if="account.user">
           <RouterLink v-if="account.user.role !== 'user'" to="/admin/media">内容审核</RouterLink>
-          <RouterLink to="/me/videos">我的视频</RouterLink>
-          <RouterLink to="/me/rooms">我的房间</RouterLink>
           <AccountIdentity :key="account.user.id" :id="account.user.id" :nickname="account.user.nickname" />
           <AppButton variant="plain" :busy="busy" @click="signOut">退出</AppButton>
         </template>
@@ -74,8 +79,9 @@ async function signOut() {
 <style scoped>
 .masthead { border-bottom: 1px solid var(--divider); }
 .bar { min-height: 64px; max-width: 1640px; margin: auto; padding: 0 clamp(16px, 3vw, 48px); display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-nav { margin-right: auto; margin-left: 18px; }
-nav a { font-size: 14px; text-decoration: none; }
+nav { display:flex; align-items:center; gap:18px; margin-right: auto; margin-left: 18px; }
+nav a { padding:9px 0; color:var(--text-muted); font-size:14px; text-decoration:none; border-bottom:2px solid transparent; }
+nav a.router-link-active, nav a.current { color:var(--text); border-color:var(--link); font-weight:650; }
 .brand, .actions { display: flex; align-items: center; gap: 9px; }
 .brand, .actions a { color: var(--text); text-decoration: none; }
 .brand b { font-size: 21px; }
@@ -87,13 +93,13 @@ nav a { font-size: 14px; text-decoration: none; }
 .theme svg { width: 20px; vertical-align: middle; }
 .register { padding: 4px 11px; border-radius: 8px; border: 1px solid var(--divider); }
 p { color: var(--error); text-align: right; margin: 0 3vw 8px; }
-@media (max-width: 480px) {
-  .bar { min-height: 54px; }
-  .bar,.actions { flex-wrap:wrap; }
-  .actions { min-width:0; padding:4px 0; }
-  nav { display: none; }
-  .actions, .brand { gap: 6px; }
-  .wordmark { display: none; }
-  .actions { font-size: 12px; }
+@media (max-width: 780px) {
+  .bar { display:grid; grid-template-columns:auto minmax(0,1fr); padding:6px 15px 0; gap:0 8px; }
+  .brand { grid-area:1 / 1; }
+  .actions { grid-area:1 / 2; justify-content:flex-end; flex-wrap:wrap; gap:7px; font-size:12px; }
+  nav { grid-area:2 / 1 / 3 / -1; margin:0; gap:16px; }
+  nav a { font-size:13px; padding:4px 0 6px; }
+  .wordmark { font-size:12px; }
 }
+@media(max-width:360px) { .wordmark { display:none; } }
 </style>

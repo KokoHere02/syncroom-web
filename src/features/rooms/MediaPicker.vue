@@ -40,9 +40,10 @@ watch([query,page,retry], async (_,__,cleanup) => {
 </template>
 <style scoped>
 .picker { position:relative; }
-.anchor { display:flex; align-items:center; }
-.anchor button { padding:8px; color:var(--text); background:transparent; border:0; }
-.options { border:1px solid var(--divider); border-radius:10px; max-height:190px; overflow:auto; background:var(--surface); }
+.anchor { position:relative; }
+.anchor input { padding-inline-end:40px; }
+.anchor button { position:absolute; inset:0 4px 0 auto; padding:8px; color:var(--text); background:transparent; border:0; }
+.options { position:absolute; inset-inline:0; top:100%; z-index:2; margin-top:3px; border:1px solid var(--divider); border-radius:10px; max-height:190px; overflow:auto; background:var(--surface); }
 .option,p { padding:8px 12px; overflow-wrap:anywhere; }
-.option[data-highlighted] { background:var(--input-bg); color:var(--link); }
+.option[data-highlighted] { background:var(--page-bg); color:var(--link); }
 </style>

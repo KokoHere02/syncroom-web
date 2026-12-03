@@ -48,13 +48,19 @@ async function create() {
   <DialogRoot :open="open" @update:open="change">
     <DialogTrigger as-child><AppButton>建房共学</AppButton></DialogTrigger>
     <DialogPortal><DialogOverlay class="room-overlay"/><DialogContent class="room-dialog room-form">
-      <DialogTitle>选片建房</DialogTitle><DialogDescription>选择本次共学的视频，创建后即可邀请成员。</DialogDescription>
+      <div class="dialog-heading"><DialogTitle>建房共学</DialogTitle><DialogClose as-child><AppButton variant="plain" aria-label="关闭建房窗口" :disabled="busy">×</AppButton></DialogClose></div>
+      <DialogDescription>选择片源，为这次共学起个名字。</DialogDescription>
       <form @submit.prevent="create">
         <MediaPicker v-model="selected"/>
         <label>房间名称<input v-model="name" required maxlength="100" /></label>
         <p v-if="error" role="alert">{{ error }} <RouterLink to="/me/rooms">我的房间</RouterLink></p>
-        <footer><DialogClose as-child><AppButton variant="plain" :disabled="busy">取消</AppButton></DialogClose><AppButton type="submit" :busy="busy" :disabled="!selected || !name.trim()">创建房间</AppButton></footer>
+        <footer><DialogClose as-child><AppButton variant="plain" :disabled="busy">取消</AppButton></DialogClose><AppButton type="submit" :busy="busy" :disabled="!selected || !name.trim()">创建并进入房间</AppButton></footer>
       </form>
     </DialogContent></DialogPortal>
   </DialogRoot>
 </template>
+<style scoped>
+.dialog-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.dialog-heading h2 { margin:0; font-size:20px; }
+.dialog-heading button { width:32px; height:32px; font-size:20px; line-height:1; border-radius:8px; border:1px solid var(--divider); }
+</style>
