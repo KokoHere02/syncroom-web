@@ -8,6 +8,36 @@ export function useRoomSession(id: string) {
   const error = ref('')
   const life = new AbortController()
   const attempt = commandAttempt()
+  const clock = ref({ offset: 0, rtt: -1 })
+  const samples: {offset: number; rtt: number}[] = []
+  let lastPing = 0
+  let lastFrameAt = 0
+  let clockTimer: ReturnType<typeof setInterval> | undefined
+  function ping() {
+    if (socket?.readyState !== WebSocket.OPEN) return
+    if (Date.now() - lastFrameAt > 30000) {
+      const expired = socket
+      disconnected(expired)
+      expired.close()
+      return
+    }
+    lastPing = performance.now()
+    socket.send(JSON.stringify({type:'clock.ping',client_ms:lastPing}))
+  }
+  function wake() {
+    if (document.hidden) return
+    samples.length = 0
+    ping()
+  }
+  function sample(frame: Record<string, unknown>) {
+    if (frame.client_ms !== lastPing || typeof frame.received_ms !== 'number' || typeof frame.sent_ms !== 'number') return
+    const received = performance.now()
+    const rtt = Math.max(0, received - lastPing - (frame.sent_ms - frame.received_ms))
+    samples.push({ rtt, offset: ((frame.received_ms - lastPing) + (frame.sent_ms - received)) / 2 })
+    if (samples.length > 6) samples.shift()
+    if (samples.length < 3) ping()
+    clock.value = samples.reduce((best,s) => s.rtt < best.rtt ? s : best)
+  }
   let socket: WebSocket | undefined
   let retry: ReturnType<typeof setTimeout>
   let terminal = false
@@ -27,6 +57,7 @@ export function useRoomSession(id: string) {
       return false
     }
     seenVersion = data.self.membership_version
+    if (!samples.length) clock.value = { offset:data.server_time_ms - performance.now(), rtt:-1 }
     snapshot.value = data
     clearTimeout(expiryTimer)
     const start = performance.now()
@@ -52,6 +83,14 @@ export function useRoomSession(id: string) {
     retry = setTimeout(connect,delay)
     delay = Math.min(10000, delay * 2)
   }
+  function disconnected(ws:WebSocket) {
+    if (ws !== socket) return
+    clearInterval(clockTimer)
+    samples.length = 0
+    socket = undefined
+    pending?.reject(new Error('连接中断，请重试以确认结果'))
+    schedule()
+  }
   async function connect() {
     try {
       const data = await request('/rooms/' + id + '/snapshot', life.signal)
@@ -65,11 +104,21 @@ export function useRoomSession(id: string) {
       url.searchParams.set('last_seq',String(data.last_seq))
       const ws = new WebSocket(url)
       socket = ws
+      samples.length = 0
+      ws.onopen = () => {
+        if (ws !== socket || life.signal.aborted) return
+        lastFrameAt = Date.now()
+        ping()
+        clearInterval(clockTimer)
+        clockTimer = setInterval(ping, 10000)
+      }
       ws.onmessage = event => {
         if (ws !== socket || life.signal.aborted) return
         try {
           const frame: unknown = JSON.parse(event.data)
           if (!record(frame)) throw new Error()
+          lastFrameAt = Date.now()
+          if (frame.type === 'clock.pong') { sample(frame); return }
           if (frame.type === 'membership.ended' && typeof frame.message === 'string') {
             terminate(frame.message)
             ws.close()
@@ -83,17 +132,12 @@ export function useRoomSession(id: string) {
             if (isAck(frame)) { attempt.clear(); pending.resolve(frame) }
             else if (frame.type === 'error' && typeof frame.message === 'string') {
               if (frame.code !== 'ROOM_UNAVAILABLE') attempt.clear()
-              pending.reject(new RoomError(frame.message, frame.code === 'ROOM_UNAVAILABLE' ? 503 : 409))
+              pending.reject(new RoomError(frame.message, frame.code === 'ROOM_UNAVAILABLE' ? 503 : 409, typeof frame.code === 'string' ? frame.code : undefined))
             }
           }
         } catch { ws.close() }
       }
-      ws.onclose = () => {
-        if (ws !== socket) return
-        socket = undefined
-        pending?.reject(new Error('连接中断，请重试以确认结果'))
-        schedule()
-      }
+      ws.onclose = () => disconnected(ws)
     } catch (cause) {
       if (life.signal.aborted) return
       error.value = message(cause)
@@ -113,18 +157,52 @@ export function useRoomSession(id: string) {
         ws.send(JSON.stringify(command))
       })
     } catch (cause) {
-      if (['room.end','member.leave','room.owner.transfer'].includes(type) && !life.signal.aborted
+      if ((type.startsWith('playback.') || ['room.media.change','room.end','member.leave','room.owner.transfer'].includes(type)) && !life.signal.aborted
         && !(cause instanceof RoomError && cause.status < 500)) {
         try {
           const receipt = await request('/rooms/' + id + '/commands/' + command.command_id, life.signal)
           if (isAck(receipt) && receipt.room_id === id && receipt.command_id === command.command_id) { attempt.clear(); return receipt }
         } catch { /* The original error describes the submitted action. */ }
       }
+      if (type.startsWith('playback.')) attempt.clear()
       throw cause
     } finally { clearTimeout(timer); pending = undefined }
   }
-  onMounted(connect)
+  // Keep the latest unsent seek within each consecutive group of drags.
+  type Intent = { kind: string; payload: object; ws: WebSocket; epoch: number; resolve: () => void; reject: (cause: unknown) => void }
+  const queue: Intent[] = []
+  let draining = false
+  async function drain() {
+    if (draining) return
+    draining = true
+    try {
+      while (queue.length) {
+        const intent = queue.shift()!
+        if (intent.ws !== socket || socket.readyState !== WebSocket.OPEN || snapshot.value?.media_epoch !== intent.epoch) {
+          intent.reject(new Error('房间状态已变化，请重新操作'))
+          continue
+        }
+        try { await send(intent.kind,intent.payload); intent.resolve() }
+        catch (cause) { intent.reject(cause) }
+      }
+    } finally { draining = false }
+  }
+  function control(kind: string, payload: object = {}) {
+    const room = snapshot.value
+    if (!room?.playback || !socket || connection.value !== '已连接') return Promise.reject(new Error('请等待房间同步'))
+    const ws = socket
+    const epoch = room.playback.media_epoch
+    return new Promise<void>((resolve,reject) => {
+      const last = queue[queue.length-1]
+      if (kind === 'playback.seek' && last?.kind === kind && last.epoch === epoch && last.ws === ws) queue.pop()?.resolve()
+      queue.push({ws, epoch, kind, payload:{...payload, media_version_id:room.media_version_id, media_epoch:epoch}, resolve,reject})
+      void drain()
+    })
+  }
+  onMounted(() => { document.addEventListener('visibilitychange',wake); void connect() })
   onUnmounted(() => {
+    document.removeEventListener('visibilitychange',wake)
+    clearInterval(clockTimer)
     life.abort()
     clearTimeout(expiryTimer)
     clearTimeout(retry)
@@ -132,5 +210,5 @@ export function useRoomSession(id: string) {
     socket?.close()
     socket = undefined
   })
-  return {snapshot,connection,error,send}
+  return {snapshot,connection,error,send,control,clock}
 }

@@ -25,7 +25,23 @@ function isMember(v: unknown): v is Member {
     && (v.grants === undefined || isGrants(v.grants))
 }
 export interface InviteRules { valid_hours: number; max_uses: number }
+export interface Playback {
+  media_version_id: string
+  media_epoch: number
+  playback_version: number
+  position_ms: number
+  anchor_server_ms: number
+  duration_ms: number
+  playing: boolean
+  rate: number
+}
+function isPlayback(v: unknown): v is Playback {
+  return record(v) && fields(v, ['media_version_id'], ['media_epoch','playback_version','position_ms','anchor_server_ms','duration_ms'])
+    && typeof v.playing === 'boolean' && typeof v.rate === 'number' && Number.isFinite(v.rate) && v.rate > 0
+}
 export interface Snapshot extends Settings {
+  media_epoch?: number
+  playback?: Playback
   invite_rules?: InviteRules
   media_access: string
   media_version_id?: string
@@ -49,6 +65,8 @@ function fields(v: Record<string, unknown>, strings: string[], numbers: string[]
 }
 export function isSnapshot(v: unknown): v is Snapshot {
   return record(v) && fields(v, ['id','name','description','join_policy','status','owner_id','title'], ['last_seq','settings_version','capacity','server_time_ms'])
+    && (v.media_epoch === undefined || Number.isSafeInteger(v.media_epoch))
+    && (v.playback === undefined || (isPlayback(v.playback) && v.playback.media_epoch === v.media_epoch && v.playback.media_version_id === v.media_version_id))
     && (v.invite_rules === undefined || (record(v.invite_rules) && fields(v.invite_rules, [], ['valid_hours','max_uses'])))
     && typeof v.media_access === 'string' && (v.media_version_id === undefined || typeof v.media_version_id === 'string')
     && (v.share_target === undefined || (record(v.share_target) && fields(v.share_target,['asset_id'],['revision'])))
@@ -72,7 +90,7 @@ export async function permissionHistory(id: string, before: number, signal: Abor
   return {items: data.items, next: data.next_cursor ?? 0}
 }
 export class RoomError extends Error {
-  constructor(message: string, readonly status: number) { super(message) }
+  constructor(message: string, readonly status: number, readonly code?: string) { super(message) }
 }
 export async function request(path: string, signal: AbortSignal, body?: object) {
   const headers = new Headers()
