@@ -4,9 +4,11 @@ import { useRoute } from 'vue-router'
 import AppButton from '../components/ui/AppButton.vue'
 import ConfirmDialog from '../components/ui/ConfirmDialog.vue'
 import { useAccountStore } from '../features/auth/account'
-import { capabilities } from '../features/rooms/api'
+import { capabilities, type Member } from '../features/rooms/api'
 import RoomMediaPicker from '../features/rooms/RoomMediaPicker.vue'
 import RoomDeparture from '../features/rooms/RoomDeparture.vue'
+import RoomChat from '../features/rooms/RoomChat.vue'
+import type { ChatAnchor } from '../features/rooms/useRoomChat'
 import MemberActions from '../features/rooms/MemberActions.vue'
 import PermissionHistory from '../features/rooms/PermissionHistory.vue'
 import RoomInvites from '../features/rooms/RoomInvites.vue'
@@ -14,7 +16,7 @@ import { useRoomSession } from '../features/rooms/useRoomSession'
 import { message } from '../features/media/api'
 import '../features/rooms/rooms.css'
 const id = String(useRoute().params.id)
-const { snapshot,connection,error,send,control,clock } = useRoomSession(id)
+const { snapshot,connection,error,send,control,clock,chat,managementSeq } = useRoomSession(id)
 const owner = computed(() => snapshot.value?.self.role === 'owner')
 const live = computed(() => connection.value === '已连接')
 const modal = ref<'settings' | ''>('')
@@ -26,15 +28,36 @@ const memberNotice = ref('')
 const RoomPlayer = defineAsyncComponent(() => import('../features/media/RoomPlayer.vue'))
 const account = useAccountStore()
 const invitePanel = ref<InstanceType<typeof RoomInvites>>()
-const tab = ref('members')
+const player = ref<InstanceType<typeof RoomPlayer>>()
+function readPosition() { return player.value?.readPosition() }
+async function locate(anchor:ChatAnchor) {
+  const room = snapshot.value
+  if (!room?.self.can_watch || room.media_version_id !== anchor.media_version_id || room.media_epoch !== anchor.media_epoch) throw new Error('片源已变化，请查看当前讨论')
+  if (room.status === 'ended') {
+    if (!player.value) throw new Error('请等待视频就绪后定位')
+    player.value.locateLocal(anchor.position_ms)
+  } else {
+    if (!room.self.capabilities.seek) throw new Error('需要房主授予拖动进度权限')
+    await control('playback.seek',{position_ms:anchor.position_ms})
+  }
+}
+const tab = ref('chat')
 const tabs = computed(() => [
-  {key:'members',name:'成员'}, {key:'rights',name:'我的权限'},
+  {key:'chat',name:'讨论'}, {key:'members',name:'成员'},
   ...(owner.value && snapshot.value?.status === 'active' ? [{key:'invites',name:'邀请'}] : []),
   ...(owner.value ? [{key:'history',name:'变更记录'}] : []),
 ])
 watch(tabs, items => { if (!items.some(item => item.key === tab.value)) tab.value = 'members' })
 const members = computed(() => [...(snapshot.value?.members ?? [])].sort((a,b) =>
   Number(b.user_id === snapshot.value?.owner_id) - Number(a.user_id === snapshot.value?.owner_id)))
+
+function permissionTags(member: Member) {
+  const room = snapshot.value
+  if (!room || member.user_id === room.owner_id) return []
+  const grants = member.user_id === account.user?.id ? room.self.grants
+    : owner.value && room.status === 'ended' ? member.grants : undefined
+  return capabilities.filter(({key}) => grants?.[key])
+}
 
 const desk = ref<HTMLElement>()
 const watchWidth = ref(68)
@@ -43,12 +66,6 @@ function resize(event: PointerEvent) {
   if (box && (event.currentTarget as HTMLElement).hasPointerCapture(event.pointerId)) {
     watchWidth.value = Math.min(76, Math.max(50, (event.clientX - box.left) / box.width * 100))
   }
-}
-function capabilityStatus(key: string) {
-  const room = snapshot.value
-  if (!room) return ''
-  if (room.status === 'active' && !live.value) return '连接中断，等待刷新'
-  return room.self.capabilities[key] ? '已授权' : room.self.reason
 }
 function edit() {
   const s = snapshot.value
@@ -88,7 +105,7 @@ async function confirm() {
       </header>
       <div ref="desk" class="columns" :style="{ '--watch-width': watchWidth + '%' }">
         <div class="watch-pane">
-          <RoomPlayer v-if="snapshot.self.can_watch && snapshot.media_version_id" :key="snapshot.media_version_id + '/' + snapshot.media_epoch" :room-id="id" :sync="{room:snapshot,live,clock,control}" :video="{ title:snapshot.title,version_id:snapshot.media_version_id }">
+          <RoomPlayer ref="player" v-if="snapshot.self.can_watch && snapshot.media_version_id" :key="snapshot.media_version_id + '/' + snapshot.media_epoch + '/' + snapshot.status" :room-id="id" :sync="snapshot.status === 'active' ? {room:snapshot,live,clock,control} : undefined" :video="{ title:snapshot.title,version_id:snapshot.media_version_id }">
             <template #picker><RoomMediaPicker v-if="owner && snapshot.status === 'active' && snapshot.media_epoch" :room="snapshot" :live="live" :send="send" /></template>
           </RoomPlayer>
           <div v-else class="unavailable"><strong>当前片源不可观看</strong><p>请联系片源所有者获取观看权</p></div>
@@ -99,18 +116,11 @@ async function confirm() {
           </div>
         </div>
         <div class="divider" role="separator" tabindex="0" aria-label="调整播放器宽度" aria-orientation="vertical" :aria-valuenow="Math.round(watchWidth)" :aria-valuemin="50" :aria-valuemax="76" @pointerdown="($event.currentTarget as HTMLElement).setPointerCapture($event.pointerId)" @pointermove="resize" @keydown.left.prevent="watchWidth=Math.max(50,watchWidth-2)" @keydown.right.prevent="watchWidth=Math.min(76,watchWidth+2)"></div>
-        <aside><nav aria-label="房间面板"><AppButton v-for="t in tabs" :key="t.key" variant="plain" :aria-pressed="tab===t.key" @click="tab=t.key">{{ t.name }}</AppButton></nav>
-          <section v-if="tab === 'rights'"><h2>我的操作权限</h2>
-            <ul class="list rights-list"><li v-for="c in capabilities" :key="c.key">
-              <b>{{ c.label }}</b>
-              <div><span :class="{ allowed:live && snapshot.self.capabilities[c.key] }">{{ capabilityStatus(c.key) }}</span>
-                <small v-if="snapshot.self.grants[c.key]?.expires_at_ms">至 {{ new Date(snapshot.self.grants[c.key]!.expires_at_ms!).toLocaleString() }}</small>
-              </div>
-            </li></ul>
-          </section>
-          <PermissionHistory v-else-if="owner && tab==='history'" :key="id" :id="id" :rules="snapshot.invite_rules" :seq="snapshot.last_seq" />
+        <aside><nav aria-label="房间面板"><AppButton v-for="t in tabs" :key="t.key" variant="bare" class="control-tab" :aria-pressed="tab===t.key" @click="tab=t.key">{{ t.name }}</AppButton></nav>
+          <RoomChat v-if="account.user" v-show="tab==='chat'" :active="tab==='chat'" :chat="chat" :room="snapshot" :live="live" :actor="account.user.id" :nickname="account.user.nickname" :read-position="readPosition" :locate="locate"/>
+          <PermissionHistory v-if="owner && tab==='history'" :key="id" :id="id" :seq="managementSeq" />
           <section v-else-if="tab === 'members'" class="member-panel">
-            <p v-if="memberNotice" role="status">{{ memberNotice }}</p>
+            <p v-if="owner && memberNotice" role="status">{{ memberNotice }}</p>
             <h2>房间成员 <small>({{ members.length }}/{{ snapshot.capacity }})</small></h2>
             <ul class="roster"><li v-for="m in members" :key="m.user_id">
               <div class="member-line">
@@ -119,6 +129,8 @@ async function confirm() {
                   <b>{{ m.nickname }}{{ m.user_id === account.user?.id ? '（我）' : '' }}</b>
                   <span v-if="m.user_id === snapshot.owner_id" class="role-label">房主</span>
                   <small class="presence"><i :class="{online:live && m.presence==='online'}"></i>{{ snapshot.status === 'ended' ? '已归档' : !live ? '待刷新' : m.presence === 'online' ? '在线' : m.presence === 'reconnecting' ? '暂时断线' : '离线' }}</small>
+                  <span v-for="permission in permissionTags(m)" :key="permission.key" class="permission-tag"
+                    :title="snapshot.status === 'ended' ? '归档时已获授权' : '已获授权'">{{ permission.label }}</span>
                 </div>
               </div>
               <MemberActions v-if="owner && m.user_id !== snapshot.owner_id && snapshot.status === 'active'"
@@ -127,7 +139,7 @@ async function confirm() {
           <template v-if="owner && snapshot.banned?.length"><h2>禁入名单</h2><ul class="list"><li v-for="m in snapshot.banned" :key="m.user_id">{{ m.nickname }}<MemberActions :member="m" :seq="snapshot.last_seq" banned :live="live" :send="send" @changed="memberNotice = $event" /></li></ul></template>
           </section>
           <RoomInvites v-if="owner && snapshot.invite_rules && snapshot.status === 'active'" v-show="tab === 'invites'" ref="invitePanel"
-            :key="id" :id="id" :rules="snapshot.invite_rules" :seq="snapshot.last_seq" :live="live" :share="snapshot.share_target" :access="snapshot.media_access"
+            :key="id" :id="id" :rules="snapshot.invite_rules" :seq="managementSeq" :live="live" :share="snapshot.share_target" :access="snapshot.media_access"
             :paused="snapshot.join_policy === 'paused'" :set-paused="setInvitesPaused" @reveal="tab = 'invites'" />
         </aside>
       </div>
@@ -156,15 +168,12 @@ i.online { background:var(--ink); }
 .divider::before,.divider::after { content:''; position:absolute; left:50%; background:var(--divider); width:1px; inset-block:0; }
 .divider::after { inset-block:44% auto; height:34px; width:3px; border-radius:2px; background:var(--link); }
 aside { min-width:0; padding-inline-start:12px; }
-aside nav { display:flex; flex-wrap:wrap; gap:5px; padding-bottom:6px; border-bottom:1px solid var(--divider); }
-aside nav button { padding-inline:6px; font-size:13px; }
+aside nav { display:flex; flex-wrap:wrap; gap:4px clamp(10px,1.5vw,22px); border-bottom:1px solid var(--divider); }
+aside nav button { font-size:14px; }
 aside section { margin:16px 0; }
 .watch-meta { display:flex; align-items:baseline; flex-wrap:wrap; justify-content:space-between; gap:4px 16px; padding:12px 0; font-size:13px; color:var(--text-muted); }
 .watch-meta details { min-width:0; text-align:end; }.watch-meta p { margin:4px 0; }summary { cursor:pointer; }
-.rights-list li { justify-content:space-between; font-size:14px; }
-.rights-list li > div { text-align:end; color:var(--text-muted); }
-.rights-list small { display:block; }
-.rights-list .allowed { color:var(--ink); }
+.permission-tag { display:inline-block; margin:4px 4px 0 0; padding:1px 7px; border-radius:20px; font-size:12px; line-height:1.5; color:var(--ink); background:var(--published-bg); }
 .short-id { font-variant-numeric:tabular-nums; }
 .room-head .context { font-size:12px; }
 .actions svg { width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:1.7; }
