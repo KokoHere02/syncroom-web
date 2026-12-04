@@ -47,9 +47,7 @@ watch([scope,cursor,retry],async (_,__,cleanup) => {
 .rooms-head h1 { margin:0; }
 .rooms-head p,.room-entry small,.room-state { color:var(--text-muted); font-size:13px; }
 .rooms-head p { margin:2px 0 0; }
-.room-groups { display:flex; gap:20px; border-bottom:1px solid var(--divider); }
-.room-groups button { padding:8px 0; border-bottom:2px solid transparent; font-size:14px; color:var(--text-muted); }
-.room-groups [aria-pressed=true] { border-color:var(--link); color:var(--text); font-weight:650; }
+.room-groups { display:flex; gap:6px; margin-bottom:8px; }
 .room-history { margin:0; padding:0; list-style:none; }
 .room-history a { padding:14px 0; color:var(--text); text-decoration:none; border-bottom:1px solid var(--divider); }
 .room-history a:hover strong { color:var(--link); }

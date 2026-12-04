@@ -158,11 +158,11 @@ async function grantAccess() {
       </dl>
 
       <div class="invite-controls">
-        <AppButton class="copy-link" :disabled="!canCopy || (!current?.token && !valid)" @click="copyCurrent">
+        <AppButton variant="plain" :disabled="!canCopy || (!current?.token && !valid)" @click="copyCurrent">
           {{ copied ? '已复制' : '复制链接' }}
         </AppButton>
-        <AppButton variant="plain" class="replace-link" :busy="action === 'replace' || action === 'generate'" :disabled="!canGenerate" @click="generate()">{{ action === 'replace' ? '更换中…' : action === 'generate' ? '生成中…' : loaded && !current ? '生成链接' : '更换链接' }}</AppButton>
-        <AppButton variant="plain" class="pause-link" :busy="action === 'pause'" :class="{ resume: paused }" :disabled="busy || !live" @click="togglePause">{{ action === 'pause' ? '更新中…' : paused ? '恢复加入' : '暂停加入' }}</AppButton>
+        <AppButton variant="plain" :busy="action === 'replace' || action === 'generate'" :disabled="!canGenerate" @click="generate()">{{ action === 'replace' ? '更换中…' : action === 'generate' ? '生成中…' : loaded && !current ? '生成链接' : '更换链接' }}</AppButton>
+        <AppButton :variant="paused ? 'allow' : 'caution'" :busy="action === 'pause'" :disabled="busy || !live" @click="togglePause">{{ action === 'pause' ? '更新中…' : paused ? '恢复加入' : '暂停加入' }}</AppButton>
       </div>
       <div v-if="manual" class="room-form"><label>邀请链接<input ref="fallbackInput" readonly :value="manual" @focus="fallbackInput?.select()" /></label></div>
     </div>
@@ -192,7 +192,7 @@ async function grantAccess() {
       <div>
         <h3>片源观看权限</h3>
         <p>{{ accessDescription }}</p>
-        <AppButton v-if="access === 'individual' && share" variant="plain" class="grant" :busy="action === 'authorize'" :disabled="busy || !live" @click="authorize">授权本房间观看</AppButton>
+        <AppButton v-if="access === 'individual' && share" variant="allow" class="grant" :busy="action === 'authorize'" :disabled="busy || !live" @click="authorize">授权本房间观看</AppButton>
       </div>
     </div>
 
@@ -216,10 +216,6 @@ async function grantAccess() {
 .link-facts dd { margin:0; font-variant-numeric:tabular-nums; }
 .invite-controls { flex-wrap:wrap; margin-top:7px; gap:6px; }
 .invite-controls button,.grant { min-height:32px; padding:4px 10px; border-radius:8px; font-size:13px; font-weight:600; }
-.replace-link { color:var(--link); background:color-mix(in srgb,var(--link) 16%,var(--page-bg)); }
-.pause-link { color:var(--review-label); background:var(--review-bg); }
-.resume,.grant { color:var(--ink); background:var(--published-bg); }
-.invite-panel button:disabled { opacity:.55; }
 .rules { position:relative; margin:10px 0 0; padding:8px 0 0; min-width:0; border:0; border-top:1px solid var(--divider); }
 .rules legend { float:left; width:100%; padding:0; margin:0 0 5px; font-size:13px; font-weight:650; }
 .rule-fields { clear:both; display:flex; align-items:center; flex-wrap:wrap; gap:6px 12px; }
@@ -231,7 +227,6 @@ async function grantAccess() {
 .feedback { margin:5px 0 0; }
 .notice { color:var(--ink); }
 .notice:empty { margin:0; }
-.retry { color:var(--link); text-decoration:underline; }
 .access { align-items:baseline; gap:6px; padding-top:8px; margin-top:8px; border-top:1px solid var(--divider); }
 .access svg { align-self:flex-start; margin-top:3px; color:var(--text-muted); }
 .access h3 { display:inline; margin:0 6px 0 0; font-size:13px; }

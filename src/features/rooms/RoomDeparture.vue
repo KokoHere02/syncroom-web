@@ -48,9 +48,9 @@ async function confirm() {
 }
 </script>
 <template>
-  <AppButton v-if="owner" class="tool end" variant="plain" :disabled="!live" @click="open(false)"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v5H3zM5 9v11h14V9M10 13h4"/></svg>结束并归档</AppButton>
+  <AppButton v-if="owner" class="tool" variant="danger" :disabled="!live" @click="open(false)"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v5H3zM5 9v11h14V9M10 13h4"/></svg>结束并归档</AppButton>
   <AppButton class="tool" variant="plain" :disabled="!live" @click="open(true)">离开房间</AppButton>
-  <ConfirmDialog :open="!!mode" :title="mode ? titles[mode] : ''" :description="description" :busy="busy" :danger="mode === 'end'"
+  <ConfirmDialog :open="!!mode" :title="mode ? titles[mode] : ''" :description="description" :busy="busy" :variant="mode === 'end' || mode === 'choose' ? 'danger' : 'primary'"
     :confirm-label="mode === 'choose' ? '选择结束并归档' : undefined" :disabled="!live || (mode === 'transfer' && !validTarget)"
     @update:open="v => { if (!v) mode = '' }" @confirm="confirm">
     <template v-if="mode === 'choose'">
@@ -66,9 +66,8 @@ async function confirm() {
 <style scoped>
 fieldset { border:1px solid var(--divider); border-radius:8px; }
 label { display:block; padding:8px 0; overflow-wrap:anywhere; }
-.tool.end { color:var(--error); border-color:color-mix(in srgb,var(--error) 40%,transparent); }
 .tool svg { width:15px; height:15px; stroke:currentColor; fill:none; stroke-width:1.6; }
 [role=alert] { color:var(--error); }
-.tool { display:inline-flex; align-items:center; gap:6px; font-size:13px; border:1px solid var(--divider); padding:8px 12px; border-radius:8px; background:transparent; }
+.tool { font-size:13px; }
 @media(pointer:coarse) { .tool { min-height:44px; } }
 </style>

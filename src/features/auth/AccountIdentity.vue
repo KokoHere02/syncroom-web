@@ -37,7 +37,7 @@ async function copyId() {
 .identity span { max-width: 7em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .identity-panel { z-index: 8; width: min(280px, calc(100vw - 24px)); padding: 16px; border: 1px solid var(--divider); border-radius: 14px; color: var(--text); background: var(--surface); box-shadow: 0 8px 26px #0002; overflow-wrap: anywhere; }
 .id-label { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; color: var(--text-muted); font-size: 12px; }
-.id-label button { color: var(--link); padding: 4px 6px; }
+.id-label button { padding-inline:8px; }
 code { font-size: 12px; user-select: all; }
 small { display: block; color: var(--text-muted); }
 @media (max-width: 480px) { .identity { justify-content: center; min-width: 30px; } .identity span { display: none; } }

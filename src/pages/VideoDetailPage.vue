@@ -50,8 +50,8 @@ function changed(action: string) {
           <p v-if="item.tags" class="tags">{{ item.tags }}</p><p v-if="item.description" class="description">{{ item.description }}</p>
           <p v-if="item.playback_blocked && !(review && item.publication_status === 'pending')">视频已暂停播放</p>
           <template v-else-if="item.status === 'ready'">
-            <RouterLink v-if="!account.user" :to="{ name: 'login', query: { redirect: route.fullPath } }">登录后播放</RouterLink>
-            <AppButton v-else-if="!playing" @click="playing = true">{{ review ? '审核预览' : '播放视频' }}</AppButton>
+            <RouterLink class="app-button" v-if="!account.user" :to="{ name: 'login', query: { redirect: route.fullPath } }">登录后播放</RouterLink>
+            <AppButton v-else-if="!playing" :variant="review ? 'primary' : 'plain'" @click="playing = true">{{ review ? '审核预览' : '播放视频' }}</AppButton>
             <CreateRoomDialog v-if="!review" :preselected="item" />
           </template>
         </section>

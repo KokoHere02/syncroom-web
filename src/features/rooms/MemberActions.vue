@@ -69,10 +69,10 @@ async function submit() {
 }
 </script>
 <template>
-  <AppButton v-if="banned" class="member-action" variant="plain" :disabled="disabled" @click="open('unban')">解除禁入</AppButton>
+  <AppButton v-if="banned" variant="allow" :disabled="disabled" @click="open('unban')">解除禁入</AppButton>
   <div v-else class="member-controls">
     <div class="capabilities" :aria-label="member.nickname + '的房间操作权'" role="group">
-      <AppButton v-for="c in capabilities" :key="c.key" variant="plain" class="capability" :class="{ granted:member.grants?.[c.key] }"
+      <AppButton v-for="c in capabilities" :key="c.key" :variant="member.grants?.[c.key] ? 'caution' : 'allow'" class="capability"
         :disabled="disabled" :aria-pressed="!!member.grants?.[c.key]"
         :aria-label="(member.grants?.[c.key] ? '撤销' : '授予') + c.label"
         @click="toggle(c)"><span aria-hidden="true">{{ member.grants?.[c.key] ? '✓' : '+' }}</span> {{ c.label }}</AppButton>
@@ -80,11 +80,11 @@ async function submit() {
     <p v-if="feedback && !mode" role="alert">{{ feedback }}</p>
     <div class="admin-actions">
       <AppButton variant="plain" :disabled="disabled" @click="open('transfer')">转让房主</AppButton>
-      <AppButton variant="plain" :disabled="disabled" @click="open('remove')">移出成员</AppButton>
+      <AppButton variant="danger" :disabled="disabled" @click="open('remove')">移出成员</AppButton>
     </div>
   </div>
   <ConfirmDialog :open="mode === 'transfer' || mode === 'remove' || mode === 'unban'" :title="mode ? titles[mode] : ''" :description="description"
-    :busy="busy" :danger="mode === 'remove'" :disabled="!live" @confirm="submit()" @update:open="v => { if (!v) mode = '' }">
+    :busy="busy" :variant="mode === 'remove' ? 'danger' : mode === 'unban' ? 'allow' : 'primary'" :disabled="!live" @confirm="submit()" @update:open="v => { if (!v) mode = '' }">
     <label v-if="mode === 'remove'"><input v-model="ban" type="checkbox"> 同时禁止再次加入</label>
     <p v-if="feedback" role="alert">{{ feedback }}</p>
   </ConfirmDialog>
@@ -92,11 +92,8 @@ async function submit() {
 <style scoped>
 .member-controls { width:100%; }
 .capabilities,.admin-actions { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
-.capability { padding:4px 10px; border:1px solid var(--divider); border-radius:20px; font-size:12px; font-weight:600; background:var(--page-bg); }
-.capability.granted { background:var(--link); border-color:transparent; color:var(--page-bg); }
+.capability { min-height:32px; padding:4px 9px; font-size:12px; }
 .admin-actions { justify-content:flex-end; gap:14px; padding-top:6px; }
-.admin-actions button,.member-action { padding:4px 0; color:var(--link); font-size:13px; }
-.admin-actions button:last-child { color:var(--text-muted); }
 [role=alert] { color:var(--error); }
-@media(pointer:coarse) { .capability,.admin-actions button,.member-action { min-height:44px; } }
+@media(pointer:coarse) { .capability { min-height:44px; } }
 </style>

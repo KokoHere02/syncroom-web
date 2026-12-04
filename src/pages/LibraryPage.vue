@@ -65,7 +65,7 @@ watch([() => route.fullPath, () => account.user?.id, retry], async (_, __, clean
           </AppButton>
           <input v-model="keyword" type="search" aria-label="搜索标题、分类或标签" maxlength="256" enterkeyhint="search" placeholder="搜索标题、分类或标签…" />
         </div>
-        <RouterLink v-if="!review" class="upload" to="/me/videos">上传视频</RouterLink>
+        <RouterLink v-if="!review" class="app-button upload" to="/me/videos">上传视频</RouterLink>
         <CreateRoomDialog v-if="!review" />
       </form>
     </header>
@@ -104,17 +104,15 @@ header p { font-size: 13px; margin: 5px 0 0; }
 .search { border: 1px solid var(--divider); border-radius: 13px; background: var(--input-bg); }
 .search { width: clamp(210px,19vw,300px); min-height: var(--tool-height); padding: 0 10px 0 3px; }
 .search:has(input:focus) { border-color: var(--link); outline: 1px solid var(--link); outline-offset: -2px; }
-.search-submit { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; color: var(--text-muted); }
+.search-submit { flex:none; width:32px; min-height:32px; padding:0; }
 .search-submit:focus-visible { outline-offset: -3px; }
 .search svg { width: 16px; display: block; }
 .search input { min-width: 0; flex: 1; align-self: stretch; border: 0; padding: 0; background: transparent; color: var(--text); font-size: 14px; }
 .search input:focus { outline: none; }
-.upload, .tabs button { background: var(--surface); border: 1px solid var(--divider); color: var(--text); font-size: 13px; font-weight: 600; }
 .upload { display: inline-flex; align-items: center; justify-content: center; min-height: var(--tool-height); border-radius: 8px; padding: 0 16px; text-decoration: none; white-space: nowrap; }
 .filters { flex-wrap: wrap; margin: 24px 0; }
-.tabs { gap: 6px; width: fit-content; padding: 6px; border: 1px solid var(--divider); border-radius: 24px; background: var(--input-bg); }
+.tabs { max-width:100%; flex-wrap:wrap; gap: 6px; width: fit-content; padding: 6px; border: 1px solid var(--divider); border-radius: 24px; background: var(--input-bg); }
 .tabs button { line-height: 1; padding: 9px 19px; border-radius: 999px; }
-.tabs [aria-pressed=true] { background: linear-gradient(180deg,var(--button-top),var(--button-mid) 45%,var(--button-base)); color: var(--button-text); box-shadow: inset 0 1px 1px #ffffff80, inset 0 -2px 2px #0003; }
 .category-chip { max-width: 100%; padding: 4px 10px; border: 1px solid var(--divider); border-radius: 999px; font-size: 13px; overflow-wrap: anywhere; text-decoration: none; }
 .grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 28px 20px; padding: 0; margin: 0; list-style: none; }
 .grid a { display: block; text-decoration: none; color: var(--text); overflow-wrap: anywhere; }

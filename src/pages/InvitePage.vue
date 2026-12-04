@@ -43,8 +43,8 @@ onUnmounted(() => ctrl.abort())
     <p v-if="busy" role="status">正在处理邀请…</p>
     <p v-if="error" role="alert">{{ error }}</p>
     <template v-if="ready">
-      <RouterLink v-if="existing" :to="'/rooms/' + existing">回到我的房间</RouterLink>
-      <template v-else-if="!account.user"><p>登录后即可确认是否加入。</p><RouterLink :to="{name:'login',query:{redirect:route.fullPath}}">登录后接受邀请</RouterLink></template>
+      <RouterLink class="app-button" data-variant="primary" v-if="existing" :to="'/rooms/' + existing">回到我的房间</RouterLink>
+      <template v-else-if="!account.user"><p>登录后即可确认是否加入。</p><RouterLink class="app-button" data-variant="primary" :to="{name:'login',query:{redirect:route.fullPath}}">登录后接受邀请</RouterLink></template>
       <template v-else><p>将以 {{ account.user.nickname }} 的身份加入本次共学。</p><AppButton :busy="busy" @click="accept">加入房间</AppButton></template>
     </template>
     <AppButton v-else-if="error" variant="plain" @click="preview">重新检查邀请</AppButton>

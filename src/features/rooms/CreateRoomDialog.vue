@@ -62,5 +62,5 @@ async function create() {
 <style scoped>
 .dialog-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; }
 .dialog-heading h2 { margin:0; font-size:20px; }
-.dialog-heading button { width:32px; height:32px; font-size:20px; line-height:1; border-radius:8px; border:1px solid var(--divider); }
+.dialog-heading button { width:32px; min-height:32px; padding:0; font-size:20px; line-height:1; }
 </style>

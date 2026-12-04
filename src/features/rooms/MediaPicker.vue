@@ -31,7 +31,7 @@ watch([query,page,retry,() => props.roomId], async (_,__,cleanup) => {
 <template>
   <ComboboxRoot v-model="selected" by="version_id" ignore-filter open-on-click class="picker">
     <label for="pick-video">选择片源</label>
-    <ComboboxAnchor class="anchor"><ComboboxInput id="pick-video" placeholder="搜索可观看的片源" :display-value="() => selected?.title ?? ''" @input="query = ($event.target as HTMLInputElement).value" /><ComboboxTrigger aria-label="展开片源">▾</ComboboxTrigger></ComboboxAnchor>
+    <ComboboxAnchor class="anchor"><ComboboxInput id="pick-video" placeholder="搜索可观看的片源" :display-value="() => selected?.title ?? ''" @input="query = ($event.target as HTMLInputElement).value" /><ComboboxTrigger class="app-button" aria-label="展开片源">▾</ComboboxTrigger></ComboboxAnchor>
     <ComboboxContent class="options">
       <p v-if="loading">正在读取片源…</p>
       <p v-else-if="error">{{ error }} <AppButton variant="plain" @click="retry++">重试</AppButton></p>
@@ -45,7 +45,7 @@ watch([query,page,retry,() => props.roomId], async (_,__,cleanup) => {
 .picker { position:relative; }
 .anchor { position:relative; }
 .anchor input { padding-inline-end:40px; }
-.anchor button { position:absolute; inset:0 4px 0 auto; padding:8px; color:var(--text); background:transparent; border:0; }
+.anchor button { position:absolute; inset:2px 3px 2px auto; padding:0 8px; min-height:0; }
 .options { position:absolute; inset-inline:0; top:100%; z-index:2; margin-top:3px; border:1px solid var(--divider); border-radius:10px; max-height:190px; overflow:auto; background:var(--surface); }
 .option,p { padding:8px 12px; overflow-wrap:anywhere; }
 .option[data-highlighted] { background:var(--page-bg); color:var(--link); }

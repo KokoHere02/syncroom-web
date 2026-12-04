@@ -47,8 +47,7 @@ figure svg { display: block; width: 100%; height: auto; }
 figcaption { display: flex; align-items: baseline; gap: 12px; padding: 11px 16px; border-top: 1px solid #465871; background: #152336; font-size: 13px; }
 time { color: #9de5d3; font: 600 12px/1.4 monospace; }
 .markers { display: flex; gap: 18px; }
-.markers button { color: var(--text-muted); font-size: 12px; min-height: 32px; border-bottom: 2px solid transparent; }
-.markers button[aria-pressed="true"] { color: var(--text); border-color: var(--ink); }
+.markers button { font-size:12px; }
 @media (max-width: 760px) {
   h2 { font-size: 26px; margin: 6px 0 2px; }
   figure { margin-top: 12px; }

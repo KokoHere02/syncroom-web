@@ -69,7 +69,7 @@ async function signOut() {
           <AccountIdentity :key="account.user.id" :id="account.user.id" :nickname="account.user.nickname" />
           <AppButton variant="plain" :busy="busy" @click="signOut">退出</AppButton>
         </template>
-        <template v-else><RouterLink to="/login">登录</RouterLink><RouterLink class="register" to="/register">注册</RouterLink></template>
+        <template v-else><RouterLink to="/login">登录</RouterLink><RouterLink class="app-button register" to="/register">注册</RouterLink></template>
       </div>
     </div>
     <p v-if="error" role="alert">{{ error }}</p>
@@ -89,9 +89,9 @@ nav a.router-link-active, nav a.current { color:var(--text); border-color:var(--
 .logo { display: grid; place-items: center; width: 33px; height: 33px; border-radius: 9px; color: white; background: linear-gradient(150deg, #458be2, #1859bd); }
 .logo svg { width: 22px; }
 .actions { gap: 14px; font-size: 14px; }
-.theme { width: 36px; height: 36px; color: var(--text-muted); }
+.theme { padding:0; width:36px; }
 .theme svg { width: 20px; vertical-align: middle; }
-.register { padding: 4px 11px; border-radius: 8px; border: 1px solid var(--divider); }
+.register { padding-inline:11px; }
 p { color: var(--error); text-align: right; margin: 0 3vw 8px; }
 @media (max-width: 780px) {
   .bar { display:grid; grid-template-columns:auto minmax(0,1fr); padding:6px 15px 0; gap:0 8px; }

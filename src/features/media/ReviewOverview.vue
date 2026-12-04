@@ -36,9 +36,8 @@ function dateAt(index: number) {
   <p v-else-if="error" role="alert">{{ error }} <AppButton variant="plain" @click="refresh++">重试概况</AppButton></p>
 </template>
 <style scoped>
-.metrics { margin: 20px 0; padding: 12px 0; border-block: 1px solid var(--divider); display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); }
-.metrics button { text-align: left; padding-inline: clamp(8px,2vw,24px); border-left: 1px solid var(--divider); }
-.metrics button:first-child { border: 0; }
+.metrics { margin:20px 0; display:grid; gap:8px; grid-template-columns:repeat(4,minmax(0,1fr)); }
+.metrics button { flex-direction:column; align-items:flex-start; padding:8px clamp(6px,1.5vw,20px); }
 .metrics span, small { font-size: 12px; color: var(--text-muted); }
 .metrics strong { display: block; font-size: clamp(22px,3vw,34px); line-height: 1.3; font-variant-numeric: tabular-nums; }
 .overview { display: grid; grid-template-columns: 3fr 2fr; gap: 24px; margin: 16px 0 24px; }
@@ -46,6 +45,6 @@ figure { margin: 0; padding: 14px; background: var(--surface); border: 1px solid
 figcaption, h2 { font-size: 15px; font-weight: 650; margin: 0 0 8px; }
 figcaption, .dates, aside button { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 svg { width: 100%; height: 68px; }
-aside { padding: 12px 0; } aside button { width: 100%; padding-block: 8px; border-bottom: 1px solid var(--divider); font-size: 14px; }
+aside { padding: 12px 0; } aside button { width: 100%; padding-block: 8px; font-size: 14px; }
 @media(max-width:600px) { .overview { grid-template-columns: 1fr; gap: 6px; } }
 </style>

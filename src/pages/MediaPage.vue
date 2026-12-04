@@ -152,7 +152,7 @@ function mediaState(video: Video) {
         <AppButton class="upload-button" :disabled="busy" @click="pick(null)">上传 MP4</AppButton>
         <input ref="picker" type="file" accept="video/mp4,.mp4" hidden @change="selected" />
         <div v-if="progress.step" role="status" class="progress">
-          <div><span>{{ progress.step }} · {{ progress.percent }}%</span><AppButton v-if="progress.step !== '正在校验视频'" variant="plain" @click="pause">暂停</AppButton></div>
+          <div><span>{{ progress.step }} · {{ progress.percent }}%</span><AppButton v-if="progress.step !== '正在校验视频'" variant="caution" @click="pause">暂停</AppButton></div>
           <progress :value="progress.percent" max="100" aria-label="当前进度" />
         </div>
       </section>
@@ -189,9 +189,9 @@ function mediaState(video: Video) {
           <p v-else-if="video.description" class="description">{{ video.description }}</p>
           <footer class="controls">
             <AppButton v-if="video.status === 'ready' && !video.playback_blocked" class="card-primary" @click="play(video)">播放</AppButton>
-            <AppButton v-if="video.status === 'uploading'" class="card-primary" :disabled="busy" @click="pick(video)">选择原文件续传</AppButton>
+            <AppButton v-if="video.status === 'uploading'" variant="allow" class="card-primary" :disabled="busy" @click="pick(video)">选择原文件续传</AppButton>
             <AppButton v-if="video.status === 'processing'" class="card-primary" :disabled="busy" @click="action(video.version_id + '/complete', {}, '视频已通过校验')">重试校验</AppButton>
-            <RouterLink class="secondary" :to="'/me/videos/' + video.id">发布与授权</RouterLink>
+            <RouterLink class="app-button secondary" :to="'/me/videos/' + video.id">发布与授权</RouterLink>
             <AppButton class="secondary" variant="plain" :disabled="busy" @click="edit(video)">编辑信息</AppButton>
           </footer>
         </li>
@@ -211,10 +211,9 @@ h2 { font-size: 17px; } h3 { font-size: 16px; line-height: 1.45; }
 .upload-icon { display: grid; place-items: center; width: 44px; height: 44px; margin-bottom: 3px; border-radius: 14px; color: var(--button-text); background: linear-gradient(180deg,var(--button-top),var(--button-base)); box-shadow: inset 0 1px 1px #fff6, inset 0 -2px 2px #0002; }
 .upload-icon svg { width: 23px; }
 .drop-zone p, .feedback, .metadata, .hint, .description, .empty { color: var(--text-muted); font-size: 13px; }
-.upload-button { min-height: 36px; padding: 6px 18px; margin-top: 5px; border-radius: 10px; }
+.upload-button { margin-top:5px; }
 .progress { width: min(100%, 480px); font-size: 13px; margin-top: 8px; }
 progress { width: 100%; height: 8px; accent-color: var(--link); }
-.progress button, .feedback button, .empty button { color: var(--link); }
 .feedback { margin-top: 12px; }
 .list-head { margin: 24px 0 14px; }
 .count { margin-left: 7px; font-size: 13px; font-weight: 500; color: var(--text-muted); font-variant-numeric: tabular-nums; }
@@ -234,7 +233,6 @@ li { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 16
 .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 10px; margin-top: auto; border-top: 1px solid var(--divider); }
 .card-primary, .secondary { min-height: 32px; font-size: 12px; padding: 5px 10px; border-radius: 8px; }
 .card-primary { flex: 1; }
-.secondary { display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--divider); background: var(--surface); color: var(--text); text-decoration: none; }
 .empty { padding: 18px 0; text-align: center; }
 .empty h2 { font-size: 15px; }
 [role=alert], .problem { color: var(--error); }

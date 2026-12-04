@@ -260,9 +260,8 @@ h1 { width: fit-content; margin: 27px 0 14px; color: var(--text-accent); font: 4
 h1 span { display: inline-block; position: relative; color: var(--ink); }
 h1 svg { position: absolute; bottom: -.04em; left: 0; width: 100%; height: .23em; overflow: visible; }
 h1 path { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-dasharray: 1; animation: underline 380ms var(--ease); }
-.methods { display: flex; gap: 20px; margin-bottom: 16px; border-bottom: 1px solid var(--divider); }
-.methods button { min-height: 40px; color: var(--text-muted); font-size: 13px; border-bottom: 2px solid transparent; }
-.methods button[aria-pressed="true"] { color: var(--link); font-weight: 650; border-color: var(--link); }
+.methods { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:16px; }
+.methods button { min-height:40px; padding-inline:10px; font-size:13px; }
 form { display: grid; gap: 15px; }
 .field { display: grid; gap: 6px; }
 .field-heading { display: flex; align-items: center; justify-content: space-between; }
@@ -273,12 +272,11 @@ label { font-size: 13px; font-weight: 600; }
 input { flex: 1; min-width: 0; padding: 11px 13px; color: var(--text); border: 0; background: transparent; font-size: 14px; outline: none; }
 input::placeholder { color: var(--text-muted); }
 .prefix { margin-left: 13px; padding-right: 12px; border-right: 1px solid var(--divider); color: var(--text-muted); font: 600 13px monospace; }
-.eye { display: grid; place-items: center; width: 40px; height: 40px; color: var(--text-muted); }
+.eye { flex:none; width:40px; min-height:36px; padding:0; }
 .eye svg { width: 18px; }
-.recovery-link { color: var(--link); font-size: 12px; }
+.recovery-link { font-size:12px; }
 .inline-recovery { margin-right: 12px; white-space: nowrap; }
-.login-switch, .send-code { color: var(--text-muted); font-size: 13px; }
-.login-switch:enabled, .send-code:enabled { color: var(--link); font-weight: 650; }
+.login-switch, .send-code { font-size:13px; }
 .send-code { min-height: 42px; padding: 0 12px; white-space: nowrap; }
 .hint, #feedback { margin: 0; color: var(--text-muted); font-size: 13px; }
 #feedback.error { color: var(--error); }
