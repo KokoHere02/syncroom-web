@@ -26,18 +26,18 @@ function dateAt(index: number) {
 </script>
 <template>
   <section v-if="data" aria-label="公共片库审核概况">
-    <div class="metrics"><AppButton v-for="state in states" :key="state" variant="plain" @click="emit('filter',state)"><span>{{ publicationLabels[state] }}</span><strong>{{ data.counts[state] }}</strong></AppButton></div>
+    <div class="metrics"><AppButton v-for="state in states" :key="state" variant="bare" @click="emit('filter',state)"><span>{{ publicationLabels[state] }}</span><strong>{{ data.counts[state] }}</strong></AppButton></div>
     <div class="overview"><figure><figcaption>投稿趋势 <small>近 7 天 · UTC</small></figcaption>
       <svg viewBox="0 0 600 72" preserveAspectRatio="none" role="img" :aria-label="'近七天每日投稿量：' + data.days.join('、')"><path d="M0 5H600 M0 35H600 M0 65H600" fill="none" stroke="var(--divider)" stroke-dasharray="3 4"/><polyline :points="trend" fill="none" stroke="var(--ink)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>
       <div class="dates"><small>{{ dateAt(0) }}</small><small>{{ dateAt(6) }}</small></div></figure>
-      <aside><h2>待办事项</h2><AppButton variant="plain" @click="emit('filter','pending')">待审片源 <b>{{ data.counts.pending }} ›</b></AppButton></aside>
+      <aside><h2>待办事项</h2><AppButton variant="bare" @click="emit('filter','pending')">待审片源 <b>{{ data.counts.pending }} ›</b></AppButton></aside>
     </div>
   </section>
   <p v-else-if="error" role="alert">{{ error }} <AppButton variant="plain" @click="refresh++">重试概况</AppButton></p>
 </template>
 <style scoped>
 .metrics { margin:20px 0; display:grid; gap:8px; grid-template-columns:repeat(4,minmax(0,1fr)); }
-.metrics button { flex-direction:column; align-items:flex-start; padding:8px clamp(6px,1.5vw,20px); }
+.metrics button { display:flex; flex-direction:column; align-items:flex-start; padding:8px clamp(6px,1.5vw,20px); }
 .metrics span, small { font-size: 12px; color: var(--text-muted); }
 .metrics strong { display: block; font-size: clamp(22px,3vw,34px); line-height: 1.3; font-variant-numeric: tabular-nums; }
 .overview { display: grid; grid-template-columns: 3fr 2fr; gap: 24px; margin: 16px 0 24px; }

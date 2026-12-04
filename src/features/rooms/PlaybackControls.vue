@@ -97,7 +97,7 @@ onUnmounted(() => bar.value?.closest('.viewer')?.classList.remove('theater'))
       <AppButton v-if="blocked || failure" class="unlock" @click="unlock">{{ failure ? '重试本机播放' : '点击开始观看' }}</AppButton>
     </div>
     <div class="diagnosis">
-      <AppButton variant="plain" :aria-expanded="diagnostic" aria-label="同步诊断" @click="diagnostic=!diagnostic">{{ status }} ⓘ</AppButton>
+      <AppButton variant="bare" :aria-expanded="diagnostic" aria-label="同步诊断" @click="diagnostic=!diagnostic">{{ status }} ⓘ</AppButton>
       <dl v-if="diagnostic">
         <dt>角色 / 连接</dt><dd>{{ role==='owner'?'房主':'成员' }} · {{ live?'已连接':'未连接' }}</dd>
         <dt>来源域名</dt><dd>{{ sourceHost || '等待片源' }}</dd>
@@ -113,20 +113,20 @@ onUnmounted(() => bar.value?.closest('.viewer')?.classList.remove('theater'))
       @input="draft=Number(($event.target as HTMLInputElement).value)" @change="seek" @pointercancel="draft=undefined" @keydown.left.prevent="stepSeek(-5000)" @keydown.right.prevent="stepSeek(5000)" />
     <div class="tools">
       <div class="reading">
-        <AppButton variant="plain" class="icon" :aria-label="running?'暂停':'播放'" :disabled="!allowed('play_pause')" :title="reason('play_pause') || (running?'暂停':'播放')" @click="toggle">
+        <AppButton variant="bare" class="icon" :aria-label="running?'暂停':'播放'" :disabled="!allowed('play_pause')" :title="reason('play_pause') || (running?'暂停':'播放')" @click="toggle">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="running?'M6 4h4v16H6zm8 0h4v16h-4z':'M6 3.5 21 12 6 20.5z'" fill="currentColor"/></svg>
         </AppButton>
         <span class="time"><b>{{ time(position) }}</b> / {{ time(playback.duration_ms) }}</span>
       </div>
       <div class="options">
-        <PopoverRoot><PopoverTrigger class="app-button icon" aria-label="音量" title="音量">
+        <PopoverRoot><PopoverTrigger class="bare-control icon" aria-label="音量" title="音量">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z" fill="currentColor"/><path :d="volume?'M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14':'m16 9 6 6m0-6-6 6'" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
         </PopoverTrigger><PopoverContent class="room-volume-menu" side="top" :side-offset="5" aria-label="本机音量">
           <label class="volume-field">音量 <input v-model.number="volume" aria-label="个人音量" type="range" min="0" max="1" step="0.05" /></label>
         </PopoverContent></PopoverRoot>
         <slot/>
         <AppSelect label="房间倍速" :value="String(playback.rate)" :disabled="!allowed('rate')" :title="reason('rate') || '播放倍速'" :options="speeds" @select="v=>submit('rate',{rate:Number(v)})"/>
-        <AppButton variant="plain" class="icon" :aria-label="theater || nativeFullscreen?'退出全屏':'全屏'" :title="theater || nativeFullscreen?'退出全屏':'全屏'" @click="fullscreen">
+        <AppButton variant="bare" class="icon" :aria-label="theater || nativeFullscreen?'退出全屏':'全屏'" :title="theater || nativeFullscreen?'退出全屏':'全屏'" @click="fullscreen">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="theater || nativeFullscreen?'M3 8h5V3m8 0v5h5M3 16h5v5m8 0v-5h5':'M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6'" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
         </AppButton>
       </div>
@@ -143,7 +143,7 @@ onUnmounted(() => bar.value?.closest('.viewer')?.classList.remove('theater'))
 :fullscreen .picture-actions,.theater .picture-actions { max-height:calc(100dvh - 95px); }
 .unlock { z-index:1; pointer-events:auto; }
 .diagnosis { position:absolute; z-index:2; top:8px; right:8px; text-align:end; }
-.diagnosis button { min-height:30px; padding:4px 9px; font-size:12px; }
+.diagnosis button { background:var(--surface); border-radius:8px; min-height:30px; padding:4px 9px; font-size:12px; }
 .diagnosis dl { background:var(--surface); border:1px solid var(--divider); border-radius:8px; padding:4px 9px; font-size:12px; }
 .diagnosis dl { display:grid; grid-template-columns:auto 1fr; gap:2px 8px; margin:4px 0; text-align:start; }
 dt { color:var(--text-muted); } dd { margin:0; text-align:end; overflow-wrap:anywhere; }

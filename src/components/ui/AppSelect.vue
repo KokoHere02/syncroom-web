@@ -6,7 +6,7 @@ const emit = defineEmits<{ select:[value:string] }>()
 </script>
 <template>
   <SelectRoot :model-value="value" :disabled="disabled" @update:model-value="v => { if (typeof v === 'string') emit('select',v) }">
-    <SelectTrigger class="app-button trigger" :title="title" :aria-label="label"><SelectValue/><i aria-hidden="true" class="chevron"/></SelectTrigger>
+    <SelectTrigger class="select-control trigger" :title="title" :aria-label="label"><SelectValue/><i aria-hidden="true" class="chevron"/></SelectTrigger>
     <SelectContent class="app-select-menu" position="popper" side="top" align="end" :collision-padding="8" :side-offset="4">
       <SelectViewport><SelectItem v-for="option in options" :key="option.value" :value="option.value" class="option">
         <SelectItemText>{{ option.label }}</SelectItemText><SelectItemIndicator aria-hidden="true">✓</SelectItemIndicator>

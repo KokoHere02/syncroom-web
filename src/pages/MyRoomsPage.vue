@@ -31,7 +31,7 @@ watch([scope,cursor,retry],async (_,__,cleanup) => {
 <template>
   <main class="room-page">
     <header class="rooms-head"><div><h1>我的房间</h1><p v-if="owned !== undefined">进行中房主名额 {{ owned }} / {{ limit }}</p></div><CreateRoomDialog/></header>
-    <section><nav class="room-groups" aria-label="房间分组"><AppButton v-for="tab in [{id:'created',name:'我创建的'},{id:'joined',name:'我加入的'}]" :key="tab.id" variant="plain" :aria-pressed="scope === tab.id" @click="select(tab.id)">{{ tab.name }}</AppButton></nav>
+    <section><nav class="room-groups" aria-label="房间分组"><AppButton v-for="tab in [{id:'created',name:'我创建的'},{id:'joined',name:'我加入的'}]" :key="tab.id" variant="bare" class="control-tab" :aria-pressed="scope === tab.id" @click="select(tab.id)">{{ tab.name }}</AppButton></nav>
     <ul class="room-history"><li v-for="r in items" :key="r.id"><RouterLink :to="'/rooms/' + r.id">
       <span class="room-entry"><strong>{{ r.name }}</strong><small>{{ account.user?.id === r.owner_id ? '房主' : '成员' }} · {{ r.member_count }} 人<span v-if="r.ended_at_ms"> · {{ new Date(r.ended_at_ms).toLocaleString() }} 结束</span></small></span>
       <span class="room-state" :class="{ active:r.status === 'active' }">{{ r.status === 'active' ? '进行中' : '已结束' }}</span>
@@ -47,7 +47,7 @@ watch([scope,cursor,retry],async (_,__,cleanup) => {
 .rooms-head h1 { margin:0; }
 .rooms-head p,.room-entry small,.room-state { color:var(--text-muted); font-size:13px; }
 .rooms-head p { margin:2px 0 0; }
-.room-groups { display:flex; gap:6px; margin-bottom:8px; }
+.room-groups { display:flex; gap:20px; margin-bottom:8px; border-bottom:1px solid var(--divider); }
 .room-history { margin:0; padding:0; list-style:none; }
 .room-history a { padding:14px 0; color:var(--text); text-decoration:none; border-bottom:1px solid var(--divider); }
 .room-history a:hover strong { color:var(--link); }

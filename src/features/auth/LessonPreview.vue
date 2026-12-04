@@ -29,8 +29,8 @@ const note = computed(() => isAxial.value ? '经过圆锥轴线的截面是等�
       <figcaption><time>{{ isAxial ? '06:32' : '04:18' }}</time>{{ note }}</figcaption>
     </figure>
     <div class="markers" role="group" aria-label="切换课中批注">
-      <AppButton variant="plain" :aria-pressed="!isAxial" @click="isAxial = false">04:18　水平截面</AppButton>
-      <AppButton variant="plain" :aria-pressed="isAxial" @click="isAxial = true">06:32　轴截面</AppButton>
+      <AppButton variant="bare" class="control-tab" :aria-pressed="!isAxial" @click="isAxial = false">04:18　水平截面</AppButton>
+      <AppButton variant="bare" class="control-tab" :aria-pressed="isAxial" @click="isAxial = true">06:32　轴截面</AppButton>
     </div>
   </section>
 </template>

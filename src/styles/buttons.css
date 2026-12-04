@@ -81,3 +81,30 @@
 @media (pointer: coarse) {
   .app-button:is(button, a) { min-height: 44px; }
 }
+.bare-control:disabled,.select-control:disabled { opacity:.55; }
+.control-tab {
+  padding:6px 1px 10px;
+  border-bottom:2px solid transparent;
+  color:var(--text-muted);
+}
+.control-tab[aria-pressed="true"] {
+  border-bottom-color:var(--link);
+  color:var(--text);
+  font-weight:650;
+}
+.text-control { color:var(--link); }
+.select-control {
+  display:inline-flex;
+  align-items:center;
+  border:1px solid var(--divider);
+  border-radius:8px;
+  color:var(--text);
+}
+@media (hover:hover) {
+  .text-control:hover:enabled { text-decoration:underline; }
+  .bare-control:hover:enabled:not(.text-control) { color:var(--link); }
+  .select-control:hover:enabled { border-color:var(--text-muted); }
+}
+@media (pointer:coarse) {
+  .bare-control,.select-control { min-height:44px; }
+}

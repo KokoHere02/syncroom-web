@@ -34,7 +34,7 @@ async function change(allowShare=false) {
 </script>
 <template>
   <PopoverRoot v-model:open="open">
-    <PopoverTrigger class="app-button pick" :disabled="!live || busy" title="更换房间片源" @click="notice=''">选片<i aria-hidden="true"/></PopoverTrigger>
+    <PopoverTrigger class="select-control pick" :disabled="!live || busy" title="更换房间片源" @click="notice=''">选片<i aria-hidden="true"/></PopoverTrigger>
     <PopoverContent class="room-form room-source-menu" side="top" align="end" :side-offset="5" :collision-padding="10" aria-label="更换房间片源">
       <MediaPicker v-model="selected" :room-id="room.id" />
       <div class="choice"><small v-if="selected">{{ publicationLabels[selected.publication_status] }}</small>

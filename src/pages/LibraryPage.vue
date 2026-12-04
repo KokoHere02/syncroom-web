@@ -60,7 +60,7 @@ watch([() => route.fullPath, () => account.user?.id, retry], async (_, __, clean
       </div>
       <form class="tools" role="search" @submit.prevent="browse(scope === 'collection' ? 'all' : scope)">
         <div class="search">
-          <AppButton class="search-submit" variant="plain" type="submit" aria-label="执行搜索">
+          <AppButton class="search-submit" variant="bare" type="submit" aria-label="执行搜索">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg>
           </AppButton>
           <input v-model="keyword" type="search" aria-label="搜索标题、分类或标签" maxlength="256" enterkeyhint="search" placeholder="搜索标题、分类或标签…" />
@@ -72,7 +72,7 @@ watch([() => route.fullPath, () => account.user?.id, retry], async (_, __, clean
     <ReviewOverview v-if="review" @filter="browse" />
     <h2 v-if="review">处理队列</h2>
     <div class="filters">
-      <div class="tabs" role="group" aria-label="筛选片源"><AppButton v-for="tab in tabs" :key="tab.id" variant="plain" :aria-pressed="scope === tab.id" @click="browse(tab.id)">{{ tab.name }}</AppButton></div>
+      <div class="tabs" role="group" aria-label="筛选片源"><AppButton v-for="tab in tabs" :key="tab.id" variant="bare" :aria-pressed="scope === tab.id" @click="browse(tab.id)">{{ tab.name }}</AppButton></div>
       <RouterLink v-if="category && scope !== 'collection'" class="category-chip" :to="{ query: { ...route.query, category: undefined, page: undefined } }" :aria-label="'清除分类筛选：' + category">{{ category }} <span aria-hidden="true">×</span></RouterLink>
     </div>
     <p v-if="error" role="alert">{{ error }} <AppButton variant="plain" @click="retry++">重试</AppButton></p>
@@ -104,7 +104,7 @@ header p { font-size: 13px; margin: 5px 0 0; }
 .search { border: 1px solid var(--divider); border-radius: 13px; background: var(--input-bg); }
 .search { width: clamp(210px,19vw,300px); min-height: var(--tool-height); padding: 0 10px 0 3px; }
 .search:has(input:focus) { border-color: var(--link); outline: 1px solid var(--link); outline-offset: -2px; }
-.search-submit { flex:none; width:32px; min-height:32px; padding:0; }
+.search-submit { display:grid; place-items:center; flex:none; width:32px; min-height:32px; padding:0; }
 .search-submit:focus-visible { outline-offset: -3px; }
 .search svg { width: 16px; display: block; }
 .search input { min-width: 0; flex: 1; align-self: stretch; border: 0; padding: 0; background: transparent; color: var(--text); font-size: 14px; }
@@ -112,6 +112,7 @@ header p { font-size: 13px; margin: 5px 0 0; }
 .upload { display: inline-flex; align-items: center; justify-content: center; min-height: var(--tool-height); border-radius: 8px; padding: 0 16px; text-decoration: none; white-space: nowrap; }
 .filters { flex-wrap: wrap; margin: 24px 0; }
 .tabs { max-width:100%; flex-wrap:wrap; gap: 6px; width: fit-content; padding: 6px; border: 1px solid var(--divider); border-radius: 24px; background: var(--input-bg); }
+.tabs button[aria-pressed=true] { color:var(--link); background:var(--selection); font-weight:650; }
 .tabs button { line-height: 1; padding: 9px 19px; border-radius: 999px; }
 .category-chip { max-width: 100%; padding: 4px 10px; border: 1px solid var(--divider); border-radius: 999px; font-size: 13px; overflow-wrap: anywhere; text-decoration: none; }
 .grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 28px 20px; padding: 0; margin: 0; list-style: none; }

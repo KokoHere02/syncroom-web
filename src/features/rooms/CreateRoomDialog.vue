@@ -48,7 +48,7 @@ async function create() {
   <DialogRoot :open="open" @update:open="change">
     <DialogTrigger as-child><AppButton>建房共学</AppButton></DialogTrigger>
     <DialogPortal><DialogOverlay class="room-overlay"/><DialogContent class="room-dialog room-form">
-      <div class="dialog-heading"><DialogTitle>建房共学</DialogTitle><DialogClose as-child><AppButton variant="plain" aria-label="关闭建房窗口" :disabled="busy">×</AppButton></DialogClose></div>
+      <div class="dialog-heading"><DialogTitle>建房共学</DialogTitle><DialogClose as-child><AppButton variant="bare" aria-label="关闭建房窗口" :disabled="busy">×</AppButton></DialogClose></div>
       <DialogDescription>选择片源，为这次共学起个名字。</DialogDescription>
       <form @submit.prevent="create">
         <MediaPicker v-model="selected"/>

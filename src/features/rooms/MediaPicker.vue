@@ -31,7 +31,7 @@ watch([query,page,retry,() => props.roomId], async (_,__,cleanup) => {
 <template>
   <ComboboxRoot v-model="selected" by="version_id" ignore-filter open-on-click class="picker">
     <label for="pick-video">选择片源</label>
-    <ComboboxAnchor class="anchor"><ComboboxInput id="pick-video" placeholder="搜索可观看的片源" :display-value="() => selected?.title ?? ''" @input="query = ($event.target as HTMLInputElement).value" /><ComboboxTrigger class="app-button" aria-label="展开片源">▾</ComboboxTrigger></ComboboxAnchor>
+    <ComboboxAnchor class="anchor"><ComboboxInput id="pick-video" placeholder="搜索可观看的片源" :display-value="() => selected?.title ?? ''" @input="query = ($event.target as HTMLInputElement).value" /><ComboboxTrigger class="bare-control" aria-label="展开片源">▾</ComboboxTrigger></ComboboxAnchor>
     <ComboboxContent class="options">
       <p v-if="loading">正在读取片源…</p>
       <p v-else-if="error">{{ error }} <AppButton variant="plain" @click="retry++">重试</AppButton></p>

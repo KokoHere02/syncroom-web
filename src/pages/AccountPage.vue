@@ -186,7 +186,7 @@ async function submit() {
       <div :key="route.name" class="form-content">
         <h1 id="account-title">{{ isRegistration ? '新朋友，' : '老朋友，' }}<span>{{ isRegistration ? '来报到' : '请入座' }}<svg viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true"><path d="M2 6Q48 0 98 3" pathLength="1"/></svg></span></h1>
         <div class="methods" role="group" aria-label="账号类型">
-          <AppButton v-for="(item, key) in methods" :key="key" variant="plain" :disabled="busy"
+          <AppButton v-for="(item, key) in methods" :key="key" variant="bare" class="control-tab" :disabled="busy"
             :aria-pressed="method === key" @click="method = key">{{ item.label }}</AppButton>
         </div>
         <form novalidate :aria-busy="busy" @submit.prevent="submit">
@@ -207,7 +207,7 @@ async function submit() {
           <div v-if="needsCode" class="field">
             <div class="field-heading">
               <label for="verification-code">{{ method === 'phone' ? '短信验证码' : '邮箱验证码' }}</label>
-              <AppButton v-if="canSwitchLogin" class="login-switch" variant="plain" :disabled="busy || sending" @click="switchLoginMode">切换密码登录</AppButton>
+              <AppButton v-if="canSwitchLogin" class="login-switch text-control" variant="bare" :disabled="busy || sending" @click="switchLoginMode">切换密码登录</AppButton>
             </div>
             <div class="input-wrap">
               <input id="verification-code" v-model.trim="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="输入 6 位验证码"
@@ -219,17 +219,17 @@ async function submit() {
           </div>
           <div v-if="needsPassword" class="field">
             <div class="field-heading"><label for="password">密码</label>
-              <AppButton v-if="canSwitchLogin && !needsCode" class="login-switch" variant="plain" :disabled="busy || sending" @click="switchLoginMode">切换验证码登录</AppButton>
-              <AppButton v-else-if="!isRegistration" variant="plain" class="recovery-link" :aria-expanded="recovery" @click="recovery = !recovery">忘记密码？</AppButton>
+              <AppButton v-if="canSwitchLogin && !needsCode" class="login-switch text-control" variant="bare" :disabled="busy || sending" @click="switchLoginMode">切换验证码登录</AppButton>
+              <AppButton v-else-if="!isRegistration" variant="bare" class="text-control recovery-link" :aria-expanded="recovery" @click="recovery = !recovery">忘记密码？</AppButton>
             </div>
             <div class="input-wrap">
               <input id="password" v-model="password" :type="visible ? 'text' : 'password'" :readonly="busy"
                 :autocomplete="isRegistration ? 'new-password' : 'current-password'" :placeholder="isRegistration ? '至少 8 个字符' : '输入密码'"
                 :aria-invalid="invalid === 'password'" :aria-describedby="invalid === 'password' ? 'feedback' : undefined" required>
-              <AppButton class="eye" variant="plain" :aria-label="visible ? '隐藏密码' : '显示密码'" :aria-pressed="visible" @click="visible = !visible">
+              <AppButton class="eye" variant="bare" :aria-label="visible ? '隐藏密码' : '显示密码'" :aria-pressed="visible" @click="visible = !visible">
                 <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/><path v-if="visible" d="m4 3 16 18"/></svg>
               </AppButton>
-              <AppButton v-if="canSwitchLogin && !needsCode" variant="plain" class="recovery-link inline-recovery" :aria-expanded="recovery" @click="recovery = !recovery">忘记密码？</AppButton>
+              <AppButton v-if="canSwitchLogin && !needsCode" variant="bare" class="text-control recovery-link inline-recovery" :aria-expanded="recovery" @click="recovery = !recovery">忘记密码？</AppButton>
             </div>
             <p v-if="recovery" class="hint" role="status">请联系平台管理员核验身份，协助恢复账号。</p>
           </div>

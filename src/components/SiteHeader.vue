@@ -58,7 +58,7 @@ async function signOut() {
         </template>
       </nav>
       <div class="actions">
-        <AppButton class="theme" variant="plain" :aria-label="isDark ? '切换为浅色' : '切换为深色'" @click="switchTheme">
+        <AppButton class="theme" variant="bare" :aria-label="isDark ? '切换为浅色' : '切换为深色'" @click="switchTheme">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
             <g v-if="isDark"><circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></g>
             <path v-else d="M20.5 14a8.6 8.6 0 0 1-10.6-11A9 9 0 1 0 20.5 14Z"/>
@@ -89,7 +89,7 @@ nav a.router-link-active, nav a.current { color:var(--text); border-color:var(--
 .logo { display: grid; place-items: center; width: 33px; height: 33px; border-radius: 9px; color: white; background: linear-gradient(150deg, #458be2, #1859bd); }
 .logo svg { width: 22px; }
 .actions { gap: 14px; font-size: 14px; }
-.theme { padding:0; width:36px; }
+.theme { display:grid; place-items:center; padding:0; width:36px; }
 .theme svg { width: 20px; vertical-align: middle; }
 .register { padding-inline:11px; }
 p { color: var(--error); text-align: right; margin: 0 3vw 8px; }

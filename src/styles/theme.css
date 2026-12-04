@@ -19,6 +19,10 @@
   --button-mid: #1e7bff;
   --button-base: #0e5ce6;
   --button-text: #fff;
+  --avatar-peer-bg: #4b4059;
+  --avatar-peer-text: #e4d9f3;
+  --avatar-self-bg: #304764;
+  --avatar-self-text: #d6e7ff;
   --tool-top: light-dark(#fff, #374558);
   --tool-bottom: light-dark(#e9edf2, #283444);
   --tool-edge: light-dark(#bec9d6, #506074);
@@ -57,13 +61,13 @@ a { color: var(--link); }
 :focus-visible { outline: 2px solid var(--link); outline-offset: 3px; }
 
 @media (prefers-reduced-motion: no-preference) {
-  :where(button:enabled, a[href]) {
+  :where(.app-button:enabled, a[href]) {
     transition: transform 200ms var(--ease), box-shadow 220ms var(--ease);
   }
   @media (hover: hover) {
-    :where(button:enabled, a[href]):hover { transform: translateY(-1.5px); }
+    :where(.app-button:enabled, a[href]):hover { transform: translateY(-1.5px); }
   }
-  :where(button:enabled, a[href]):active { transform: translateY(1.5px) scale(.985); }
+  :where(.app-button:enabled, a[href]):active { transform: translateY(1.5px) scale(.985); }
 }
 
 body {
