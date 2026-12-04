@@ -1,11 +1,14 @@
 import { onMounted, onUnmounted, ref } from 'vue'
 import { message, record } from '../media/api'
+import { useRoomChat } from './useRoomChat'
 import { commandAttempt, isAck, isSnapshot, request, RoomError, type Ack, type Snapshot } from './api'
 
 export function useRoomSession(id: string) {
   const snapshot = ref<Snapshot>()
   const connection = ref('正在连接')
   const error = ref('')
+  const managementSeq = ref(0)
+  let chatOnlyThrough = 0
   const life = new AbortController()
   const attempt = commandAttempt()
   const clock = ref({ offset: 0, rtt: -1 })
@@ -39,12 +42,17 @@ export function useRoomSession(id: string) {
     clock.value = samples.reduce((best,s) => s.rtt < best.rtt ? s : best)
   }
   let socket: WebSocket | undefined
+  const chat = useRoomChat(id, command => {
+    if (connection.value !== '已连接' || socket?.readyState !== WebSocket.OPEN) throw new Error('等待重连')
+    socket.send(JSON.stringify(command))
+  })
   let retry: ReturnType<typeof setTimeout>
   let terminal = false
   let expiryTimer: ReturnType<typeof setTimeout> | undefined
   let seenVersion = 0
   function terminate(reason: string) {
     terminal = true
+    chat.close()
     clearTimeout(retry)
     clearTimeout(expiryTimer)
     snapshot.value = undefined
@@ -58,7 +66,11 @@ export function useRoomSession(id: string) {
     }
     seenVersion = data.self.membership_version
     if (!samples.length) clock.value = { offset:data.server_time_ms - performance.now(), rtt:-1 }
+    // A chat-only interval has no effect on invitations or permission history.
+    if (data.last_seq > chatOnlyThrough) managementSeq.value = data.last_seq
+    chatOnlyThrough = data.last_seq
     snapshot.value = data
+    void chat.sync(data.last_seq)
     clearTimeout(expiryTimer)
     const start = performance.now()
     function expire() {
@@ -88,6 +100,7 @@ export function useRoomSession(id: string) {
     clearInterval(clockTimer)
     samples.length = 0
     socket = undefined
+    chat.disconnect()
     pending?.reject(new Error('连接中断，请重试以确认结果'))
     schedule()
   }
@@ -119,6 +132,9 @@ export function useRoomSession(id: string) {
           if (!record(frame)) throw new Error()
           lastFrameAt = Date.now()
           if (frame.type === 'clock.pong') { sample(frame); return }
+          if (chat.receipt(frame)) return
+          chat.event(frame)
+          if (frame.type === 'chat.message' && frame.seq === chatOnlyThrough+1) chatOnlyThrough++
           if (frame.type === 'membership.ended' && typeof frame.message === 'string') {
             terminate(frame.message)
             ws.close()
@@ -203,6 +219,7 @@ export function useRoomSession(id: string) {
   onUnmounted(() => {
     document.removeEventListener('visibilitychange',wake)
     clearInterval(clockTimer)
+    chat.close()
     life.abort()
     clearTimeout(expiryTimer)
     clearTimeout(retry)
@@ -210,5 +227,5 @@ export function useRoomSession(id: string) {
     socket?.close()
     socket = undefined
   })
-  return {snapshot,connection,error,send,control,clock}
+  return {snapshot,connection,error,send,control,clock,chat,managementSeq}
 }

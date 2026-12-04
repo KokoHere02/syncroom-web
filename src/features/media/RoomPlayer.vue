@@ -70,6 +70,15 @@ async function load() {
     busy.value = false
   }
 }
+function readPosition() {
+  const video = player?.video
+  return video && video.readyState >= 1 && Number.isFinite(video.currentTime) ? video.currentTime * 1000 : undefined
+}
+function locateLocal(ms:number) {
+  if (props.sync || !player || readPosition() === undefined) throw new Error('请等待视频就绪后定位')
+  player.currentTime = Math.min(ms/1000,player.duration)
+}
+defineExpose({readPosition,locateLocal})
 onMounted(load)
 onUnmounted(() => { lifetime.abort(); clearTimeout(renewal); player?.destroy(); player = undefined })
 </script>
