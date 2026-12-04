@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
+import { PopoverRoot, PopoverTrigger, PopoverContent } from 'reka-ui'
 import AppButton from '../../components/ui/AppButton.vue'
 import MediaPicker from './MediaPicker.vue'
 import { RoomError, type Snapshot, type Ack } from './api'
@@ -32,18 +33,21 @@ async function change(allowShare=false) {
 }
 </script>
 <template>
-  <div class="media-switch">
-    <AppButton variant="plain" :aria-expanded="open" :disabled="!live || busy" @click="open=!open; notice=''">更换片源</AppButton>
-    <div v-if="open" class="room-form picker-row">
+  <PopoverRoot v-model:open="open">
+    <PopoverTrigger class="app-button pick" :disabled="!live || busy" title="更换房间片源" @click="notice=''">选片<i aria-hidden="true"/></PopoverTrigger>
+    <PopoverContent class="room-form room-source-menu" side="top" align="end" :side-offset="5" :collision-padding="10" aria-label="更换房间片源">
       <MediaPicker v-model="selected" :room-id="room.id" />
-      <small v-if="selected">{{ publicationLabels[selected.publication_status] }}</small>
-      <AppButton :busy="busy" :disabled="!live || !selected || selected.version_id===room.media_version_id" @click="change(share)">{{ share?'授权本房间并切换':'切换' }}</AppButton>
-    </div>
-    <p v-if="notice" role="status">{{ notice }}</p>
-  </div>
+      <div class="choice"><small v-if="selected">{{ publicationLabels[selected.publication_status] }}</small>
+        <AppButton :variant="share ? 'allow' : 'primary'" :busy="busy" :disabled="!live || !selected || selected.version_id===room.media_version_id" @click="change(share)">{{ share?'授权本房间并切换':'切换' }}</AppButton>
+      </div>
+      <p v-if="notice" role="status">{{ notice }}</p>
+    </PopoverContent>
+  </PopoverRoot>
 </template>
 <style scoped>
-.media-switch { flex:auto; color:var(--text); }
-.media-switch > button { color:var(--link); font-weight:600; }
-.picker-row { max-width:360px; margin-top:6px; }.picker-row button { margin:4px 0; }.media-switch p { margin:4px 0; }
+.pick { gap:9px; min-height:32px; padding:0 10px; font-size:13px; }
+.pick i { width:7px; height:7px; border:solid var(--text-muted); border-width:0 1.5px 1.5px 0; transform:translateY(-2px) rotate(45deg); }.pick[data-state=open] i { transform:translateY(2px) rotate(225deg); }
+:global(.room-source-menu) { width:min(290px,calc(100vw - 32px)); padding:12px; background:var(--surface); color:var(--text); border:1px solid var(--divider); border-radius:10px; box-shadow:0 8px 24px #0003; z-index:20; }
+.choice { display:flex; align-items:center; gap:8px; margin-top:8px; }.choice button { margin-left:auto; }.room-source-menu p { margin:6px 0 0; }
+@media(pointer:coarse){ .pick {min-height:44px;} }
 </style>

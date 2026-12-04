@@ -6,8 +6,8 @@ const emit = defineEmits<{ select:[value:string] }>()
 </script>
 <template>
   <SelectRoot :model-value="value" :disabled="disabled" @update:model-value="v => { if (typeof v === 'string') emit('select',v) }">
-    <SelectTrigger class="trigger" :title="title" :aria-label="label"><SelectValue/> ▾</SelectTrigger>
-    <SelectContent class="menu" position="popper" :side-offset="4">
+    <SelectTrigger class="app-button trigger" :title="title" :aria-label="label"><SelectValue/><i aria-hidden="true" class="chevron"/></SelectTrigger>
+    <SelectContent class="app-select-menu" position="popper" side="top" align="end" :collision-padding="8" :side-offset="4">
       <SelectViewport><SelectItem v-for="option in options" :key="option.value" :value="option.value" class="option">
         <SelectItemText>{{ option.label }}</SelectItemText><SelectItemIndicator aria-hidden="true">✓</SelectItemIndicator>
       </SelectItem></SelectViewport>
@@ -15,10 +15,11 @@ const emit = defineEmits<{ select:[value:string] }>()
   </SelectRoot>
 </template>
 <style scoped>
-.trigger,.menu { border:1px solid var(--divider); border-radius:8px; color:var(--text); background:var(--surface); font:inherit; }
-.trigger { padding:2px 8px; }.trigger:disabled { opacity:.65; }
-.menu { z-index:20; padding:4px; min-width:76px; font-size:13px; }
-.option { display:flex; justify-content:space-between; gap:8px; padding:4px 7px; border-radius:4px; cursor:pointer; }
-.option[data-highlighted] { background:var(--page-bg); color:var(--link); }
-@media(pointer:coarse){ .trigger,.option {min-height:44px;} }
+.trigger { justify-content:space-between; gap:9px; min-height:32px; padding:0 10px; font-size:13px; }
+.chevron { width:7px; height:7px; border:solid var(--text-muted); border-width:0 1.5px 1.5px 0; transform:translateY(-2px) rotate(45deg); }
+.trigger[data-state=open] .chevron { transform:translateY(2px) rotate(225deg); }
+:global(.app-select-menu) { z-index:20; min-width:92px; max-height:var(--reka-select-content-available-height); overflow:auto; padding:5px; border:1px solid var(--divider); border-radius:10px; background:var(--surface); color:var(--text); box-shadow:0 8px 24px #0003; font-size:13px; }
+.option { display:flex; justify-content:space-between; align-items:center; gap:14px; min-height:34px; padding:5px 9px; border-radius:6px; cursor:pointer; }
+.option[data-highlighted],.option[data-state=checked] { background:var(--selection); }.option [aria-hidden] {color:var(--link);}
+@media(pointer:coarse){ .trigger,.option { min-height:44px; } }
 </style>

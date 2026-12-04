@@ -88,11 +88,13 @@ async function confirm() {
       </header>
       <div ref="desk" class="columns" :style="{ '--watch-width': watchWidth + '%' }">
         <div class="watch-pane">
-          <RoomPlayer v-if="snapshot.self.can_watch && snapshot.media_version_id" :key="snapshot.media_version_id + '/' + snapshot.media_epoch" :room-id="id" :sync="{room:snapshot,live,clock,control}" :video="{ title:snapshot.title,version_id:snapshot.media_version_id }"/>
+          <RoomPlayer v-if="snapshot.self.can_watch && snapshot.media_version_id" :key="snapshot.media_version_id + '/' + snapshot.media_epoch" :room-id="id" :sync="{room:snapshot,live,clock,control}" :video="{ title:snapshot.title,version_id:snapshot.media_version_id }">
+            <template #picker><RoomMediaPicker v-if="owner && snapshot.status === 'active' && snapshot.media_epoch" :room="snapshot" :live="live" :send="send" /></template>
+          </RoomPlayer>
           <div v-else class="unavailable"><strong>当前片源不可观看</strong><p>请联系片源所有者获取观看权</p></div>
           <div class="watch-meta">
             <div class="film-caption"><small>当前片源</small><h2>{{ snapshot.title || '片源不可用' }}</h2></div>
-            <RoomMediaPicker v-if="owner && snapshot.status === 'active' && snapshot.media_epoch" :room="snapshot" :live="live" :send="send" />
+            <RoomMediaPicker v-if="!snapshot.playback && owner && snapshot.status === 'active' && snapshot.media_epoch" :room="snapshot" :live="live" :send="send" />
             <details><summary>房间信息</summary><p>房间 ID · {{ id }}</p></details>
           </div>
         </div>
@@ -169,7 +171,7 @@ aside section { margin:16px 0; }
 .room-head .context { font-size:12px; }
 .actions svg { width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:1.7; }
 .film-caption h2 { margin:1px 0; font-size:clamp(18px,1.6vw,25px); color:var(--text); }
-.watch-meta { border-top:1px solid var(--divider); margin-top:12px; }
+
 .member-panel h2 { font-size:14px; color:var(--text-muted); font-weight:600; }
 .roster { list-style:none; margin:10px 0; padding:0; display:grid; gap:10px; }
 .roster li { padding:12px 14px; border:1px solid var(--divider); border-radius:14px; background:var(--surface); min-width:0; }

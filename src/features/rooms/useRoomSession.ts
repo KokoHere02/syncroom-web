@@ -169,7 +169,7 @@ export function useRoomSession(id: string) {
     } finally { clearTimeout(timer); pending = undefined }
   }
   // Keep the latest unsent seek within each consecutive group of drags.
-  type Intent = { kind: string; payload: object; ws: WebSocket; epoch: number; resolve: () => void; reject: (cause: unknown) => void }
+  type Intent = { kind: string; payload: object; ws: WebSocket; epoch: number; resolve: (seq?: number) => void; reject: (cause: unknown) => void }
   const queue: Intent[] = []
   let draining = false
   async function drain() {
@@ -182,7 +182,7 @@ export function useRoomSession(id: string) {
           intent.reject(new Error('房间状态已变化，请重新操作'))
           continue
         }
-        try { await send(intent.kind,intent.payload); intent.resolve() }
+        try { const ack = await send(intent.kind,intent.payload); intent.resolve(ack.seq) }
         catch (cause) { intent.reject(cause) }
       }
     } finally { draining = false }
@@ -192,7 +192,7 @@ export function useRoomSession(id: string) {
     if (!room?.playback || !socket || connection.value !== '已连接') return Promise.reject(new Error('请等待房间同步'))
     const ws = socket
     const epoch = room.playback.media_epoch
-    return new Promise<void>((resolve,reject) => {
+    return new Promise<number | undefined>((resolve,reject) => {
       const last = queue[queue.length-1]
       if (kind === 'playback.seek' && last?.kind === kind && last.epoch === epoch && last.ws === ws) queue.pop()?.resolve()
       queue.push({ws, epoch, kind, payload:{...payload, media_version_id:room.media_version_id, media_epoch:epoch}, resolve,reject})

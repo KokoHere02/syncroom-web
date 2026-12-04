@@ -10,7 +10,7 @@ import { mediaPost, message, record, signedUrl, type Video } from './api'
 Artplayer.RECONNECT_TIME_MAX = 0
 
 const props = defineProps<{ video: Pick<Video,'title'|'version_id'>; review?: boolean; roomId?: string
-  sync?: { room: Snapshot; live: boolean; clock: {offset:number;rtt:number}; control:(kind:string,payload?:object)=>Promise<void> } }>()
+  sync?: { room: Snapshot; live: boolean; clock: {offset:number;rtt:number}; control:(kind:string,payload?:object)=>Promise<number | undefined> } }>()
 defineEmits<{ close: [] }>()
 const host = ref<HTMLDivElement>()
 const error = ref('')
@@ -78,7 +78,7 @@ onUnmounted(() => { lifetime.abort(); clearTimeout(renewal); player?.destroy(); 
     <header v-if="!roomId"><h2>{{ video.title }}</h2><AppButton variant="plain" @click="$emit('close')">关闭播放器</AppButton></header>
     <div ref="host" class="screen" :inert="!!sync"></div>
     <PlaybackControls v-if="sync?.room.playback" :media="element" :playback="sync.room.playback" :live="sync.live" :clock="sync.clock"
-      :capabilities="sync.room.self.capabilities" :role="sync.room.self.role" :archived="sync.room.status === 'ended'" :seq="sync.room.last_seq" :source-host="sourceHost" :control="sync.control"/>
+      :capabilities="sync.room.self.capabilities" :role="sync.room.self.role" :archived="sync.room.status === 'ended'" :seq="sync.room.last_seq" :source-host="sourceHost" :control="sync.control"><slot name="picker" /></PlaybackControls>
     <p v-if="sync?.room.playback?.duration_ms === 0" role="status">正在核对片源时长…</p>
     <p v-if="busy" role="status">正在获取播放授权…</p>
     <p v-if="error" role="alert">{{ error }} <AppButton variant="plain" @click="load">重试播放</AppButton></p>
@@ -93,5 +93,5 @@ onUnmounted(() => { lifetime.abort(); clearTimeout(renewal); player?.destroy(); 
 header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 h2 { overflow-wrap: anywhere; }
 .screen { isolation: isolate; aspect-ratio: 16/9; width: 100%; background: #111722; border-radius: 15px; overflow: hidden; }
-button { color: var(--link); flex: none; }
+button { flex:none; }
 </style>
