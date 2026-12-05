@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import { PopoverRoot, PopoverTrigger, PopoverContent } from 'reka-ui'
+import { PopoverRoot, PopoverTrigger, PopoverPortal, PopoverContent } from 'reka-ui'
 import AppButton from '../../components/ui/AppButton.vue'
 import MediaPicker from './MediaPicker.vue'
 import { RoomError, type Snapshot, type Ack } from './api'
 import type { CatalogItem } from '../media/library'
 import { message, publicationLabels } from '../media/api'
 
-const props = defineProps<{room:Snapshot; live:boolean; send:(kind:string,data:object)=>Promise<Ack>}>()
+const props = defineProps<{room:Snapshot; live:boolean; menuHost?:HTMLElement; send:(kind:string,data:object)=>Promise<Ack>}>()
 const open = ref(false)
 const selected = ref<CatalogItem>()
 const busy = ref(false)
@@ -35,13 +35,15 @@ async function change(allowShare=false) {
 <template>
   <PopoverRoot v-model:open="open">
     <PopoverTrigger class="select-control pick" :disabled="!live || busy" title="更换房间片源" @click="notice=''">选片<i aria-hidden="true"/></PopoverTrigger>
-    <PopoverContent class="room-form room-source-menu" side="top" align="end" :side-offset="5" :collision-padding="10" aria-label="更换房间片源">
-      <MediaPicker v-model="selected" :room-id="room.id" />
+    <PopoverPortal :to="menuHost || 'body'" :disabled="!menuHost">
+    <PopoverContent class="room-form room-source-menu review-menu" side="top" align="end" :side-offset="5" :collision-padding="10" aria-label="更换房间片源">
+      <MediaPicker :player-menu="!!menuHost" v-model="selected" :room-id="room.id" />
       <div class="choice"><small v-if="selected">{{ publicationLabels[selected.publication_status] }}</small>
         <AppButton :variant="share ? 'allow' : 'primary'" :busy="busy" :disabled="!live || !selected || selected.version_id===room.media_version_id" @click="change(share)">{{ share?'授权本房间并切换':'切换' }}</AppButton>
       </div>
       <p v-if="notice" role="status">{{ notice }}</p>
     </PopoverContent>
+    </PopoverPortal>
   </PopoverRoot>
 </template>
 <style scoped>

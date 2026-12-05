@@ -4,7 +4,7 @@ import { ComboboxRoot, ComboboxInput, ComboboxContent, ComboboxItem, ComboboxAnc
 import { catalog, type CatalogItem } from '../media/library'
 import { message } from '../media/api'
 import AppButton from '../../components/ui/AppButton.vue'
-const props = defineProps<{roomId?:string}>()
+const props = defineProps<{roomId?:string;playerMenu?:boolean}>()
 const selected = defineModel<CatalogItem>()
 const query = ref('')
 const page = ref(1)
@@ -32,7 +32,7 @@ watch([query,page,retry,() => props.roomId], async (_,__,cleanup) => {
   <ComboboxRoot v-model="selected" by="version_id" ignore-filter open-on-click class="picker">
     <label for="pick-video">选择片源</label>
     <ComboboxAnchor class="anchor"><ComboboxInput id="pick-video" placeholder="搜索可观看的片源" :display-value="() => selected?.title ?? ''" @input="query = ($event.target as HTMLInputElement).value" /><ComboboxTrigger class="bare-control" aria-label="展开片源">▾</ComboboxTrigger></ComboboxAnchor>
-    <ComboboxContent class="options">
+    <ComboboxContent class="options" :class="{'review-menu':playerMenu}">
       <p v-if="loading">正在读取片源…</p>
       <p v-else-if="error">{{ error }} <AppButton variant="plain" @click="retry++">重试</AppButton></p>
       <p v-else-if="!items.length">没有匹配的可播放片源</p>

@@ -1,13 +1,19 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { PopoverRoot, PopoverTrigger, PopoverContent } from 'reka-ui'
+import { computed, ref, watch } from 'vue'
+import { PopoverRoot, PopoverTrigger, PopoverPortal, PopoverContent } from 'reka-ui'
+import { annotationTimecode } from './annotationGeometry'
+import type { Drawing, Mark } from './useRoomAnnotations'
 import AppSelect from '../../components/ui/AppSelect.vue'
 import AppButton from '../../components/ui/AppButton.vue'
 import { message } from '../media/api'
 import { usePlaybackSync, type SyncProps } from './usePlaybackSync'
 
+defineEmits<{ 'hide-controls': [] }>()
 const speeds = [0.5,0.75,1,1.25,1.5,2].map(r => ({value:String(r),label:r+'×'}))
 const props = defineProps<SyncProps & {
+  marks?: ReadonlyMap<string,Mark>
+  menuHost?: HTMLElement
+  picture?: HTMLElement
   capabilities: Record<string, boolean>; role: string; seq: number; sourceHost: string; archived:boolean
   control: (kind: string, payload?: object) => Promise<number | undefined>
 }>()
@@ -16,11 +22,26 @@ const draft = ref<number>()
 const pendingSeek = ref<{position:number; seq?:number}>()
 const position = computed(() => draft.value ?? pendingSeek.value?.position ?? Math.round(target.value))
 const progress = computed(() => (props.playback.duration_ms ? 100 * position.value / props.playback.duration_ms : 0) + '%')
+const timelineDots = computed(() => {
+  const dots = new Map<number, Drawing[]>()
+  if (props.marks && props.playback.duration_ms > 0) {
+    for (const {drawing} of props.marks.values()) {
+      if (!drawing) continue
+      const group = dots.get(drawing.at_ms) ?? []
+      group.push(drawing)
+      dots.set(drawing.at_ms, group)
+    }
+  }
+  return [...dots].map(([time,drawings]) => ({time,drawings,percent:time*100/props.playback.duration_ms}))
+})
+const previewTime = ref<number>()
+const preview = computed(() => timelineDots.value.find(dot=>dot.time===previewTime.value))
+const shapeName:Record<Drawing['kind'],string> = {pen:'画笔',line:'直线',arrow:'箭头',rect:'矩形',text:'文字',pointer:'指针'}
+watch(() => props.marks, () => {previewTime.value=undefined})
 const diagnostic = ref(false)
 const error = ref('')
 const bar = ref<HTMLElement>()
 const volume = ref(1)
-const theater = ref(false)
 const running = computed(() => props.playback.playing && !atEnd.value)
 const status = computed(() => props.archived ? '已归档' : state.value)
 const allowed = (key:string) => props.live && props.capabilities[key] && props.playback.duration_ms>0
@@ -61,15 +82,6 @@ function seek(event:Event) {
   if (input instanceof HTMLInputElement) void commitSeek(Number(input.value))
   draft.value = undefined
 }
-function fullscreen() {
-  const viewer = bar.value?.closest<HTMLElement>('.viewer')
-  if (!viewer) return
-  if (document.fullscreenElement) { void document.exitFullscreen(); return }
-  if (theater.value || !document.fullscreenEnabled) {
-    theater.value = !theater.value
-    viewer.classList.toggle('theater',theater.value)
-  } else void viewer.requestFullscreen().catch(() => { theater.value=true; viewer.classList.add('theater') })
-}
 function stepSeek(step:number) {
   if (!allowed('seek')) return
   void commitSeek(Math.max(0,Math.min(props.playback.duration_ms,position.value+step)))
@@ -84,20 +96,42 @@ function shortcut(event:KeyboardEvent) {
 }
 watch([volume,()=>props.media],() => { if (props.media) props.media.volume=volume.value },{immediate:true})
 watch(() => allowed('seek'), canSeek => { if (!canSeek) {draft.value=undefined; pendingSeek.value=undefined} })
-const nativeFullscreen = ref(false)
-function trackFullscreen() { nativeFullscreen.value = document.fullscreenElement === bar.value?.closest('.viewer') }
-onMounted(() => document.addEventListener('fullscreenchange',trackFullscreen))
-onUnmounted(() => document.removeEventListener('fullscreenchange',trackFullscreen))
-onUnmounted(() => bar.value?.closest('.viewer')?.classList.remove('theater'))
 </script>
 <template>
   <div ref="bar" tabindex="0" class="transport" aria-label="房间播放控制" @keydown="shortcut">
+    <Teleport v-if="picture" :to="picture">
     <div class="picture-actions">
       <button type="button" class="picture-hit" aria-label="切换房间播放状态" :disabled="!allowed('play_pause')" @click="toggle"/>
-      <AppButton v-if="blocked || failure" class="unlock" @click="unlock">{{ failure ? '重试本机播放' : '点击开始观看' }}</AppButton>
+      <AppButton v-if="blocked || failure" data-hold-controls class="unlock" @click="unlock">{{ failure ? '重试本机播放' : '点击开始观看' }}</AppButton>
     </div>
+    </Teleport>
+    <div class="timeline" :style="{'--played':progress}">
+      <div class="seek-rail" aria-hidden="true"><i/><b/></div>
+    <input class="scrubber" aria-label="房间进度" type="range" min="0" :max="playback.duration_ms" step="1" :value="position" :aria-valuetext="time(position)" :disabled="!allowed('seek')" :title="reason('seek')"
+      @input="draft=Number(($event.target as HTMLInputElement).value)" @change="seek" @pointercancel="draft=undefined" @keydown.left.prevent="stepSeek(-5000)" @keydown.right.prevent="stepSeek(5000)" />
+      <div class="timeline-dots" @pointerleave="previewTime=undefined" @keydown.esc="previewTime=undefined">
+        <template v-for="dot in timelineDots" :key="dot.time">
+          <span v-for="(d,index) in dot.drawings.filter(d=>d.end_ms!==undefined)" :key="index" class="time-span" aria-hidden="true"
+            :style="{left:dot.percent+'%',width:((d.end_ms!-dot.time)*100/playback.duration_ms)+'%',background:d.color}"/>
+          <button type="button" class="time-dot" :style="{left:dot.percent+'%'}" :aria-label="'预览批注 '+annotationTimecode(dot.time)"
+            @pointerenter="previewTime=dot.time" @focus="previewTime=dot.time" @blur="previewTime=undefined" @click="previewTime=dot.time; if(allowed('seek')) commitSeek(dot.time)">
+            <i v-for="(d,index) in dot.drawings" :key="index" :style="{backgroundColor:d.color}"/>
+          </button>
+        </template>
+        <div v-if="preview" class="time-preview" role="tooltip" data-hold-controls :style="{'--at':preview.percent+'%'}">
+          <strong>{{ annotationTimecode(preview.time) }}</strong>
+          <p v-for="(d,index) in preview.drawings" :key="index"><i :style="{background:d.color}"/>{{ d.text || shapeName[d.kind] }}</p>
+        </div>
+      </div>
+    </div>
+    <div class="tools">
+      <div class="reading">
+        <AppButton variant="bare" class="icon" :aria-label="running?'暂停':'播放'" :disabled="!allowed('play_pause')" :title="reason('play_pause') || (running?'暂停':'播放')" @click="toggle">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="running?'M6 4h4v16H6zm8 0h4v16h-4z':'M6 3.5 21 12 6 20.5z'" fill="currentColor"/></svg>
+        </AppButton>
+        <span class="time"><b>{{ time(position) }}</b> / {{ time(playback.duration_ms) }}</span>
     <div class="diagnosis">
-      <AppButton variant="bare" :aria-expanded="diagnostic" aria-label="同步诊断" @click="diagnostic=!diagnostic">{{ status }} ⓘ</AppButton>
+      <AppButton variant="bare" :aria-expanded="diagnostic" :title="status+' · 同步诊断'" aria-label="同步诊断" @click="diagnostic=!diagnostic"><span class="sync-label">{{ status }} </span>ⓘ</AppButton>
       <dl v-if="diagnostic">
         <dt>角色 / 连接</dt><dd>{{ role==='owner'?'房主':'成员' }} · {{ live?'已连接':'未连接' }}</dd>
         <dt>来源域名</dt><dd>{{ sourceHost || '等待片源' }}</dd>
@@ -109,26 +143,19 @@ onUnmounted(() => bar.value?.closest('.viewer')?.classList.remove('theater'))
         <dt>最近纠偏</dt><dd>{{ action }}</dd>
       </dl>
     </div>
-    <input class="scrubber" aria-label="房间进度" type="range" min="0" :max="playback.duration_ms" step="1" :value="position" :style="{'--played': progress}" :aria-valuetext="time(position)" :disabled="!allowed('seek')" :title="reason('seek')"
-      @input="draft=Number(($event.target as HTMLInputElement).value)" @change="seek" @pointercancel="draft=undefined" @keydown.left.prevent="stepSeek(-5000)" @keydown.right.prevent="stepSeek(5000)" />
-    <div class="tools">
-      <div class="reading">
-        <AppButton variant="bare" class="icon" :aria-label="running?'暂停':'播放'" :disabled="!allowed('play_pause')" :title="reason('play_pause') || (running?'暂停':'播放')" @click="toggle">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="running?'M6 4h4v16H6zm8 0h4v16h-4z':'M6 3.5 21 12 6 20.5z'" fill="currentColor"/></svg>
-        </AppButton>
-        <span class="time"><b>{{ time(position) }}</b> / {{ time(playback.duration_ms) }}</span>
       </div>
       <div class="options">
         <PopoverRoot><PopoverTrigger class="bare-control icon" aria-label="音量" title="音量">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z" fill="currentColor"/><path :d="volume?'M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14':'m16 9 6 6m0-6-6 6'" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
-        </PopoverTrigger><PopoverContent class="room-volume-menu" side="top" :side-offset="5" aria-label="本机音量">
+        </PopoverTrigger><PopoverPortal :to="menuHost || 'body'" :disabled="!menuHost"><PopoverContent class="room-volume-menu review-menu" side="top" :side-offset="5" aria-label="本机音量">
           <label class="volume-field">音量 <input v-model.number="volume" aria-label="个人音量" type="range" min="0" max="1" step="0.05" /></label>
-        </PopoverContent></PopoverRoot>
+        </PopoverContent></PopoverPortal></PopoverRoot>
         <slot/>
-        <AppSelect label="房间倍速" :value="String(playback.rate)" :disabled="!allowed('rate')" :title="reason('rate') || '播放倍速'" :options="speeds" @select="v=>submit('rate',{rate:Number(v)})"/>
-        <AppButton variant="bare" class="icon" :aria-label="theater || nativeFullscreen?'退出全屏':'全屏'" :title="theater || nativeFullscreen?'退出全屏':'全屏'" @click="fullscreen">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="theater || nativeFullscreen?'M3 8h5V3m8 0v5h5M3 16h5v5m8 0v-5h5':'M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6'" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+        <AppSelect :menu-host="menuHost" label="房间倍速" :value="String(playback.rate)" :disabled="!allowed('rate')" :title="reason('rate') || '播放倍速'" :options="speeds" @select="v=>submit('rate',{rate:Number(v)})"/>
+        <AppButton variant="bare" class="icon" title="隐藏控件" aria-label="隐藏控件" @click="$emit('hide-controls')">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4l18 16M9.3 5.8C15 4.5 19 8 22 12a22 22 0 0 1-3 3.4M15.9 17.5C10 20 5 16.5 2 12a22 22 0 0 1 4-4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
         </AppButton>
+        <slot name="fullscreen" />
       </div>
     </div>
     <small v-if="role!=='owner' && (!capabilities.seek || !capabilities.play_pause || !capabilities.rate)">灰色的共同控件需房主授权。</small>
@@ -136,23 +163,41 @@ onUnmounted(() => bar.value?.closest('.viewer')?.classList.remove('theater'))
   </div>
 </template>
 <style scoped>
-.transport { color:var(--text); padding:6px 0 10px; border-bottom:1px solid var(--divider); }
-.picture-actions { position:absolute; inset:0 0 auto; width:100%; aspect-ratio:16/9; display:grid; place-items:center; pointer-events:none; }
+.transport { position:relative; color:var(--text); padding:2px 0 max(2px,env(safe-area-inset-bottom)); border-bottom:1px solid var(--divider); }
+.picture-actions { position:absolute; inset:0; display:grid; place-items:center; pointer-events:none; }
 .picture-hit { position:absolute; inset:0; width:100%; pointer-events:auto; }
 .picture-hit:disabled { pointer-events:none; }
-:fullscreen .picture-actions,.theater .picture-actions { max-height:calc(100dvh - 95px); }
+
 .unlock { z-index:1; pointer-events:auto; }
-.diagnosis { position:absolute; z-index:2; top:8px; right:8px; text-align:end; }
+.diagnosis { position:relative;z-index:2;flex:none; }
 .diagnosis button { background:var(--surface); border-radius:8px; min-height:30px; padding:4px 9px; font-size:12px; }
-.diagnosis dl { background:var(--surface); border:1px solid var(--divider); border-radius:8px; padding:4px 9px; font-size:12px; }
+.diagnosis dl { position:absolute;bottom:100%;left:0;width:max-content;max-width:min(300px,78vw);background:var(--surface); border:1px solid var(--divider); border-radius:8px; padding:4px 9px; font-size:12px; }
 .diagnosis dl { display:grid; grid-template-columns:auto 1fr; gap:2px 8px; margin:4px 0; text-align:start; }
 dt { color:var(--text-muted); } dd { margin:0; text-align:end; overflow-wrap:anywhere; }
-.scrubber { appearance:none; display:block; width:calc(100% - 10px); height:20px; margin:0 5px 3px; background:transparent; cursor:pointer; }
-.scrubber::-webkit-slider-runnable-track { height:4px; border-radius:4px; background:linear-gradient(to right,var(--button-top),var(--button-base) var(--played),var(--divider) var(--played)); }
-.scrubber::-moz-range-track { height:4px; border-radius:4px; background:var(--divider); }
-.scrubber::-moz-range-progress { height:4px; border-radius:4px; background:var(--button-base); }
-.scrubber::-webkit-slider-thumb { appearance:none; width:12px; height:12px; margin-top:-4px; border-radius:50%; background:var(--button-base); box-shadow:0 1px 3px #0004; }
-.scrubber::-moz-range-thumb { width:12px; height:12px; border:0; border-radius:50%; background:var(--button-base); }
+.timeline {position:relative;display:flow-root;}
+.seek-rail {position:absolute;inset:0 11px 3px;margin-block:auto;height:3px;border-radius:8px;background:var(--divider);pointer-events:none;transition:height 180ms ease;}
+.timeline:is(:hover,:focus-within) .seek-rail {height:6px;}
+.seek-rail i {display:block;height:100%;width:var(--played);border-radius:inherit;background:linear-gradient(to right,var(--button-top),var(--button-base));}
+.seek-rail b {position:absolute;left:var(--played);top:50%;width:9px;height:9px;transform:translate(-50%,-50%);border-radius:50%;background:var(--button-top);}
+.timeline:not(:active) .seek-rail i {transition:width 140ms var(--ease);}
+.timeline:not(:active) .seek-rail b {transition:left 140ms var(--ease);}
+@media(prefers-reduced-motion:reduce){.timeline:not(:active) .seek-rail :is(i,b){transition:none;}}
+.timeline-dots {position:absolute;inset:0 11px 3px;pointer-events:none;}
+.time-dot {display:flex;align-items:center;justify-content:center;position:absolute;top:50%;transform:translate(-50%,-50%);pointer-events:auto;background:transparent;border:0;padding:2px;min-height:13px;}
+.time-dot i,.time-preview i {display:inline-block;width:6px;height:6px;border-radius:50%;box-shadow:0 0 0 1px var(--surface);}
+.time-dot i + i {margin-left:-3px;}
+.time-span {position:absolute;pointer-events:none;top:calc(50% + 4px);height:2px;border-radius:2px;opacity:.85;}
+.time-preview {--tip-width:min(196px,100%);position:absolute;z-index:4;bottom:100%;left:clamp(0px,calc(var(--at) - 75px),calc(100% - var(--tip-width)));width:var(--tip-width);padding:6px 9px;
+  color-scheme:dark;color:var(--text);background:var(--glass-active);backdrop-filter:var(--glass-filter);box-shadow:var(--glass-shadow);border:1px solid var(--glass-edge);border-radius:9px;font-size:12px;}
+.time-preview {max-height:150px;overflow:auto;pointer-events:auto;}
+.time-preview p {display:flex;align-items:baseline;gap:5px;margin:2px 0;overflow-wrap:anywhere;}
+.time-preview i {flex:none;}
+.scrubber {position:relative;appearance:none;display:block;width:calc(100% - 10px);height:20px;margin:0 5px 3px;background:transparent;cursor:pointer;}
+.scrubber::-webkit-slider-runnable-track {height:4px;background:transparent;}
+.scrubber::-moz-range-track,.scrubber::-moz-range-progress {background:transparent;}
+.scrubber::-webkit-slider-thumb {appearance:none;width:12px;height:12px;margin-top:-4px;background:transparent;}
+.scrubber::-moz-range-thumb {width:12px;height:12px;border:0;background:transparent;}
+.timeline:has(.scrubber:disabled) .seek-rail {opacity:.65;}
 .scrubber:disabled { opacity:.65; cursor:default; }
 .tools,.reading,.options { display:flex; align-items:center; }
 .tools { flex-wrap:wrap; gap:4px; }.reading { gap:8px; }.options { margin-left:auto; gap:4px; }
@@ -162,6 +207,6 @@ dt { color:var(--text-muted); } dd { margin:0; text-align:end; overflow-wrap:any
 :global(.room-volume-menu) { z-index:20; padding:8px 12px; border:1px solid var(--divider); border-radius:10px; background:var(--surface); color:var(--text); box-shadow:0 8px 24px #0003; font-size:13px; }
 .volume-field { display:flex; align-items:center; gap:8px; }.volume-field input { width:96px; }
 .transport small { color:var(--text-muted); }
-@media(max-width:620px){ .reading {gap:2px;} .time {font-size:11px;} .options {gap:2px;} }
+@media(max-width:620px){ .sync-label{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;} .diagnosis button{padding-inline:5px;} .reading {gap:2px;} .time {font-size:11px;} .options {gap:2px;} }
 @media(pointer:coarse){ .icon,.diagnosis button {min-height:44px;} .scrubber {height:26px;} }
 </style>
