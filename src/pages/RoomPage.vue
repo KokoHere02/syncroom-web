@@ -16,7 +16,8 @@ import { useRoomSession } from '../features/rooms/useRoomSession'
 import { message } from '../features/media/api'
 import '../features/rooms/rooms.css'
 const id = String(useRoute().params.id)
-const { snapshot,connection,error,send,control,clock,chat,managementSeq } = useRoomSession(id)
+const RoomAnnotationTools = defineAsyncComponent(() => import('../features/rooms/RoomAnnotationTools.vue'))
+const { snapshot,connection,error,send,control,clock,chat,managementSeq,annotations } = useRoomSession(id)
 const owner = computed(() => snapshot.value?.self.role === 'owner')
 const live = computed(() => connection.value === '已连接')
 const modal = ref<'settings' | ''>('')
@@ -105,10 +106,11 @@ async function confirm() {
       </header>
       <div ref="desk" class="columns" :style="{ '--watch-width': watchWidth + '%' }">
         <div class="watch-pane">
-          <RoomPlayer ref="player" v-if="snapshot.self.can_watch && snapshot.media_version_id" :key="snapshot.media_version_id + '/' + snapshot.media_epoch + '/' + snapshot.status" :room-id="id" :sync="snapshot.status === 'active' ? {room:snapshot,live,clock,control} : undefined" :video="{ title:snapshot.title,version_id:snapshot.media_version_id }">
-            <template #picker><RoomMediaPicker v-if="owner && snapshot.status === 'active' && snapshot.media_epoch" :room="snapshot" :live="live" :send="send" /></template>
+          <RoomPlayer ref="player" v-if="snapshot.self.can_watch && snapshot.media_version_id" :key="snapshot.media_version_id + '/' + snapshot.media_epoch + '/' + snapshot.status" :room-id="id" :marks="annotations.shown.value ? annotations.marks.value : undefined" :sync="snapshot.status === 'active' ? {room:snapshot,live,clock,control} : undefined" :video="{ title:snapshot.title,version_id:snapshot.media_version_id }">
+            <template #annotations="{media,host}"><RoomAnnotationTools v-if="account.user" :session="annotations" :room="snapshot" :actor="account.user.id" :media="media" :host="host" :live="live" :send="send" :locate="locate" /></template>
+            <template #picker="{menuHost}"><RoomMediaPicker :menu-host="menuHost" v-if="owner && snapshot.status === 'active' && snapshot.media_epoch" :room="snapshot" :live="live" :send="send" /></template>
           </RoomPlayer>
-          <div v-else class="unavailable"><strong>当前片源不可观看</strong><p>请联系片源所有者获取观看权</p></div>
+          <div v-else class="unavailable"><strong>当前片源不可观看</strong><p>请联系片源所有者获取观看权，观看授权后可查看画面批注。</p></div>
           <div class="watch-meta">
             <div class="film-caption"><small>当前片源</small><h2>{{ snapshot.title || '片源不可用' }}</h2></div>
             <RoomMediaPicker v-if="!snapshot.playback && owner && snapshot.status === 'active' && snapshot.media_epoch" :room="snapshot" :live="live" :send="send" />

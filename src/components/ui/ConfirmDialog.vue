@@ -2,7 +2,7 @@
 import { DialogClose, DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
 import AppButton, { type ButtonVariant } from './AppButton.vue'
 import { watch } from 'vue'
-const props = defineProps<{ open: boolean; title: string; description: string; busy: boolean; confirmLabel?: string; disabled?: boolean; variant?: ButtonVariant }>()
+const props = defineProps<{ open: boolean; title: string; description: string; busy: boolean; confirmLabel?: string; disabled?: boolean; variant?: ButtonVariant; portalTarget?: HTMLElement }>()
 let trigger: HTMLElement | null = null
 watch(() => props.open, open => {
   if (open) trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -14,7 +14,7 @@ defineEmits<{ 'update:open': [value: boolean]; confirm: [] }>()
 </script>
 <template>
   <DialogRoot :open="open" @update:open="!busy && $emit('update:open', $event)">
-    <DialogPortal>
+    <DialogPortal :to="portalTarget">
       <DialogOverlay class="overlay" />
       <DialogContent class="dialog" @close-auto-focus="restoreFocus">
         <DialogTitle class="title">{{ title }}</DialogTitle>
