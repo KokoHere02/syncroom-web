@@ -67,26 +67,37 @@ watch(() => [props.id,props.seq], () => load(false), {immediate:true})
 onUnmounted(() => current?.abort())
 </script>
 <template>
-  <section class="history"><h2>变更记录</h2>
-    <p v-if="error" role="alert">{{ error }} <AppButton variant="plain" @click="load(false)">重试</AppButton></p>
-    <p v-else-if="!rows.length">{{ busy ? '正在读取…' : '暂无成员或权限变更' }}</p>
-    <ol v-if="entries.length" class="timeline" aria-label="变更记录">
-      <li v-for="entry in entries" :key="entry.seq" :data-tone="entry.tone">
-        <div class="entry-heading">
-          <span class="badge">{{ entry.badge }}</span>
-          <strong>{{ entry.title }}</strong>
-          <time :datetime="entry.datetime">{{ entry.time }}</time>
-        </div>
-        <p class="description"><bdi v-if="entry.actor" class="person">{{ entry.actor }}</bdi>{{ entry.verb }}<bdi class="person">{{ entry.target }}</bdi>{{ entry.ending }}</p>
-        <p v-if="entry.expires" class="entry-date">授权截止 {{ entry.expires }}</p>
-        <time class="entry-date" :datetime="entry.datetime">{{ entry.date }}</time>
-      </li>
-    </ol>
-    <AppButton v-if="next" variant="plain" :busy="busy" @click="load(true)">更早记录</AppButton>
+  <section class="history"><h2 id="permission-history-title">变更记录</h2>
+    <div class="history-scroll" role="region" aria-labelledby="permission-history-title" tabindex="0">
+      <p v-if="error" role="alert">{{ error }} <AppButton variant="plain" @click="load(false)">重试</AppButton></p>
+      <p v-else-if="!rows.length">{{ busy ? '正在读取…' : '暂无成员或权限变更' }}</p>
+      <ol v-if="entries.length" class="timeline" aria-label="变更记录">
+        <li v-for="entry in entries" :key="entry.seq" :data-tone="entry.tone">
+          <div class="entry-heading">
+            <span class="badge">{{ entry.badge }}</span>
+            <strong>{{ entry.title }}</strong>
+            <time :datetime="entry.datetime">{{ entry.time }}</time>
+          </div>
+          <p class="description"><bdi v-if="entry.actor" class="person">{{ entry.actor }}</bdi>{{ entry.verb }}<bdi class="person">{{ entry.target }}</bdi>{{ entry.ending }}</p>
+          <p v-if="entry.expires" class="entry-date">授权截止 {{ entry.expires }}</p>
+          <time class="entry-date" :datetime="entry.datetime">{{ entry.date }}</time>
+        </li>
+      </ol>
+      <AppButton v-if="next" variant="plain" :busy="busy" @click="load(true)">更早记录</AppButton>
+    </div>
   </section>
 </template>
 <style scoped>
 .history h2 { margin:0 0 14px; font-size:17px; }
+.history-scroll {
+  block-size:min(26rem, 52svh);
+  overflow-y:auto;
+  overscroll-behavior-y:contain;
+  scrollbar-gutter:stable;
+  scrollbar-width:thin;
+  padding-inline-end:6px;
+}
+.history-scroll:focus-visible { outline:2px solid var(--link); outline-offset:2px; }
 .timeline { margin:0 0 12px; padding:0; list-style:none; }
 .timeline li {
   --event-ink:var(--link);
