@@ -72,15 +72,22 @@ async function submit() {
   <AppButton v-if="banned" variant="allow" :disabled="disabled" @click="open('unban')">解除禁入</AppButton>
   <div v-else class="member-controls">
     <div class="capabilities" :aria-label="member.nickname + '的房间操作权'" role="group">
-      <AppButton v-for="c in capabilities" :key="c.key" :variant="member.grants?.[c.key] ? 'caution' : 'allow'" class="capability"
+      <AppButton v-for="c in capabilities" :key="c.key" :variant="member.grants?.[c.key] ? 'allow' : 'plain'" class="capability"
         :disabled="disabled" :aria-pressed="!!member.grants?.[c.key]"
         :aria-label="(member.grants?.[c.key] ? '撤销' : '授予') + c.label"
-        @click="toggle(c)"><span aria-hidden="true">{{ member.grants?.[c.key] ? '✓' : '+' }}</span> {{ c.label }}</AppButton>
+        @click="toggle(c)">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path :d="member.grants?.[c.key] ? 'm3 8 3 3 7-7' : 'M3 8h10M8 3v10'"/></svg>
+        {{ c.label }}
+      </AppButton>
     </div>
     <p v-if="feedback && !mode" role="alert">{{ feedback }}</p>
-    <div class="admin-actions">
-      <AppButton variant="plain" :disabled="disabled" @click="open('transfer')">转让房主</AppButton>
-      <AppButton variant="danger" :disabled="disabled" @click="open('remove')">移出成员</AppButton>
+    <div class="admin-actions" role="group" :aria-label="member.nickname + '的成员管理'">
+      <AppButton variant="bare" :disabled="disabled" @click="open('transfer')">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h13m-4-4 4 4-4 4M17 14H4m4-4-4 4 4 4"/></svg>转让房主
+      </AppButton>
+      <AppButton variant="bare" class="remove-member" :disabled="disabled" @click="open('remove')">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="7" cy="6" r="3"/><path d="M2 16v-1a5 5 0 0 1 10 0v1m1-7h5"/></svg>移出成员
+      </AppButton>
     </div>
   </div>
   <ConfirmDialog :open="mode === 'transfer' || mode === 'remove' || mode === 'unban'" :title="mode ? titles[mode] : ''" :description="description"
@@ -90,10 +97,21 @@ async function submit() {
   </ConfirmDialog>
 </template>
 <style scoped>
-.member-controls { width:100%; }
-.capabilities,.admin-actions { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
-.capability { min-height:32px; padding:4px 9px; font-size:12px; }
-.admin-actions { justify-content:flex-end; gap:14px; padding-top:6px; }
-[role=alert] { color:var(--error); }
-@media(pointer:coarse) { .capability { min-height:44px; } }
+.member-controls { container-type:inline-size; display:grid; gap:12px; width:100%; }
+.capabilities,.admin-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+@container (min-width:400px) {
+  .capabilities { grid-template-columns:repeat(4,minmax(0,1fr)); }
+}
+.member-controls button { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-width:0; min-height:34px; padding:4px 6px; white-space:nowrap; font-size:13px; }
+.member-controls svg { flex:none; width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
+.admin-actions { position:relative; border-top:1px solid var(--divider); padding-top:8px; }
+.admin-actions::before { content:''; position:absolute; inset-inline-start:50%; top:calc(50% + 4px); height:14px; transform:translateY(-50%); border-inline-start:1px solid var(--divider); }
+.admin-actions button { color:var(--text-muted); border-radius:8px; }
+.admin-actions .remove-member { color:var(--danger-text); }
+@media(hover:hover) {
+  .admin-actions button:enabled:hover { color:var(--text); background:var(--selection); }
+  .admin-actions .remove-member:enabled:hover { color:var(--danger-text); background:var(--danger-bottom); }
+}
+.member-controls [role=alert] { margin:0; color:var(--error); }
+@media(pointer:coarse) { .member-controls button { min-height:44px; } }
 </style>
