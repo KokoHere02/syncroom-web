@@ -1,6 +1,7 @@
 import { onMounted, onUnmounted, ref } from 'vue'
 import { message, record } from '../media/api'
 import { useRoomAnnotations } from './useRoomAnnotations'
+import { usePeerPlayback } from './usePeerPlayback'
 import { useRoomChat } from './useRoomChat'
 import { commandAttempt, isAck, isSnapshot, request, RoomError, type Ack, type Snapshot } from './api'
 
@@ -43,6 +44,9 @@ export function useRoomSession(id: string) {
     clock.value = samples.reduce((best,s) => s.rtt < best.rtt ? s : best)
   }
   let socket: WebSocket | undefined
+  const peer = usePeerPlayback(id, snapshot, connection, frame => {
+    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(frame))
+  })
   const annotations = useRoomAnnotations(id,snapshot,connection,frame => {
     if (connection.value === '已连接' && socket?.readyState === WebSocket.OPEN && socket.bufferedAmount < 8192) socket.send(JSON.stringify(frame))
   })
@@ -135,6 +139,7 @@ export function useRoomSession(id: string) {
           const frame: unknown = JSON.parse(event.data)
           if (!record(frame)) throw new Error()
           lastFrameAt = Date.now()
+          if (typeof frame.type === 'string' && frame.type.startsWith('peer.')) { peer.receive(frame); return }
           if (frame.type === 'clock.pong') { sample(frame); return }
           if (frame.type === 'annotation.pointer' || frame.type === 'annotation.preview' || frame.type === 'annotation.cancel') { annotations.receive(frame); return }
           if (typeof frame.type === 'string' && (frame.type.startsWith('member.') || frame.type === 'room.owner.transfer')) annotations.previews.value = []
@@ -235,5 +240,5 @@ export function useRoomSession(id: string) {
     socket?.close()
     socket = undefined
   })
-  return {snapshot,connection,error,send,control,clock,chat,managementSeq,annotations}
+  return {snapshot,connection,error,peer,send,control,clock,chat,managementSeq,annotations}
 }

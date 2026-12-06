@@ -29,6 +29,7 @@ const expiryFormat = new Intl.DateTimeFormat('zh-CN', {
   month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
 })
 const accessDescription = computed(() => {
+  if (props.access === 'peer') return '受邀成员进房后从供片设备直连观看。'
   if (props.access === 'public') return '公开片源，受邀者登录后即可加入。'
   if (props.access === 'room') return '本房间已获片源观看权。'
   if (props.access === 'individual') return props.share

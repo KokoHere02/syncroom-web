@@ -5,6 +5,7 @@ import AppButton from '../components/ui/AppButton.vue'
 import ConfirmDialog from '../components/ui/ConfirmDialog.vue'
 import { useAccountStore } from '../features/auth/account'
 import { capabilities, type Member } from '../features/rooms/api'
+import type { PeerSelection } from '../features/rooms/peerFile'
 import RoomMediaPicker from '../features/rooms/RoomMediaPicker.vue'
 import RoomDeparture from '../features/rooms/RoomDeparture.vue'
 import RoomChat from '../features/rooms/RoomChat.vue'
@@ -51,7 +52,16 @@ const noteCount = ref<number>()
 const notesHost = ref<HTMLElement>()
 const id = String(useRoute().params.id)
 const RoomAnnotationTools = defineAsyncComponent(() => import('../features/rooms/RoomAnnotationTools.vue'))
-const { snapshot,connection,error,send,control,clock,chat,managementSeq,annotations } = useRoomSession(id)
+const { snapshot,connection,error,peer,send,control,clock,chat,managementSeq,annotations } = useRoomSession(id)
+async function changePeer(selection: PeerSelection) {
+  const epoch = snapshot.value?.media_epoch
+  if (!epoch) throw new Error('请等待房间同步')
+  peer.prepare(selection, epoch + 1)
+  await send('room.media.change', { media_epoch: epoch, peer_source: selection.metadata })
+}
+function restoreFile(event: Event) {
+  if (event.target instanceof HTMLInputElement) void peer.restore(event.target.files?.[0])
+}
 const owner = computed(() => snapshot.value?.self.role === 'owner')
 const live = computed(() => connection.value === '已连接')
 const modal = ref<'settings' | ''>('')
@@ -184,15 +194,20 @@ async function confirm() {
       <div ref="desk" class="columns" :style="{ '--watch-width': watchWidth + '%' }">
         <div class="watch-pane">
           <ArchivePlayer v-if="snapshot.status==='ended' && account.user" ref="archive" @notes-changed="notesRevision++" :note-count="noteCount" :room="snapshot" :actor="account.user.id" @reference="reference" @notes-host="notesHost=$event"/>
-          <RoomPlayer ref="player" :note-actor="account.user?.id" :capture-note="capture" @notes-changed="notesRevision++" v-else-if="snapshot.self.can_watch && snapshot.media_version_id" :key="snapshot.media_version_id + '/' + snapshot.media_epoch" :room-id="id" :marks="annotations.shown.value ? annotations.marks.value : undefined" :sync="{room:snapshot,live,clock,control}" :video="{ title:snapshot.title,version_id:snapshot.media_version_id }">
+          <RoomPlayer ref="player" :note-actor="account.user?.id" :capture-note="capture" @notes-changed="notesRevision++" v-else-if="snapshot.self.can_watch && snapshot.media_version_id && (!snapshot.peer_source || peer.url.value)" :peer-url="peer.url.value || undefined" :key="snapshot.media_version_id + '/' + snapshot.media_epoch + peer.url.value" :room-id="id" :marks="annotations.shown.value ? annotations.marks.value : undefined" :sync="{room:snapshot,live,clock,control}" :video="{ title:snapshot.title,version_id:snapshot.media_version_id }">
             <template #annotations="{media,host}"><RoomAnnotationTools v-if="account.user" :session="annotations" :note-count="noteCount" :room="snapshot" :actor="account.user.id" :media="media" :host="host" :live="live" :send="send" :locate="locate" @reference="markNote" @notes-host="notesHost=$event"/></template>
-            <template #picker="{menuHost}"><RoomMediaPicker :menu-host="menuHost" v-if="owner && snapshot.status === 'active' && snapshot.media_epoch" :room="snapshot" :live="live" :send="send" /></template>
+            <template #picker="{menuHost}"><RoomMediaPicker :change-peer="changePeer" :menu-host="menuHost" v-if="owner && snapshot.status === 'active' && snapshot.media_epoch" :room="snapshot" :live="live" :send="send" /></template>
           </RoomPlayer>
+          <div v-else-if="snapshot.peer_source" class="unavailable peer-wait"><strong role="status">{{ peer.status.value }}</strong>
+            <label v-if="owner && !peer.file.value">恢复供片 · 选择原 MP4 文件<input type="file" accept=".mp4,video/mp4" :disabled="peer.checking.value || !live" @change="restoreFile" /></label>
+            <AppButton v-if="live && !peer.checking.value" variant="plain" @click="peer.retry">重试直连</AppButton>
+          </div>
           <div v-else class="unavailable"><strong>当前片源不可观看</strong><p>请联系片源所有者获取观看权，观看授权后可查看画面批注。</p></div>
         </div>
         <div class="watch-meta">
             <div class="film-caption"><small>{{ snapshot.status==='ended' ? '结束时片源' : '当前片源' }}</small><h2>{{ snapshot.title || '片源不可用' }}</h2></div>
-            <RoomMediaPicker v-if="!snapshot.playback && owner && snapshot.status === 'active' && snapshot.media_epoch" :room="snapshot" :live="live" :send="send" />
+            <p v-if="snapshot.peer_source && peer.url.value" role="status">{{ peer.status.value }}<template v-if="owner && peer.file.value"> · {{ peer.viewers.value }} 位观众 · 预计上行 {{ (peer.viewers.value * snapshot.peer_source.size_bytes * 0.008 / snapshot.peer_source.duration_ms).toFixed(1) }} Mbps<span v-if="peer.relayBytes.value"> · 中继已发送约 {{ (peer.relayBytes.value / 1e6).toFixed(1) }} MB</span></template></p>
+            <RoomMediaPicker :change-peer="changePeer" v-if="(!snapshot.playback || (snapshot.peer_source && !peer.url.value)) && owner && snapshot.status === 'active' && snapshot.media_epoch" :room="snapshot" :live="live" :send="send" />
             <details><summary>房间信息</summary><p>房间 ID · {{ id }}</p></details>
         </div>
         <div class="divider" role="separator" tabindex="0" aria-label="调整播放器宽度" aria-orientation="vertical" :aria-valuenow="Math.round(watchWidth)" :aria-valuemin="50" :aria-valuemax="76" @pointerdown="($event.currentTarget as HTMLElement).setPointerCapture($event.pointerId)" @pointermove="resize" @keydown.left.prevent="watchWidth=Math.max(50,watchWidth-2)" @keydown.right.prevent="watchWidth=Math.min(76,watchWidth+2)"></div>
@@ -294,6 +309,8 @@ aside nav button { font-size:14px; }
 .member-identity .presence { display:flex; font-size:12px; }
 .presence i,.context i { width:6px; height:6px; }
 @media(pointer:coarse) { .actions .tool,aside nav button { min-height:44px; } }
+.peer-wait { padding:12px; gap:12px; text-align:center; }
+.peer-wait input { display:block; max-width:100%; margin:6px auto; }
 .unavailable { aspect-ratio:16/9; background:var(--input-bg); display:grid; align-content:center; justify-items:center; border-radius:16px; border:1px solid var(--divider); }
 @media(max-width:800px){ .columns { display:block; }.divider{display:none}.room-sidebar{contain:none;height:clamp(280px,64dvh,520px);padding:0;margin-top:10px}.room-head{gap:8px}.room-head .row{gap:8px} }
 </style>

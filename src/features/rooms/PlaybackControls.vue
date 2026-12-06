@@ -134,7 +134,7 @@ watch(() => allowed('seek'), canSeek => { if (!canSeek) {draft.value=undefined; 
       <AppButton variant="bare" :aria-expanded="diagnostic" :title="status+' · 同步诊断'" aria-label="同步诊断" @click="diagnostic=!diagnostic"><span class="sync-label">{{ status }} </span>ⓘ</AppButton>
       <dl v-if="diagnostic">
         <dt>角色 / 连接</dt><dd>{{ role==='owner'?'房主':'成员' }} · {{ live?'已连接':'未连接' }}</dd>
-        <dt>来源域名</dt><dd>{{ sourceHost || '等待片源' }}</dd>
+        <dt>片源</dt><dd>{{ sourceHost || '等待片源' }}</dd>
         <dt>片源轮次 / 播放版本 / 房间序号</dt><dd>{{ playback.media_epoch }} / {{ playback.playback_version }} / {{ seq }}</dd>
         <dt>往返延迟</dt><dd>{{ clock.rtt>=0 ? Math.round(clock.rtt)+' ms' : '采样中' }}</dd>
         <dt>目标 / 本机进度</dt><dd>{{ (target/1000).toFixed(2) }} / {{ (actual/1000).toFixed(2) }} s</dd>

@@ -5,7 +5,7 @@ import { MediaError, mediaPost, record, signedUrl, type Video } from './api'
 interface Progress { step: string; percent: number }
 type Report = (progress: Progress) => void
 
-async function fingerprint(file: File, signal: AbortSignal, report: Report) {
+export async function fingerprint(file: File, signal: AbortSignal, report: Report) {
   const hash = await createSHA256()
   const batch = 8 * 1024 * 1024
   for (let start = 0; start < file.size; start += batch) {

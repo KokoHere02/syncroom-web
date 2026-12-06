@@ -15,7 +15,7 @@ import { mediaPost, MediaError, message, record, signedUrl, type Video } from '.
 // Renewal and retry are owned here so the player cannot reconnect with an expired URL.
 Artplayer.RECONNECT_TIME_MAX = 0
 
-const props = defineProps<{ video: Pick<Video,'title'|'version_id'>; review?: boolean; roomId?: string; personalRoom?: string; noteActor?:string; captureNote?: () => {anchor:Anchor;title:string} | undefined; initialMs?: number; marks?: ReadonlyMap<string,Mark>
+const props = defineProps<{ peerUrl?: string; video: Pick<Video,'title'|'version_id'>; review?: boolean; roomId?: string; personalRoom?: string; noteActor?:string; captureNote?: () => {anchor:Anchor;title:string} | undefined; initialMs?: number; marks?: ReadonlyMap<string,Mark>
   sync?: { room: Snapshot; live: boolean; clock: {offset:number;rtt:number}; control:(kind:string,payload?:object)=>Promise<number | undefined> } }>()
 defineEmits<{ close: []; notesChanged: [] }>()
 const stage = ref<HTMLDivElement>()
@@ -94,19 +94,22 @@ async function load() {
     player = undefined
   }
   try {
-    const context = props.roomId ? '?room_id=' + encodeURIComponent(props.roomId) : props.review ? '?review=1' : ''
-    const path = props.video.version_id + '/playback-url'
-    let data: unknown
-    try { data = await mediaPost(path + context, {}, lifetime.signal) }
-    catch (cause) {
-      if (!props.personalRoom || !(cause instanceof MediaError) || ![403,404,409].includes(cause.status)) throw cause
-      data = await mediaPost(path + '?personal=1&room_id=' + encodeURIComponent(props.personalRoom), {}, lifetime.signal)
+    let url = props.peerUrl
+    if (!url) {
+      const context = props.roomId ? '?room_id=' + encodeURIComponent(props.roomId) : props.review ? '?review=1' : ''
+      const path = props.video.version_id + '/playback-url'
+      let data: unknown
+      try { data = await mediaPost(path + context, {}, lifetime.signal) }
+      catch (cause) {
+        if (!props.personalRoom || !(cause instanceof MediaError) || ![403,404,409].includes(cause.status)) throw cause
+        data = await mediaPost(path + '?personal=1&room_id=' + encodeURIComponent(props.personalRoom), {}, lifetime.signal)
+      }
+      url = signedUrl(data)
+      if (!record(data) || typeof data.expires_at_ms !== 'number') throw new Error('无法读取播放授权')
+      lifetime.signal.throwIfAborted()
+      expires = data.expires_at_ms
     }
-    const url = signedUrl(data)
-    if (!record(data) || typeof data.expires_at_ms !== 'number') throw new Error('无法读取播放授权')
-    lifetime.signal.throwIfAborted()
-    expires = data.expires_at_ms
-    sourceHost.value = new URL(url,location.href).hostname
+    sourceHost.value = props.peerUrl ? 'P2P' : new URL(url,location.href).hostname
     const art = new Artplayer({ container: host.value, url, type: 'mp4', lang: 'zh-cn', fullscreen: !props.roomId, playbackRate: !props.sync, hotkey: !props.sync, mutex: !props.sync && !props.personalRoom,
       moreVideoAttr: { preload: 'metadata', playsInline: true }, })
     player = art
@@ -131,11 +134,11 @@ async function load() {
     })
     art.on('video:error', () => {
       if (player !== art) return
-      if (Date.now() >= expires) { void load(); return }
+      if (!props.peerUrl && Date.now() >= expires) { void load(); return }
       const code = art.video.error?.code
       error.value = code === 3 || code === 4 ? '浏览器无法解码这段视频，请尝试支持 H.264 的浏览器' : '视频加载失败，请检查网络后重试'
     })
-    renewal = window.setTimeout(() => { void load() }, Math.max(1000, expires - Date.now() - 10000))
+    if (!props.peerUrl) renewal = window.setTimeout(() => { void load() }, Math.max(1000, expires - Date.now() - 10000))
   } catch (cause) {
     if (!lifetime.signal.aborted) error.value = props.personalRoom && cause instanceof MediaError && [403,404,409].includes(cause.status) ? '当前无法播放此版本，仍可查看和编辑笔记。' : message(cause)
   } finally {

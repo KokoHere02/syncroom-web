@@ -39,7 +39,13 @@ function isPlayback(v: unknown): v is Playback {
   return record(v) && fields(v, ['media_version_id'], ['media_epoch','playback_version','position_ms','anchor_server_ms','duration_ms'])
     && typeof v.playing === 'boolean' && typeof v.rate === 'number' && Number.isFinite(v.rate) && v.rate > 0
 }
+export interface PeerSource { title: string; size_bytes: number; duration_ms: number; sha256: string }
+function isPeerSource(v: unknown): v is PeerSource {
+  return record(v) && typeof v.title === 'string' && typeof v.sha256 === 'string' && /^[a-f0-9]{64}$/.test(v.sha256)
+    && fields(v, [], ['size_bytes','duration_ms']) && Number(v.size_bytes) > 0 && Number(v.duration_ms) > 0
+}
 export interface Snapshot extends Settings {
+  peer_source?: PeerSource
   media_epoch?: number
   playback?: Playback
   invite_rules?: InviteRules
@@ -65,6 +71,7 @@ function fields(v: Record<string, unknown>, strings: string[], numbers: string[]
 }
 export function isSnapshot(v: unknown): v is Snapshot {
   return record(v) && fields(v, ['id','name','description','join_policy','status','owner_id','title'], ['last_seq','settings_version','capacity','server_time_ms'])
+    && (v.media_access === 'peer' ? isPeerSource(v.peer_source) : v.peer_source === undefined)
     && (v.media_epoch === undefined || Number.isSafeInteger(v.media_epoch))
     && (v.playback === undefined || (isPlayback(v.playback) && v.playback.media_epoch === v.media_epoch && v.playback.media_version_id === v.media_version_id))
     && (v.invite_rules === undefined || (record(v.invite_rules) && fields(v.invite_rules, [], ['valid_hours','max_uses'])))
