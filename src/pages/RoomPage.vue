@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed,defineAsyncComponent,ref,watch } from 'vue'
+import { computed,defineAsyncComponent,nextTick,ref,watch } from 'vue'
 import { useRoute } from 'vue-router'
 import AppButton from '../components/ui/AppButton.vue'
 import ConfirmDialog from '../components/ui/ConfirmDialog.vue'
@@ -15,6 +15,40 @@ import RoomInvites from '../features/rooms/RoomInvites.vue'
 import { useRoomSession } from '../features/rooms/useRoomSession'
 import { message } from '../features/media/api'
 import '../features/rooms/rooms.css'
+import NoteEditor from '../features/notes/NoteEditor.vue'
+import NoteList from '../features/notes/NoteList.vue'
+import type { Anchor, Note } from '../features/notes/api'
+import type { Mark } from '../features/rooms/useRoomAnnotations'
+const ArchivePlayer = defineAsyncComponent(() => import('../features/rooms/ArchivePlayer.vue'))
+const archive = ref<InstanceType<typeof ArchivePlayer>>()
+const editor = ref<InstanceType<typeof NoteEditor>>()
+const editForm = ref<InstanceType<typeof NoteEditor>>()
+const editingNote = ref<Note>()
+const editingMain = ref(false)
+let switchingNote = false
+async function editNote(n:Note) {
+  if (switchingNote) return
+  switchingNote = true
+  try {
+    const previous = editingMain.value ? editor.value : editForm.value
+    if (editingNote.value && editingNote.value.id !== n.id && previous && !await previous.flushEdit()) {
+      await previous.focusEditor()
+      return
+    }
+    editingMain.value = editor.value?.recordId === n.id
+    editingNote.value = n
+    await nextTick()
+    await (editingMain.value ? editor.value : editForm.value)?.focusEditor()
+  } finally { switchingNote = false }
+}
+function finishEditing() {
+  editingNote.value = undefined
+  editingMain.value = false
+  void nextTick(() => editor.value?.focusEditor())
+}
+const notesRevision = ref(0)
+const noteCount = ref<number>()
+const notesHost = ref<HTMLElement>()
 const id = String(useRoute().params.id)
 const RoomAnnotationTools = defineAsyncComponent(() => import('../features/rooms/RoomAnnotationTools.vue'))
 const { snapshot,connection,error,send,control,clock,chat,managementSeq,annotations } = useRoomSession(id)
@@ -31,20 +65,63 @@ const account = useAccountStore()
 const invitePanel = ref<InstanceType<typeof RoomInvites>>()
 const player = ref<InstanceType<typeof RoomPlayer>>()
 function readPosition() { return player.value?.readPosition() }
+function capture() {
+  const s=snapshot.value
+  if(s?.status==='ended')return archive.value?.capture()
+  const pos=readPosition(), playback=s?.playback
+  if(pos===undefined || !playback || !s?.self.can_watch || !live.value)return
+  return {anchor:{room_id:id,media_version_id:playback.media_version_id,media_epoch:playback.media_epoch,position_ms:Math.round(pos)},title:s.title}
+}
+function snapshotFrame() {
+  const source = snapshot.value?.status === 'ended' ? archive.value : player.value
+  if (!source) throw new Error('请等待播放器就绪')
+  return source.snapshotFrame()
+}
+async function reference(anchor:Anchor,title:string) {
+  if (editForm.value && !await editForm.value.flushEdit()) return
+  editingNote.value = undefined
+  editingMain.value = false
+  tab.value = 'notes'
+  editor.value?.reference(anchor,title)
+}
+function publishAnchor(n:Note) {
+  const s = snapshot.value
+  if (!s || s.status !== 'active' || !live.value || !s.self.capabilities.annotate) return
+  const current = capture()?.anchor
+  if (!current || n.anchor && n.anchor.media_version_id !== current.media_version_id) return
+  return {...current,position_ms:n.anchor?.position_ms ?? current.position_ms}
+}
+async function publish(anchor:Anchor,text:string,command:string,mark:string) {
+  const s = snapshot.value
+  if (!s?.self.capabilities.annotate || s.status !== 'active' || !live.value || anchor.media_version_id !== s.media_version_id || anchor.media_epoch !== s.media_epoch) throw new Error('当前片源或批注权限已变化')
+  const ack = await send('annotation.create',{annotation_id:mark,media_version_id:anchor.media_version_id,media_epoch:anchor.media_epoch,expected_revision:0,
+    drawing:{kind:'text',color:'#ffffff',paths:[[0.5,0.5]],at_ms:anchor.position_ms,text}},command)
+  await annotations.sync(ack.seq)
+}
+function removeDraftFrame(id:string) {
+  return !!(editForm.value?.removeRecordFrame(id) || editor.value?.removeRecordFrame(id))
+}
+function noteChanged(id:string,item?:Note) {
+  editor.value?.syncRecord(id,item)
+  if (!item && editingNote.value?.id === id) finishEditing()
+  notesRevision.value++
+}
+function markNote(m:Mark){
+  const s=snapshot.value
+  if(s?.media_version_id && s.media_epoch && m.drawing)reference({room_id:id,media_version_id:s.media_version_id,media_epoch:s.media_epoch,position_ms:m.drawing.at_ms,annotation_id:m.annotation_id},s.title)
+}
+function canJump(a:Anchor){const s=snapshot.value; return !!(live.value && s?.self.capabilities.seek && s.media_epoch===a.media_epoch && s.media_version_id===a.media_version_id)}
+async function jumpNote(a:Anchor){try {await locate(a)} catch(e){memberNotice.value=message(e)}}
 async function locate(anchor:ChatAnchor) {
   const room = snapshot.value
+  if (room?.status === 'ended') { if (!archive.value) throw new Error('请等待归档加载'); return archive.value.locate(anchor) }
   if (!room?.self.can_watch || room.media_version_id !== anchor.media_version_id || room.media_epoch !== anchor.media_epoch) throw new Error('片源已变化，请查看当前讨论')
-  if (room.status === 'ended') {
-    if (!player.value) throw new Error('请等待视频就绪后定位')
-    player.value.locateLocal(anchor.position_ms)
-  } else {
-    if (!room.self.capabilities.seek) throw new Error('需要房主授予拖动进度权限')
-    await control('playback.seek',{position_ms:anchor.position_ms})
-  }
+  if (!room.self.capabilities.seek) throw new Error('需要房主授予拖动进度权限')
+  await control('playback.seek',{position_ms:anchor.position_ms})
 }
 const tab = ref('chat')
 const tabs = computed(() => [
-  {key:'chat',name:'讨论'}, {key:'members',name:'成员'},
+  {key:'chat',name:'讨论'}, {key:'members',name:'成员'}, {key:'notes',name:'笔记'},
   ...(owner.value && snapshot.value?.status === 'active' ? [{key:'invites',name:'邀请'}] : []),
   ...(owner.value ? [{key:'history',name:'变更记录'}] : []),
 ])
@@ -61,7 +138,7 @@ function permissionTags(member: Member) {
 }
 
 const desk = ref<HTMLElement>()
-const watchWidth = ref(68)
+const watchWidth = ref(74)
 function resize(event: PointerEvent) {
   const box = desk.value?.getBoundingClientRect()
   if (box && (event.currentTarget as HTMLElement).hasPointerCapture(event.pointerId)) {
@@ -106,20 +183,32 @@ async function confirm() {
       </header>
       <div ref="desk" class="columns" :style="{ '--watch-width': watchWidth + '%' }">
         <div class="watch-pane">
-          <RoomPlayer ref="player" v-if="snapshot.self.can_watch && snapshot.media_version_id" :key="snapshot.media_version_id + '/' + snapshot.media_epoch + '/' + snapshot.status" :room-id="id" :marks="annotations.shown.value ? annotations.marks.value : undefined" :sync="snapshot.status === 'active' ? {room:snapshot,live,clock,control} : undefined" :video="{ title:snapshot.title,version_id:snapshot.media_version_id }">
-            <template #annotations="{media,host}"><RoomAnnotationTools v-if="account.user" :session="annotations" :room="snapshot" :actor="account.user.id" :media="media" :host="host" :live="live" :send="send" :locate="locate" /></template>
+          <ArchivePlayer v-if="snapshot.status==='ended' && account.user" ref="archive" @notes-changed="notesRevision++" :note-count="noteCount" :room="snapshot" :actor="account.user.id" @reference="reference" @notes-host="notesHost=$event"/>
+          <RoomPlayer ref="player" :note-actor="account.user?.id" :capture-note="capture" @notes-changed="notesRevision++" v-else-if="snapshot.self.can_watch && snapshot.media_version_id" :key="snapshot.media_version_id + '/' + snapshot.media_epoch" :room-id="id" :marks="annotations.shown.value ? annotations.marks.value : undefined" :sync="{room:snapshot,live,clock,control}" :video="{ title:snapshot.title,version_id:snapshot.media_version_id }">
+            <template #annotations="{media,host}"><RoomAnnotationTools v-if="account.user" :session="annotations" :note-count="noteCount" :room="snapshot" :actor="account.user.id" :media="media" :host="host" :live="live" :send="send" :locate="locate" @reference="markNote" @notes-host="notesHost=$event"/></template>
             <template #picker="{menuHost}"><RoomMediaPicker :menu-host="menuHost" v-if="owner && snapshot.status === 'active' && snapshot.media_epoch" :room="snapshot" :live="live" :send="send" /></template>
           </RoomPlayer>
           <div v-else class="unavailable"><strong>当前片源不可观看</strong><p>请联系片源所有者获取观看权，观看授权后可查看画面批注。</p></div>
-          <div class="watch-meta">
-            <div class="film-caption"><small>当前片源</small><h2>{{ snapshot.title || '片源不可用' }}</h2></div>
+        </div>
+        <div class="watch-meta">
+            <div class="film-caption"><small>{{ snapshot.status==='ended' ? '结束时片源' : '当前片源' }}</small><h2>{{ snapshot.title || '片源不可用' }}</h2></div>
             <RoomMediaPicker v-if="!snapshot.playback && owner && snapshot.status === 'active' && snapshot.media_epoch" :room="snapshot" :live="live" :send="send" />
             <details><summary>房间信息</summary><p>房间 ID · {{ id }}</p></details>
-          </div>
         </div>
         <div class="divider" role="separator" tabindex="0" aria-label="调整播放器宽度" aria-orientation="vertical" :aria-valuenow="Math.round(watchWidth)" :aria-valuemin="50" :aria-valuemax="76" @pointerdown="($event.currentTarget as HTMLElement).setPointerCapture($event.pointerId)" @pointermove="resize" @keydown.left.prevent="watchWidth=Math.max(50,watchWidth-2)" @keydown.right.prevent="watchWidth=Math.min(76,watchWidth+2)"></div>
-        <aside><nav aria-label="房间面板"><AppButton v-for="t in tabs" :key="t.key" variant="bare" class="control-tab" :aria-pressed="tab===t.key" @click="tab=t.key">{{ t.name }}</AppButton></nav>
-          <RoomChat v-if="account.user" v-show="tab==='chat'" :active="tab==='chat'" :chat="chat" :room="snapshot" :live="live" :actor="account.user.id" :nickname="account.user.nickname" :read-position="readPosition" :locate="locate"/>
+        <aside class="room-sidebar"><nav aria-label="房间面板"><AppButton v-for="t in tabs" :key="t.key" variant="bare" class="control-tab" :aria-pressed="tab===t.key" @click="tab=t.key">{{ t.name }}</AppButton></nav>
+          <div class="panel-body">
+          <RoomChat v-if="account.user" v-show="tab==='chat'" :active="tab==='chat'" :chat="chat" :room="snapshot" :live="live" :actor="account.user.id" :nickname="account.user.nickname"/>
+          <Teleport :to="notesHost || 'body'" :disabled="!notesHost">
+          <section v-if="account.user" v-show="tab==='notes' || !!notesHost" class="room-notes">
+            <NoteEditor v-show="!editingNote || editingMain" ref="editor" :key="account.user.id" :editing="editingMain" @finished="finishEditing" :actor="account.user.id" :context="'room/'+id" :capture="capture" :snapshot-frame="snapshotFrame" :active="(!editingNote || editingMain) && (tab==='notes' || !!notesHost)" :portal-target="notesHost?.closest<HTMLElement>('.viewer') ?? undefined" @saved="notesRevision++" @deleted="notesRevision++"/>
+            <NoteEditor v-if="editingNote && !editingMain" ref="editForm" :key="editingNote.id" editing :initial="editingNote" :actor="account.user.id" :context="'note/'+editingNote.id"
+              :capture="capture" :snapshot-frame="snapshotFrame" :active="tab==='notes' || !!notesHost" :portal-target="notesHost?.closest<HTMLElement>('.viewer') ?? undefined"
+              @saved="notesRevision++" @finished="finishEditing"/>
+            <NoteList :remove-draft-frame="removeDraftFrame" @edit="editNote" :actor="account.user.id" :publish-anchor="publishAnchor" :publish="publish" @changed="noteChanged" @count="noteCount=$event" :room-id="id" :current-version="snapshot.status==='ended' ? archive?.selectedSegment?.media_version_id : snapshot.media_version_id" :portal-target="notesHost?.closest<HTMLElement>('.viewer') ?? undefined" :revision="notesRevision" :can-jump="snapshot.status==='active'?canJump:undefined" @jump="jumpNote"/>
+            <p v-if="memberNotice" role="status">{{ memberNotice }}</p>
+          </section>
+          </Teleport>
           <PermissionHistory v-if="owner && tab==='history'" :key="id" :id="id" :seq="managementSeq" />
           <section v-else-if="tab === 'members'" class="member-panel">
             <p v-if="owner && memberNotice" role="status">{{ memberNotice }}</p>
@@ -143,6 +232,7 @@ async function confirm() {
           <RoomInvites v-if="owner && snapshot.invite_rules && snapshot.status === 'active'" v-show="tab === 'invites'" ref="invitePanel"
             :key="id" :id="id" :rules="snapshot.invite_rules" :seq="managementSeq" :live="live" :share="snapshot.share_target" :access="snapshot.media_access"
             :paused="snapshot.join_policy === 'paused'" :set-paused="setInvitesPaused" @reveal="tab = 'invites'" />
+          </div>
         </aside>
       </div>
       <ConfirmDialog :open="owner && snapshot.status === 'active' && !!modal" :busy="busy" :disabled="!live" title="保存房间设置" description="设置对本房间的所有成员生效。" @update:open="v => { if (!v) modal = '' }" @confirm="confirm">
@@ -156,6 +246,7 @@ async function confirm() {
   </main>
 </template>
 <style scoped>
+.room-notes {display:grid;gap:12px;min-width:0;} .room-notes > section {margin:0;}
 .room-page { max-width:1640px; padding:0 clamp(15px,3vw,48px) 40px; }
 .room-page > a,.context,.presence,small,summary { font-size:13px; color:var(--text-muted); }
 .room-head { border-bottom:1px solid var(--divider); padding:16px 0; }
@@ -165,14 +256,24 @@ async function confirm() {
 i { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--text-muted); }
 i.online { background:var(--ink); }
 .actions .tool { font-size:13px; }
-.columns { display:grid; grid-template-columns:minmax(0,min(var(--watch-width),calc(100% - 288px))) 18px minmax(0,1fr); padding-top:20px; }
-.divider { position:relative; cursor:col-resize; touch-action:none; }
+.columns { display:grid; grid-template-areas:'player divider side' 'meta . .'; grid-template-columns:minmax(0,min(var(--watch-width),calc(100% - 288px))) 18px minmax(0,1fr); padding-top:20px; }
+.watch-pane {grid-area:player;min-width:0;}
+.watch-meta {grid-area:meta;}
+.divider { grid-area:divider; position:relative; cursor:col-resize; touch-action:none; }
 .divider::before,.divider::after { content:''; position:absolute; left:50%; background:var(--divider); width:1px; inset-block:0; }
 .divider::after { inset-block:44% auto; height:34px; width:3px; border-radius:2px; background:var(--link); }
-aside { min-width:0; padding-inline-start:12px; }
+.room-sidebar { grid-area:side; contain:size; min-width:0; min-height:0; display:flex; flex-direction:column; padding-inline-start:8px; }
+.room-sidebar nav { flex:none; }
+.panel-body { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; padding-top:8px; }
+.panel-body > .room-notes { display:flex; flex-direction:column; gap:8px; max-height:100%; }
+.panel-body .room-notes > .records { min-height:110px; overflow:auto; }
+.panel-body .room-notes :deep(.filters) { position:sticky; top:0; z-index:1; padding-bottom:4px; background:var(--page-bg); }
+.panel-body .room-notes :deep(.records li) { padding:8px 0; }
+.panel-body .room-notes :deep(.record-actions) { margin-top:2px; }
+@media(min-width:801px) { .watch-pane:not(:has(.viewer,.unavailable)) {min-height:min(420px,65dvh);} }
 aside nav { display:flex; flex-wrap:wrap; gap:4px clamp(10px,1.5vw,22px); border-bottom:1px solid var(--divider); }
 aside nav button { font-size:14px; }
-aside section { margin:16px 0; }
+.panel-body > section { margin:0; }
 .watch-meta { display:flex; align-items:baseline; flex-wrap:wrap; justify-content:space-between; gap:4px 16px; padding:12px 0; font-size:13px; color:var(--text-muted); }
 .watch-meta details { min-width:0; text-align:end; }.watch-meta p { margin:4px 0; }summary { cursor:pointer; }
 .permission-tag { display:inline-block; margin:4px 4px 0 0; padding:1px 7px; border-radius:20px; font-size:12px; line-height:1.5; color:var(--ink); background:var(--published-bg); }
@@ -194,5 +295,5 @@ aside section { margin:16px 0; }
 .presence i,.context i { width:6px; height:6px; }
 @media(pointer:coarse) { .actions .tool,aside nav button { min-height:44px; } }
 .unavailable { aspect-ratio:16/9; background:var(--input-bg); display:grid; align-content:center; justify-items:center; border-radius:16px; border:1px solid var(--divider); }
-@media(max-width:800px){ .columns { display:block; }.divider{display:none}aside{padding:0; margin-top:10px}.room-head{gap:8px}.room-head .row{gap:8px} }
+@media(max-width:800px){ .columns { display:block; }.divider{display:none}.room-sidebar{contain:none;height:clamp(280px,64dvh,520px);padding:0;margin-top:10px}.room-head{gap:8px}.room-head .row{gap:8px} }
 </style>

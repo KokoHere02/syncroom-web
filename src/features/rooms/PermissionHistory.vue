@@ -88,9 +88,9 @@ onUnmounted(() => current?.abort())
   </section>
 </template>
 <style scoped>
+.history { display:grid; grid-template-rows:auto minmax(0,1fr); block-size:100%; }
 .history h2 { margin:0 0 14px; font-size:17px; }
 .history-scroll {
-  block-size:min(26rem, 52svh);
   overflow-y:auto;
   overscroll-behavior-y:contain;
   scrollbar-gutter:stable;

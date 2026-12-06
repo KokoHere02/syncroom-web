@@ -1,59 +1,22 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import AppButton from '../../components/ui/AppButton.vue'
-import { message } from '../media/api'
 import type { Snapshot } from './api'
-import type { ChatAnchor, ChatItem, Outgoing, RoomChat } from './useRoomChat'
+import type { ChatItem, Outgoing, RoomChat } from './useRoomChat'
 
 const props = defineProps<{
   chat: RoomChat; room: Snapshot; actor: string; nickname: string; live: boolean; active: boolean
-  readPosition: () => number | undefined
-  locate: (anchor: ChatAnchor) => Promise<void>
 }>()
 const {items,pending,ready,hasOlder,loadingOlder,error,olderError} = props.chat
 const draft = ref('')
-const attach = ref(true)
-const anchor = ref<ChatAnchor>()
 const notice = ref('')
 const list = ref<HTMLElement>()
 const unread = ref(0)
 const follow = ref(true)
 const archived = computed(() => props.room.status === 'ended')
-const playback = computed(() => props.room.playback)
-const canAttach = computed(() => !!playback.value?.duration_ms && props.room.self.can_watch)
 const rows = computed(() => [...items.value,...pending.value])
 function isOutgoing(item: ChatItem): item is Outgoing { return 'status' in item }
 const timeFmt = new Intl.DateTimeFormat('zh-CN',{hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
-function time(ms:number) {
-  const s = Math.floor(ms/1000)
-  return (s>=3600 ? Math.floor(s/3600)+':' : '') + String(Math.floor(s/60)%60).padStart(2,'0') + ':' + String(s%60).padStart(2,'0')
-}
-function capture() {
-  const p = playback.value
-  const ms = props.readPosition()
-  if (!p || !canAttach.value || ms === undefined) {
-    attach.value = false
-    notice.value = '视频还未就绪。文字已保留，可在视频加载后重新附上时间点。'
-    return
-  }
-  anchor.value = {media_epoch:p.media_epoch,media_version_id:p.media_version_id,position_ms:Math.min(p.duration_ms,Math.max(0,Math.round(ms)))}
-}
-function edit() {
-  if (!draft.value.trim()) anchor.value = undefined
-  else if (attach.value && canAttach.value && !anchor.value) capture()
-}
-function toggleAttach() {
-  anchor.value = undefined
-  notice.value = ''
-  if (attach.value && draft.value.trim()) capture()
-}
-watch([() => props.room.media_epoch, () => props.room.media_version_id], () => {
-  if (draft.value && attach.value) {
-    attach.value = false
-    notice.value = '片源已变化，文字已保留。可重新勾选当前片源的时间点。'
-  }
-  anchor.value = undefined
-})
 function bottom() {
   if (list.value) list.value.scrollTop = list.value.scrollHeight
   follow.value = true
@@ -91,26 +54,14 @@ function send() {
   const body = draft.value.trim()
   if (!body || !props.live || archived.value) return
   if (Array.from(body).length>1000) { notice.value='每条消息最多 1000 字'; return }
-  if (attach.value && canAttach.value && !anchor.value) {
-    capture()
-    if (!anchor.value) { notice.value='视频还未就绪，可取消时间点后发送文字。'; return }
-  }
-  props.chat.send(body,props.actor,props.nickname,anchor.value)
-  draft.value = ''; anchor.value = undefined; notice.value = ''
+  props.chat.send(body,props.actor,props.nickname)
+  draft.value = ''; notice.value = ''
   void nextTick(bottom)
 }
 function enter(event:KeyboardEvent) {
   if (event.isComposing || event.keyCode===229 || event.shiftKey) return
   event.preventDefault()
   if (!event.repeat) send()
-}
-function current(row:{media_version_id?:string;media_epoch?:number}) {
-  return !!playback.value && row.media_version_id===playback.value.media_version_id && row.media_epoch===playback.value.media_epoch
-}
-async function jump(row:{media_version_id?:string;media_epoch?:number;position_ms?:number}) {
-  if (!current(row) || row.position_ms===undefined || !row.media_version_id || !row.media_epoch) return
-  try { await props.locate({media_version_id:row.media_version_id,media_epoch:row.media_epoch,position_ms:row.position_ms}); notice.value='' }
-  catch (cause) { notice.value=message(cause) }
 }
 </script>
 
@@ -133,13 +84,6 @@ async function jump(row:{media_version_id?:string;media_epoch?:number;position_m
               <time :datetime="new Date(row.created_at_ms).toISOString()" :title="new Date(row.created_at_ms).toLocaleString()">{{ timeFmt.format(row.created_at_ms) }}</time>
             </div>
             <p class="message-body">{{ row.body }}</p>
-            <div v-if="row.position_ms!==undefined" class="question-time">
-              <AppButton v-if="current(row) && (archived || (live && room.self.capabilities.seek))" variant="bare" class="text-control"
-                :aria-label="(archived?'本机定位':'全房跳到')+' '+time(row.position_ms)" @click="jump(row)">
-                <span aria-hidden="true">▶</span> {{ time(row.position_ms) }}
-              </AppButton>
-              <span v-else>片源 #{{ row.media_epoch }} · {{ time(row.position_ms) }} · {{ !room.self.can_watch?'当前片源不可观看':!current(row)?'其他片源':!live?'等待连接':'需拖动权限' }}</span>
-            </div>
             <small v-if="row.actor_id===actor" class="delivery">
               <template v-if="isOutgoing(row)">{{ row.status }} {{ row.reason }}
                 <AppButton v-if="row.status!=='发送中' && row.retryable && !archived" variant="bare" class="text-control" :disabled="!live" @click="chat.deliver(row.command_id)">重试</AppButton>
@@ -152,8 +96,7 @@ async function jump(row:{media_version_id?:string;media_epoch?:number;position_m
     </div>
     <AppButton v-if="unread" class="new-messages text-control" variant="bare" @click="bottom">{{ unread }} 条新消息 ↓</AppButton>
     <form v-if="!archived" @submit.prevent="send">
-      <label><input v-model="attach" type="checkbox" :disabled="!canAttach" @change="toggleAttach"> 附上时间点 <span v-if="anchor">{{ time(anchor.position_ms) }}</span></label>
-      <div class="compose"><textarea v-model="draft" aria-label="讨论消息" placeholder="发送消息…" rows="1" @input="edit" @keydown.enter="enter"/><AppButton type="submit" :disabled="!live || !draft.trim()">发送</AppButton></div>
+      <div class="compose"><textarea v-model="draft" aria-label="讨论消息" placeholder="发送消息…" rows="1" @keydown.enter="enter"/><AppButton type="submit" :disabled="!live || !draft.trim()">发送</AppButton></div>
       <small v-if="!live">连接恢复后即可发送，草稿已保留。</small>
     </form>
     <small v-else>房间已归档，讨论只读。</small>
@@ -162,8 +105,8 @@ async function jump(row:{media_version_id?:string;media_epoch?:number;position_m
 </template>
 
 <style scoped>
-.discussion { min-width:0; font-size:14px; }
-.chat-list { display:flex; flex-direction:column; gap:18px; height:clamp(220px,46dvh,500px); padding:12px 2px; overflow:auto; overflow-anchor:none; }
+.discussion { display:flex; flex-direction:column; min-width:0; min-height:0; height:100%; font-size:14px; }
+.chat-list { display:flex; flex-direction:column; gap:10px; flex:1; min-height:64px; padding:8px 4px; overflow:auto; overflow-anchor:none; }
 article { display:flex; align-items:flex-start; gap:8px; align-self:flex-start; max-width:94%; min-width:0; }
 .mine { align-self:flex-end; flex-direction:row-reverse; }
 .post { min-width:0; }
@@ -174,19 +117,16 @@ article { display:flex; align-items:flex-start; gap:8px; align-self:flex-start; 
 .byline time { flex:none; font:10px/1.5 Consolas,monospace; color:var(--text-muted); }
 .mine .byline { justify-content:flex-end; }
 .mine .byline strong { color:var(--link); }
-.message-body { margin:3px 0 0; white-space:pre-wrap; overflow-wrap:anywhere; font-size:14px; line-height:1.7; }
+.mine .message-body { margin-inline-start:auto; border-radius:13px 3px 13px 13px; border-color:var(--allow-edge); background:var(--allow-bottom); color:var(--allow-text); }
+.message-body { width:fit-content; max-width:100%; margin:3px 0 0; padding:7px 11px; border:1px solid var(--divider); border-radius:3px 13px 13px; background:var(--surface); white-space:pre-wrap; overflow-wrap:anywhere; font-size:14px; line-height:1.7; }
 .system,.empty,.older,.new-messages { align-self:center; margin-inline:auto; }
-.system,.empty,small,label,.question-time { color:var(--text-muted); font-size:12px; }
+.system,.empty,small { color:var(--text-muted); font-size:12px; }
 .system { display:block; text-align:center; }
-.question-time { margin-top:3px; }
-.question-time button { font:inherit; }
-.question-time button span { font-size:10px; }
-.mine .question-time,.delivery { text-align:end; }
-.delivery { display:block; margin-top:2px; font-size:10px; }
+.delivery { text-align:end; display:block; margin-top:2px; font-size:10px; }
 .new-messages { display:flex; margin-block:4px; }
 form { padding-top:9px; border-top:1px solid var(--divider); }
-.compose { display:flex; gap:7px; align-items:end; margin-top:6px; }
-textarea { min-width:0; flex:1; resize:vertical; padding:8px 11px; border-radius:0; border:0; border-bottom:1px solid var(--divider); background:transparent; color:var(--text); font:inherit; }
+.compose { display:flex; gap:7px; align-items:end; }
+textarea { min-width:0; flex:1; resize:none; field-sizing:content; max-height:6em; padding:8px 11px; border-radius:13px; border:1px solid var(--divider); background:var(--surface); color:var(--text); font:inherit; }
 [role=alert] { color:var(--error); }
-@media(pointer:coarse) { textarea { font-size:16px; } .question-time button,.delivery button { min-height:44px; } }
+@media(pointer:coarse) { textarea { font-size:16px; } .delivery button { min-height:44px; } }
 </style>
