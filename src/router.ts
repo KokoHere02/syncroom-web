@@ -17,6 +17,9 @@ export const router = createRouter({
     { path: '/rooms/:id', name: 'room', meta: { login: true }, component: () => import('./pages/RoomPage.vue') },
     { path: '/invites/:token', name: 'invite', component: () => import('./pages/InvitePage.vue') },
     { path: '/me/rooms', name: 'my-rooms', meta: { login: true }, component: () => import('./pages/MyRoomsPage.vue') },
+    { path: '/me/notes', name: 'notes', meta: { login: true }, component: () => import('./pages/NotesPage.vue') },
+    { path: '/me/notes/:id/review', name: 'note-review', meta: { login: true }, component: () => import('./pages/NoteReviewPage.vue') },
+    { path: '/admin/rooms', name: 'admin-rooms', meta: { login: true }, component: () => import('./pages/AdminRoomsPage.vue') },
     { path: '/register', name: 'register', component: AccountPage },
     { path: '/status', name: 'service-status', component: ServiceStatusPage },
   ],
@@ -41,6 +44,7 @@ router.beforeEach(async (to) => {
     account.user = null
   }
   if (!account.user && (to.meta.login || (to.name === 'video' && to.query.create === '1') || to.name === 'my-videos' || to.name === 'manage-video' || to.name === 'review' || (to.name === 'library' && to.query.scope === 'private'))) return { name: 'login', query: { redirect: to.fullPath } }
+  if (to.name === 'admin-rooms' && account.user?.role !== 'admin') return '/library'
   if (to.name === 'review' && account.user?.role === 'user') return '/library'
   if (account.user && (to.name === 'login' || to.name === 'register')) return loginDestination(to.query.redirect)
 })

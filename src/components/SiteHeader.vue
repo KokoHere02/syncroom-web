@@ -5,6 +5,7 @@ import { useAccountStore } from '../features/auth/account'
 import AppButton from './ui/AppButton.vue'
 import AccountIdentity from '../features/auth/AccountIdentity.vue'
 
+import { activeDrafts, clearDrafts, draftCount } from '../features/notes/drafts'
 const route = useRoute()
 const router = useRouter()
 const account = useAccountStore()
@@ -33,7 +34,11 @@ async function signOut() {
   busy.value = true
   error.value = ''
   try {
+    const actor = account.user?.id
+    const hasDrafts = actor && ([...activeDrafts].some(key => key.startsWith(actor + '/')) || await draftCount(actor).catch(() => 0))
+    if (hasDrafts && !window.confirm('仍有未保存的私人笔记。退出将清除本机草稿，确定退出？')) return
     await account.logout()
+    if (actor) await clearDrafts(actor).catch(() => { error.value = '本机草稿未能清理' })
     await router.replace('/login')
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : '退出失败，请重试'
@@ -55,6 +60,7 @@ async function signOut() {
         <template v-if="account.user">
           <RouterLink to="/me/rooms" :class="{ current:route.name === 'room' }">我的房间</RouterLink>
           <RouterLink to="/me/videos" :class="{ current:route.name === 'manage-video' }">我的视频</RouterLink>
+          <RouterLink to="/me/notes" :class="{current:route.name==='note-review'}">我的笔记</RouterLink>
         </template>
       </nav>
       <div class="actions">
@@ -65,6 +71,7 @@ async function signOut() {
           </svg>
         </AppButton>
         <template v-if="account.user">
+          <RouterLink v-if="account.user.role === 'admin'" to="/admin/rooms">房间管理</RouterLink>
           <RouterLink v-if="account.user.role !== 'user'" to="/admin/media">内容审核</RouterLink>
           <AccountIdentity :key="account.user.id" :id="account.user.id" :nickname="account.user.nickname" />
           <AppButton variant="plain" :busy="busy" @click="signOut">退出</AppButton>
