@@ -3,6 +3,9 @@ import type { Playback } from './api'
 
 const softMs = Number(import.meta.env.VITE_SYNC_SOFT_MS) || 80
 const hardMs = Number(import.meta.env.VITE_SYNC_HARD_MS) || 700
+const maxRateCorrection = 0.1
+// Limit the decoder delay that can be recovered with a small speed adjustment.
+const maxSeekCatchUpMs = 15000
 
 export interface SyncProps {
   media?: HTMLVideoElement
@@ -21,6 +24,7 @@ export function usePlaybackSync(props: SyncProps) {
   const action = ref('等待媒体')
   const atEnd = ref(false)
   let force = true
+  let seekVersion: number | undefined
   let attempt = 0
   let starting = false
   let tick: ReturnType<typeof setInterval>
@@ -50,20 +54,32 @@ export function usePlaybackSync(props: SyncProps) {
       if (!video.paused || starting) { attempt++; starting = false; video.pause() }
       blocked.value = false
     }
-    if (video.readyState < 1 || video.seeking || !p.duration_ms || !Number.isFinite(video.duration)) return
+    if (video.readyState < 1 || !p.duration_ms || !Number.isFinite(video.duration)) return
     // Freeze the disconnected device until a fresh room snapshot arrives.
     if (!props.live && p.playing) return
     const goal = Math.min(target.value,video.duration*1000)
     const delta = goal-actual.value
     const magnitude = Math.abs(delta)
+    const recoveringSeek = seekVersion === p.playback_version
+    // A newer command may supersede an unfinished seek. Timer ticks must leave it alone.
+    if (video.seeking && (recoveringSeek || !force || magnitude <= 30)) return
+    const canCatchUp = recoveringSeek && p.playing && !atEnd.value && delta > 0
+      && delta <= maxSeekCatchUpMs * maxRateCorrection * p.rate
     let rate = p.rate
-    if (magnitude > hardMs || ((force || !p.playing || atEnd.value) && magnitude > 30)) {
+    if (!canCatchUp && (magnitude > hardMs || ((force || !p.playing || atEnd.value) && magnitude > 30))) {
+      seekVersion = p.playback_version
+      force = false
       video.currentTime = goal/1000
       action.value = '跳转对齐'
+      return
     } else if (p.playing && !atEnd.value && magnitude > softMs) {
-      rate *= 1 + Math.sign(delta)*Math.min(.1,magnitude/5000)
+      const percent = Math.min(maxRateCorrection * 100, Math.round(magnitude / 50))
+      rate *= 1 + Math.sign(delta) * percent / 100
       action.value = delta>0 ? '微调加速' : '微调减速'
-    } else if (localRate.value !== rate) action.value = '恢复房间倍速'
+    } else {
+      seekVersion = undefined
+      if (localRate.value !== rate) action.value = '恢复房间倍速'
+    }
     force = false
     if (video.playbackRate !== rate) video.playbackRate = rate
     localRate.value = video.playbackRate
@@ -86,6 +102,7 @@ export function usePlaybackSync(props: SyncProps) {
   }
   watch(() => props.media, (video,_,cleanup) => {
     ++attempt
+    seekVersion = undefined
     starting = false
     blocked.value = false
     failure.value = ''
@@ -97,7 +114,7 @@ export function usePlaybackSync(props: SyncProps) {
     cleanup(() => { for (const [name,fn] of Object.entries(events)) video.removeEventListener(name,fn) })
     align()
   }, { immediate:true })
-  watch(() => [props.live,props.playback.playback_version,props.playback.duration_ms], () => { force = true; align() })
+  watch([() => props.live, () => props.playback.playback_version, () => props.playback.duration_ms], () => { force = true; align() })
   onMounted(() => { tick = setInterval(align,200); document.addEventListener('visibilitychange',wake) })
   onUnmounted(() => { ++attempt; clearInterval(tick); document.removeEventListener('visibilitychange',wake) })
   return { state, actual, target, localRate, blocked, failure, action, atEnd, unlock }
