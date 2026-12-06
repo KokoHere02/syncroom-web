@@ -111,6 +111,7 @@ async function load() {
     }
     sourceHost.value = props.peerUrl ? 'P2P' : new URL(url,location.href).hostname
     const art = new Artplayer({ container: host.value, url, type: 'mp4', lang: 'zh-cn', fullscreen: !props.roomId, playbackRate: !props.sync, hotkey: !props.sync, mutex: !props.sync && !props.personalRoom,
+      ...(props.sync ? { volume: 1 } : {}),
       moreVideoAttr: { preload: 'metadata', playsInline: true }, })
     player = art
     if (props.roomId) {

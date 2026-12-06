@@ -41,7 +41,8 @@ watch(() => props.marks, () => {previewTime.value=undefined})
 const diagnostic = ref(false)
 const error = ref('')
 const bar = ref<HTMLElement>()
-const volume = ref(1)
+const volumePercent = ref(100)
+const volumeKey = 'syncroom-room-volume-percent'
 const running = computed(() => props.playback.playing && !atEnd.value)
 const status = computed(() => props.archived ? '已归档' : state.value)
 const allowed = (key:string) => props.live && props.capabilities[key] && props.playback.duration_ms>0
@@ -94,7 +95,31 @@ function shortcut(event:KeyboardEvent) {
     stepSeek(event.key==='ArrowRight'?5000:-5000)
   }
 }
-watch([volume,()=>props.media],() => { if (props.media) props.media.volume=volume.value },{immediate:true})
+function readVolume(media: HTMLVideoElement) {
+  volumePercent.value = media.muted ? 0 : Math.round(media.volume * 100)
+}
+function applyVolume(media: HTMLVideoElement, percent: number) {
+  media.volume = percent / 100
+  media.muted = percent === 0
+  readVolume(media)
+}
+function changeVolume(event: Event) {
+  const input = event.currentTarget
+  if (!props.media || !(input instanceof HTMLInputElement)) return
+  applyVolume(props.media, input.valueAsNumber)
+  try { sessionStorage.setItem(volumeKey, String(volumePercent.value)) } catch { /* Storage is optional. */ }
+}
+watch(() => props.media, (media, _, onCleanup) => {
+  if (!media) return
+  try {
+    const saved = sessionStorage.getItem(volumeKey)
+    if (saved !== null && /^(?:100|[1-9]?\d)$/.test(saved)) applyVolume(media, Number(saved))
+  } catch { /* Read the player's current volume if storage is unavailable. */ }
+  const syncVolume = () => readVolume(media)
+  syncVolume()
+  media.addEventListener('volumechange', syncVolume)
+  onCleanup(() => media.removeEventListener('volumechange', syncVolume))
+}, {immediate:true})
 watch(() => allowed('seek'), canSeek => { if (!canSeek) {draft.value=undefined; pendingSeek.value=undefined} })
 </script>
 <template>
@@ -145,10 +170,10 @@ watch(() => allowed('seek'), canSeek => { if (!canSeek) {draft.value=undefined; 
     </div>
       </div>
       <div class="options">
-        <PopoverRoot><PopoverTrigger class="bare-control icon" aria-label="音量" title="音量">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z" fill="currentColor"/><path :d="volume?'M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14':'m16 9 6 6m0-6-6 6'" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+        <PopoverRoot><PopoverTrigger class="bare-control icon" aria-label="音量" :title="'本页音量 '+volumePercent+'%'" :disabled="!media">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z" fill="currentColor"/><path :d="volumePercent?'M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14':'m16 9 6 6m0-6-6 6'" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
         </PopoverTrigger><PopoverPortal :to="menuHost || 'body'" :disabled="!menuHost"><PopoverContent class="room-volume-menu review-menu" side="top" :side-offset="5" aria-label="本机音量">
-          <label class="volume-field">音量 <input v-model.number="volume" aria-label="个人音量" type="range" min="0" max="1" step="0.05" /></label>
+          <label class="volume-field">本页音量 <input :value="volumePercent" @input="changeVolume" aria-label="个人音量" :aria-valuetext="volumePercent+'%'" type="range" min="0" max="100" step="5" /><span>{{ volumePercent }}%</span></label>
         </PopoverContent></PopoverPortal></PopoverRoot>
         <slot/>
         <AppSelect :menu-host="menuHost" label="房间倍速" :value="String(playback.rate)" :disabled="!allowed('rate')" :title="reason('rate') || '播放倍速'" :options="speeds" @select="v=>submit('rate',{rate:Number(v)})"/>
@@ -206,6 +231,7 @@ dt { color:var(--text-muted); } dd { margin:0; text-align:end; overflow-wrap:any
 .time { color:var(--text-muted); font:13px/1.4 Consolas,monospace; white-space:nowrap; }.time b { font-weight:500; color:var(--text); }
 :global(.room-volume-menu) { z-index:20; padding:8px 12px; border:1px solid var(--divider); border-radius:10px; background:var(--surface); color:var(--text); box-shadow:0 8px 24px #0003; font-size:13px; }
 .volume-field { display:flex; align-items:center; gap:8px; }.volume-field input { width:96px; }
+.volume-field span { min-width:4ch; text-align:end; font-variant-numeric:tabular-nums; }
 .transport small { color:var(--text-muted); }
 @media(max-width:620px){ .sync-label{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;} .diagnosis button{padding-inline:5px;} .reading {gap:2px;} .time {font-size:11px;} .options {gap:2px;} }
 @media(pointer:coarse){ .icon,.diagnosis button {min-height:44px;} .scrubber {height:26px;} }
