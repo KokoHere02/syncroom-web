@@ -1,4 +1,10 @@
 :root {
+  --note-glass:rgba(14,17,25,.72);
+  --note-edge:light-dark(rgb(80 60 105 / .19),rgb(255 255 255 / .11));
+  --note-sheen:light-dark(rgb(115 87 171 / .10),rgb(167 139 220 / .13));
+  --note-paper:light-dark(rgb(255 255 255 / .48),rgb(255 255 255 / .045));
+  --note-anchor-bg: light-dark(#eee9fa, #363048);
+  --note-anchor-text: light-dark(#583e83, #dfd1ff);
   color-scheme: light dark;
   --page-bg: light-dark(#f8fafc, #111722);
   --surface: light-dark(#fff, #1c2635);

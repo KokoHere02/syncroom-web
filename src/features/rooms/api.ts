@@ -92,15 +92,15 @@ export async function permissionHistory(id: string, before: number, signal: Abor
 export class RoomError extends Error {
   constructor(message: string, readonly status: number, readonly code?: string) { super(message) }
 }
-export async function request(path: string, signal: AbortSignal, body?: object) {
+export async function request(path: string, signal: AbortSignal, body?: object, method = body ? 'POST' : 'GET') {
   const headers = new Headers()
   if (body) {
     headers.set('Content-Type','application/json')
     headers.set('X-CSRF-Token', await csrfToken(signal))
   }
-  const response = await fetch('/api/v1' + path, { method: body ? 'POST' : 'GET', body: body && JSON.stringify(body), headers, signal: AbortSignal.any([signal,AbortSignal.timeout(15000)]), cache: 'no-store' })
+  const response = await fetch('/api/v1' + path, { method, body: body && JSON.stringify(body), headers, signal: AbortSignal.any([signal,AbortSignal.timeout(15000)]), cache: 'no-store' })
   const data: unknown = await response.json()
-  if (!response.ok) throw new RoomError(record(data) && typeof data.message === 'string' ? data.message : '房间服务暂时不可用', response.status)
+  if (!response.ok) throw new RoomError(record(data) && typeof data.message === 'string' ? data.message : '房间服务暂时不可用', response.status, record(data) && typeof data.code === 'string' ? data.code : undefined)
   return data
 }
 // Keep the ID while the outcome is unknown. Editing the form starts a new intent.

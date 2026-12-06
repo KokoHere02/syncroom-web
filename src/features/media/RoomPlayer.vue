@@ -1,20 +1,23 @@
 <script setup lang="ts">
 import Artplayer from 'artplayer'
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch, watchEffect } from 'vue'
+import NoteEditor from '../notes/NoteEditor.vue'
+import type { Anchor } from '../notes/api'
+import { captureFrame } from '../notes/frame'
 import AmbientBackdrop from './AmbientBackdrop.vue'
 import RoomFullscreenButton from '../rooms/RoomFullscreenButton.vue'
 import PlaybackControls from '../rooms/PlaybackControls.vue'
 import type { Mark } from '../rooms/useRoomAnnotations'
 import type { Snapshot } from '../rooms/api'
 import AppButton from '../../components/ui/AppButton.vue'
-import { mediaPost, message, record, signedUrl, type Video } from './api'
+import { mediaPost, MediaError, message, record, signedUrl, type Video } from './api'
 
 // Renewal and retry are owned here so the player cannot reconnect with an expired URL.
 Artplayer.RECONNECT_TIME_MAX = 0
 
-const props = defineProps<{ video: Pick<Video,'title'|'version_id'>; review?: boolean; roomId?: string; marks?: ReadonlyMap<string,Mark>
+const props = defineProps<{ video: Pick<Video,'title'|'version_id'>; review?: boolean; roomId?: string; personalRoom?: string; noteActor?:string; captureNote?: () => {anchor:Anchor;title:string} | undefined; initialMs?: number; marks?: ReadonlyMap<string,Mark>
   sync?: { room: Snapshot; live: boolean; clock: {offset:number;rtt:number}; control:(kind:string,payload?:object)=>Promise<number | undefined> } }>()
-defineEmits<{ close: [] }>()
+defineEmits<{ close: []; notesChanged: [] }>()
 const stage = ref<HTMLDivElement>()
 const host = ref<HTMLDivElement>()
 const clean = ref(false)
@@ -45,7 +48,21 @@ async function returnToRoom() {
   theater.value = false
 }
 function releasePointer() { if (holding.value) { holding.value = false; activity() } }
-function keyActivity() { if (immersive.value) activity() }
+const quickOpen = ref(false)
+const quickTrigger = ref<InstanceType<typeof AppButton>>()
+function closeQuick() {
+  quickOpen.value = false
+  quickTrigger.value?.$el.focus()
+}
+watch(full, visible => { if (!visible) quickOpen.value = false })
+function keyActivity(e:KeyboardEvent) {
+  if (immersive.value) activity()
+  if (!full.value || !props.noteActor || e.defaultPrevented || e.repeat || e.isComposing || e.ctrlKey || e.altKey || e.metaKey) return
+  if (e.key.toLowerCase() !== 'n' || e.target instanceof Element && e.target.closest('input,textarea,select,[contenteditable=true],[role=dialog],[role=listbox]') || viewer.value?.querySelector('[role=dialog]')) return
+  e.preventDefault()
+  quickOpen.value = true
+  clean.value = false
+}
 watch([immersive,clean], activity)
 watchEffect(cleanup => {
   if (!controls.value || !immersive.value) return
@@ -61,7 +78,7 @@ const lifetime = new AbortController()
 let player: Artplayer | undefined
 let renewal: number | undefined
 let expires = 0
-let position = 0
+let position = (props.initialMs ?? 0) / 1000
 let resumePlaying = false
 
 async function load() {
@@ -78,13 +95,19 @@ async function load() {
   }
   try {
     const context = props.roomId ? '?room_id=' + encodeURIComponent(props.roomId) : props.review ? '?review=1' : ''
-    const data = await mediaPost(props.video.version_id + '/playback-url' + context, {}, lifetime.signal)
+    const path = props.video.version_id + '/playback-url'
+    let data: unknown
+    try { data = await mediaPost(path + context, {}, lifetime.signal) }
+    catch (cause) {
+      if (!props.personalRoom || !(cause instanceof MediaError) || ![403,404,409].includes(cause.status)) throw cause
+      data = await mediaPost(path + '?personal=1&room_id=' + encodeURIComponent(props.personalRoom), {}, lifetime.signal)
+    }
     const url = signedUrl(data)
     if (!record(data) || typeof data.expires_at_ms !== 'number') throw new Error('无法读取播放授权')
     lifetime.signal.throwIfAborted()
     expires = data.expires_at_ms
     sourceHost.value = new URL(url,location.href).hostname
-    const art = new Artplayer({ container: host.value, url, type: 'mp4', lang: 'zh-cn', fullscreen: !props.roomId, playbackRate: !props.sync, hotkey: !props.sync, mutex: !props.sync,
+    const art = new Artplayer({ container: host.value, url, type: 'mp4', lang: 'zh-cn', fullscreen: !props.roomId, playbackRate: !props.sync, hotkey: !props.sync, mutex: !props.sync && !props.personalRoom,
       moreVideoAttr: { preload: 'metadata', playsInline: true }, })
     player = art
     if (props.roomId) {
@@ -114,7 +137,7 @@ async function load() {
     })
     renewal = window.setTimeout(() => { void load() }, Math.max(1000, expires - Date.now() - 10000))
   } catch (cause) {
-    if (!lifetime.signal.aborted) error.value = message(cause)
+    if (!lifetime.signal.aborted) error.value = props.personalRoom && cause instanceof MediaError && [403,404,409].includes(cause.status) ? '当前无法播放此版本，仍可查看和编辑笔记。' : message(cause)
   } finally {
     busy.value = false
   }
@@ -127,7 +150,15 @@ function locateLocal(ms:number) {
   if (props.sync || !player || readPosition() === undefined) throw new Error('请等待视频就绪后定位')
   player.currentTime = Math.min(ms/1000,player.duration)
 }
-defineExpose({readPosition,locateLocal})
+async function snapshotFrame() {
+  const video = element.value
+  if (!video) throw new Error('请等待视频就绪')
+  const frame = await captureFrame(video,lifetime.signal)
+  lifetime.signal.throwIfAborted()
+  if (video !== element.value) throw new Error('片源已切换，请重新截取')
+  return frame
+}
+defineExpose({readPosition,locateLocal,snapshotFrame})
 onMounted(load)
 onMounted(() => {
   document.addEventListener('fullscreenchange',fullscreenChanged)
@@ -159,6 +190,10 @@ onUnmounted(() => { lifetime.abort(); clearTimeout(renewal); player?.destroy(); 
         <AppButton v-if="full" variant="bare" aria-label="返回房间" title="返回房间" @click="returnToRoom">‹</AppButton>
         <strong>{{ video.title }}</strong>
       </div>
+      <Transition name="quick-note"><div v-show="full && quickOpen" v-if="roomId && noteActor && captureNote" class="quick-glass" :data-hold-controls="quickOpen ? '' : undefined" @keydown.esc.stop.prevent="closeQuick">
+        <NoteEditor quick :active="full && quickOpen" :actor="noteActor" :context="'quick/'+roomId" :capture="captureNote" @saved="$emit('notesChanged')" />
+        <AppButton variant="bare" aria-label="关闭随手记" @click="closeQuick">×</AppButton>
+      </div></Transition>
       <button v-if="idle" type="button" class="wake-surface" aria-label="显示播放控件" @click="activity"/>
       <AppButton v-if="clean" class="restore-controls" variant="plain" @click="clean=false">显示控件</AppButton>
     </div>
@@ -166,9 +201,10 @@ onUnmounted(() => { lifetime.abort(); clearTimeout(renewal); player?.destroy(); 
     <PlaybackControls :menu-host="viewer" :media="element" :picture="stage" :marks="marks" @hide-controls="clean=true" :playback="sync.room.playback" :live="sync.live" :clock="sync.clock"
       :capabilities="sync.room.self.capabilities" :role="sync.room.self.role" :archived="sync.room.status === 'ended'" :seq="sync.room.last_seq" :source-host="sourceHost" :control="sync.control">
       <slot name="picker" :menu-host="viewer" />
-      <template #fullscreen><RoomFullscreenButton v-model:theater="theater" :host="host" /></template>
+      <template #fullscreen><AppButton v-if="full && noteActor" ref="quickTrigger" variant="bare" aria-keyshortcuts="N" :aria-expanded="quickOpen" @click="quickOpen ? closeQuick() : quickOpen=true">随手记 N</AppButton><RoomFullscreenButton v-model:theater="theater" :host="host" /></template>
     </PlaybackControls>
     </div>
+    <AppButton v-if="roomId && !sync && full && noteActor" ref="quickTrigger" variant="plain" @click="quickOpen ? closeQuick() : quickOpen=true">随手记 N</AppButton>
     <RoomFullscreenButton v-if="roomId && !sync" v-model:theater="theater" :host="host" />
     <p v-if="sync?.room.playback?.duration_ms === 0" role="status">正在核对片源时长…</p>
     <p v-if="busy" role="status">正在获取播放授权…</p>
@@ -181,10 +217,13 @@ onUnmounted(() => { lifetime.abort(); clearTimeout(renewal); player?.destroy(); 
 .ambient-wash {position:absolute;inset:0;overflow:clip;pointer-events:none;}
 .viewer.theater,.viewer:fullscreen { position:fixed; inset:0; height:100dvh; z-index:10; background:var(--page-bg); display:flex;flex-direction:column;overflow:hidden;overscroll-behavior:contain; }
 .player-picture {position:relative;isolation:isolate;min-height:0;}
-.embedded .player-picture {aspect-ratio:16/9;container-type:size;overflow:clip;color-scheme:dark;--drawer-space:min(280px,54cqw);}
+.embedded .player-picture {aspect-ratio:16/9;container-type:size;overflow:clip;color-scheme:dark;--drawer-space:min(356px,70cqw);}
 .media-stage {position:relative;}
 .embedded .media-stage {position:absolute;inset:0;margin-inline:auto;width:100%;container-type:size;transform:translateX(0);
   transition:width 380ms var(--panel-ease),transform 380ms var(--panel-ease);}
+@media (max-width:720px) {
+  .viewer.embedded:not(.immersive) .player-picture:has(.mark-list.is-open) {min-height:min(480px,70dvh);}
+}
 .viewer:not(.clean) .player-picture:has(.mark-list.is-open) .media-stage {width:calc(100% - var(--drawer-space));transform:translateX(calc(-.5 * var(--drawer-space)));}
 .stage-title {position:absolute;z-index:3;top:8px;left:10px;display:flex;align-items:center;gap:7px;max-width:calc(100% - 155px);color:var(--text);font-size:13px;text-shadow:0 1px 4px #080a0f;pointer-events:none;}
 .stage-title strong {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
@@ -266,4 +305,9 @@ header { display: flex; justify-content: space-between; align-items: center; gap
 h2 { overflow-wrap: anywhere; }
 .screen { isolation: isolate; aspect-ratio: 16/9; width: 100%; background: #111722; border-radius: 15px; overflow: hidden; }
 button { flex:none; }
+.quick-glass {position:absolute;z-index:7;bottom:calc(var(--drawer-bottom,0px) + 12px);left:50%;transform:translateX(-50%);width:min(520px,calc(100% - 24px));display:flex;align-items:center;gap:6px;padding:8px 12px;border-radius:14px;background:var(--note-glass);border:1px solid var(--note-edge);box-shadow:var(--glass-shadow);backdrop-filter:blur(26px) saturate(170%);color:var(--text);}
+.quick-glass > section {flex:1;min-width:0;margin:0;padding:0;}
+.quick-note-enter-active,.quick-note-leave-active {transition:opacity .26s var(--panel-ease),translate .32s var(--panel-ease);}
+.quick-note-enter-from,.quick-note-leave-to {opacity:0;translate:0 12px;}
+@media(prefers-reduced-motion:reduce){.quick-note-enter-active,.quick-note-leave-active {transition:none;}}
 </style>
