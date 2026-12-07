@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
-import { ComboboxRoot, ComboboxInput, ComboboxContent, ComboboxItem, ComboboxAnchor, ComboboxTrigger } from 'reka-ui'
+import { ref, useId, watch } from 'vue'
+import { ComboboxAnchor, ComboboxContent, ComboboxInput, ComboboxItem, ComboboxItemIndicator, ComboboxRoot, ComboboxTrigger } from 'reka-ui'
 import { catalog, type CatalogItem } from '../media/library'
 import { message } from '../media/api'
 import AppButton from '../../components/ui/AppButton.vue'
-const props = defineProps<{roomId?:string;playerMenu?:boolean}>()
+import { timecode } from '../notes/api'
+const props = defineProps<{ roomId?: string; playerMenu?: boolean; showDetails?: boolean; disabled?: boolean; menuBoundary?: HTMLElement }>()
+const inputId = useId()
 const selected = defineModel<CatalogItem>()
 const query = ref('')
 const page = ref(1)
@@ -13,7 +15,17 @@ const more = ref(false)
 const loading = ref(false)
 const error = ref('')
 const retry = ref(0)
+function displayValue() {
+  const item = selected.value
+  if (!item) return ''
+  return props.showDetails ? item.title + '（' + timecode(item.duration_ms) + '）' : item.title
+}
+
+function hideUnavailableCover(event: Event) {
+  if (event.currentTarget instanceof HTMLImageElement) event.currentTarget.hidden = true
+}
 watch(query, () => { page.value = 1 })
+watch(selected, () => { query.value = '' })
 watch([query,page,retry,() => props.roomId], async (_,__,cleanup) => {
   const ctrl = new AbortController()
   cleanup(() => ctrl.abort())
@@ -29,24 +41,196 @@ watch([query,page,retry,() => props.roomId], async (_,__,cleanup) => {
 },{immediate:true})
 </script>
 <template>
-  <ComboboxRoot v-model="selected" by="version_id" ignore-filter open-on-click class="picker">
-    <label for="pick-video">选择片源</label>
-    <ComboboxAnchor class="anchor"><ComboboxInput id="pick-video" placeholder="搜索可观看的片源" :display-value="() => selected?.title ?? ''" @input="query = ($event.target as HTMLInputElement).value" /><ComboboxTrigger class="bare-control" aria-label="展开片源">▾</ComboboxTrigger></ComboboxAnchor>
-    <ComboboxContent class="options" :class="{'review-menu':playerMenu}">
-      <p v-if="loading">正在读取片源…</p>
-      <p v-else-if="error">{{ error }} <AppButton variant="plain" @click="retry++">重试</AppButton></p>
-      <p v-else-if="!items.length">没有匹配的可播放片源</p>
-      <ComboboxItem v-for="item in items" :key="item.version_id" :value="item" class="option">{{ item.title }} · {{ item.provider }}</ComboboxItem>
-      <div v-if="page > 1 || more"><AppButton variant="plain" :disabled="page === 1" @click="page--">上一页</AppButton><AppButton variant="plain" :disabled="!more" @click="page++">下一页</AppButton></div>
+  <ComboboxRoot v-model="selected" by="version_id" ignore-filter open-on-click :disabled="disabled">
+    <label class="picker-label" :for="inputId">选择片源</label>
+    <ComboboxAnchor as-child>
+      <div class="picker-field">
+        <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4.5 4.5"/></svg>
+        <ComboboxInput :id="inputId" class="picker-input" placeholder="搜索可观看的片源" :display-value="displayValue" @input="query = ($event.target as HTMLInputElement).value" />
+        <ComboboxTrigger class="picker-trigger" aria-label="展开片源">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
+        </ComboboxTrigger>
+      </div>
+    </ComboboxAnchor>
+    <ComboboxContent
+      class="media-picker-options"
+      :class="{ 'review-menu': playerMenu }"
+      position="popper"
+      align="start"
+      :side-offset="6"
+      :collision-boundary="menuBoundary"
+      :collision-padding="8"
+      hide-when-detached
+    >
+      <p v-if="loading" class="picker-status" role="status">正在读取片源…</p>
+      <div v-else-if="error" class="picker-status picker-error" role="alert">
+        <span>{{ error }}</span>
+        <AppButton variant="bare" class="text-control" @click="retry++">重试</AppButton>
+      </div>
+      <p v-else-if="!items.length" class="picker-status" role="status">没有匹配的可播放片源</p>
+      <ComboboxItem v-for="item in items" :key="item.version_id" :value="item" as-child>
+        <div class="picker-option">
+          <span class="option-preview" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/></svg>
+            <img v-if="item.has_cover" :src="'/api/v1/media/' + encodeURIComponent(item.id) + '/cover'" alt="" loading="lazy" @error="hideUnavailableCover" />
+          </span>
+          <span class="option-copy">
+            <span class="option-title">{{ item.title }}</span>
+            <span v-if="item.provider" class="option-provider">{{ item.provider }}</span>
+          </span>
+          <span class="option-time">{{ timecode(item.duration_ms) }}</span>
+          <span class="option-selection" aria-hidden="true">
+            <ComboboxItemIndicator>
+              <svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></svg>
+            </ComboboxItemIndicator>
+          </span>
+        </div>
+      </ComboboxItem>
+      <div v-if="page > 1 || more" class="picker-pages">
+        <AppButton variant="plain" :disabled="page === 1" @click="page--">上一页</AppButton>
+        <span>第 {{ page }} 页</span>
+        <AppButton variant="plain" :disabled="!more" @click="page++">下一页</AppButton>
+      </div>
     </ComboboxContent>
   </ComboboxRoot>
 </template>
 <style scoped>
-.picker { position:relative; }
-.anchor { position:relative; }
-.anchor input { padding-inline-end:40px; }
-.anchor button { position:absolute; inset:2px 3px 2px auto; padding:0 8px; min-height:0; }
-.options { position:absolute; inset-inline:0; top:100%; z-index:2; margin-top:3px; border:1px solid var(--divider); border-radius:10px; max-height:190px; overflow:auto; background:var(--surface); }
-.option,p { padding:8px 12px; overflow-wrap:anywhere; }
-.option[data-highlighted] { background:var(--page-bg); color:var(--link); }
+.picker-label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+.picker-field {
+  position: relative;
+  display: flex;
+  border: 1px solid var(--divider);
+  border-radius: 13px;
+  background: var(--input-bg);
+}
+.picker-field:focus-within {
+  border-color: var(--link);
+  outline: 2px solid color-mix(in srgb, var(--link) 32%, transparent);
+  outline-offset: 1px;
+}
+.picker-field .picker-input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 9px 48px 9px 38px;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+  text-overflow: ellipsis;
+}
+.picker-field .picker-input:focus { outline: none; }
+.picker-input::placeholder { color: var(--text-muted); }
+.picker-field:has(:disabled) { opacity: .68; }
+.picker-field svg, .picker-option svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.picker-field .search-icon {
+  position: absolute;
+  top: calc(50% - 8px);
+  inset-inline-start: 13px;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+.picker-trigger {
+  position: absolute;
+  inset: 0 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  border-radius: 0 12px 12px 0;
+  color: var(--text-muted);
+  -webkit-tap-highlight-color: transparent;
+}
+.picker-trigger:is([data-state="open"], :active:enabled) {
+  color: var(--link);
+  background: color-mix(in srgb, var(--selection) 68%, transparent);
+}
+.picker-trigger[data-state="open"] svg { transform: rotate(180deg); }
+@media (hover: hover) { .picker-trigger:hover:enabled { color: var(--link); } }
+@media (prefers-reduced-motion: no-preference) {
+  .picker-trigger svg { transition: transform 180ms var(--ease); }
+}
+:global(.media-picker-options) {
+  z-index: 2;
+  width: var(--reka-combobox-trigger-width);
+  max-width: var(--reka-combobox-content-available-width);
+  max-height: min(228px, var(--reka-combobox-content-available-height, 228px));
+  gap: 2px;
+  padding: 6px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--divider) transparent;
+  border: 1px solid var(--divider);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: inset 0 1px 0 var(--button-highlight), 0 8px 22px var(--button-shadow);
+}
+.picker-option, .picker-status, .picker-pages { flex: none; }
+.picker-option {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) auto 16px;
+  align-items: center;
+  gap: 8px;
+  min-height: 52px;
+  padding: 7px 8px;
+  border-radius: 9px;
+  cursor: pointer;
+}
+.picker-option[data-state="checked"] { background: color-mix(in srgb, var(--selection) 70%, transparent); }
+.picker-option[data-highlighted] { background: var(--selection); }
+.option-preview {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 33px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--selection) 62%, var(--input-bg));
+  color: var(--link);
+}
+.option-preview img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.option-copy { display: grid; gap: 1px; min-width: 0; }
+.option-title, .option-provider { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.option-title { color: var(--text); font-size: 14px; line-height: 1.3; font-weight: 600; }
+.option-provider, .option-time { color: var(--text-muted); font-size: 12px; line-height: 1.4; }
+.option-time { font-family: ui-monospace, monospace; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.option-selection { color: var(--link); }
+.picker-status {
+  margin: 0;
+  padding: 12px 10px;
+  color: var(--text-muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.picker-error { display: flex; justify-content: space-between; align-items: center; gap: 10px; color: var(--error); }
+.picker-error button { flex: none; }
+.picker-pages {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: center;
+  gap: 4px;
+  padding: 6px 2px 0;
+  border-top: 1px solid var(--divider);
+  color: var(--text-muted);
+  font-size: 12px;
+  text-align: center;
+}
+.picker-pages button { min-height: 32px; padding-inline: 6px; font-size: 12px; }
+@media (pointer: coarse) { .picker-pages button { min-height: 44px; } }
 </style>
