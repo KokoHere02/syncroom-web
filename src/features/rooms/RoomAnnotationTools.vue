@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { usePreferences } from '../personal/preferences'
 import { computed, onScopeDispose, ref, watch, watchEffect } from 'vue'
 import { annotationTimecode as stamp, appendPenSegment, imagePoint, type Point } from './annotationGeometry'
 import { Stage, Layer, Group } from 'vue-konva'
@@ -28,7 +29,9 @@ const choices: {value:Tool; label:string}[] = [{value:'view',label:'浏览'},{va
 const palette = colors.map((value,i) => ({value,label:['金黄','珊瑚红','天蓝','白色'][i]}))
 const kind = ref<Tool>('view')
 const color = ref<string>(colors[0])
+const preferences = usePreferences()
 const shown = props.session.shown
+watch(() => preferences.settings.show_annotations, value => { shown.value = value },{immediate:true})
 const reason = computed(() => props.room.status==='ended' ? '已归档，只读' : !props.live ? '等待房间重连'
   : !props.room.self.capabilities.annotate ? '需房主授予批注权限' : !box.value.width || !props.room.playback?.duration_ms ? '等待视频就绪' : '')
 const marks = computed(() => [...props.session.marks.value.values()].sort((a,b) => (a.drawing?.at_ms ?? 0)-(b.drawing?.at_ms ?? 0) || a.annotation_id.localeCompare(b.annotation_id)))
@@ -408,7 +411,7 @@ async function locate(m:Mark) {
         </div>
         <div class="palette" role="group" aria-label="批注颜色"><AppButton v-for="c in palette" :key="c.value" :aria-label="c.label" :title="c.label" :aria-pressed="color===c.value"
           variant="bare" :disabled="!!reason || busy" @click="pickColor(c.value)"><i :style="{backgroundColor:c.value}"/></AppButton></div>
-        <AppButton variant="bare" class="layer-toggle" :disabled="busy" :aria-pressed="shown" :aria-label="shown?'隐藏批注':'显示批注'" :title="shown?'隐藏批注':'显示批注'" @click="shown=!shown; if(!shown){ cancel(); kind='view' }"><AnnotationToolIcon :name="shown?'layers':'hidden'"/></AppButton>
+        <AppButton variant="bare" class="layer-toggle" :disabled="busy" :aria-pressed="shown" :aria-label="shown?'隐藏批注':'显示批注'" :title="shown?'隐藏批注':'显示批注'" @click="preferences.change({show_annotations:!shown}); if(shown){ cancel(); kind='view' }"><AnnotationToolIcon :name="shown?'layers':'hidden'"/></AppButton>
       </div>
       <AppButton variant="bare" class="fold" :aria-label="folded?'展开批注工具':'收起批注工具'" :title="folded?'展开批注工具':'收起批注工具'" :aria-expanded="!folded" @click="toggleTools">
         <AnnotationToolIcon name="fold"/>

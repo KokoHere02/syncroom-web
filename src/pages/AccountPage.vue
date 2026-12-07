@@ -25,7 +25,7 @@ const busy = ref(false)
 const feedback = ref('')
 const hasError = ref(false)
 const invalid = ref('')
-const recovery = ref(false)
+
 const loginMode = ref<'code' | 'password'>('code')
 const canSwitchLogin = computed(() => !isRegistration.value && method.value !== 'username')
 const needsCode = computed(() => method.value !== 'username' && (isRegistration.value || loginMode.value === 'code'))
@@ -57,7 +57,7 @@ function resetFormState() {
   feedback.value = ''
   hasError.value = false
   invalid.value = ''
-  recovery.value = false
+
   needsOriginalPassword.value = false
   code.value = ''
   sending.value = false
@@ -220,7 +220,6 @@ async function submit() {
           <div v-if="needsPassword" class="field">
             <div class="field-heading"><label for="password">密码</label>
               <AppButton v-if="canSwitchLogin && !needsCode" class="login-switch text-control" variant="bare" :disabled="busy || sending" @click="switchLoginMode">切换验证码登录</AppButton>
-              <AppButton v-else-if="!isRegistration" variant="bare" class="text-control recovery-link" :aria-expanded="recovery" @click="recovery = !recovery">忘记密码？</AppButton>
             </div>
             <div class="input-wrap">
               <input id="password" v-model="password" :type="visible ? 'text' : 'password'" :readonly="busy"
@@ -229,12 +228,13 @@ async function submit() {
               <AppButton class="eye" variant="bare" :aria-label="visible ? '隐藏密码' : '显示密码'" :aria-pressed="visible" @click="visible = !visible">
                 <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/><path v-if="visible" d="m4 3 16 18"/></svg>
               </AppButton>
-              <AppButton v-if="canSwitchLogin && !needsCode" variant="bare" class="text-control recovery-link inline-recovery" :aria-expanded="recovery" @click="recovery = !recovery">忘记密码？</AppButton>
             </div>
-            <p v-if="recovery" class="hint" role="status">请联系平台管理员核验身份，协助恢复账号。</p>
           </div>
           <p v-if="feedback" id="feedback" role="status" :class="{ error: hasError }">{{ feedback }} <RouterLink v-if="hasError && !isRegistration" :to="{ name: 'register', query: route.query }">注册新账号</RouterLink></p>
           <AppButton type="submit" :busy="busy" :disabled="sending">{{ busy ? '正在提交…' : isRegistration ? '注册账号' : '登录' }}</AppButton>
+          <RouterLink v-if="!isRegistration" to="/forgot-password">忘记密码？</RouterLink>
+          <p v-if="route.query.reset==='success'" role="status">密码已重置，请使用新密码登录。</p>
+          <p v-if="route.query.signed_out" role="status">{{ route.query.signed_out==='deleted' ? '注销申请已受理，账号已退出。' : '设备已退出，请重新登录。' }}</p>
         </form>
       </div>
     </section>
@@ -274,8 +274,6 @@ input::placeholder { color: var(--text-muted); }
 .prefix { margin-left: 13px; padding-right: 12px; border-right: 1px solid var(--divider); color: var(--text-muted); font: 600 13px monospace; }
 .eye { flex:none; width:40px; min-height:36px; padding:0; }
 .eye svg { width: 18px; }
-.recovery-link { font-size:12px; }
-.inline-recovery { margin-right: 12px; white-space: nowrap; }
 .login-switch, .send-code { font-size:13px; }
 .send-code { min-height: 42px; padding: 0 12px; white-space: nowrap; }
 .hint, #feedback { margin: 0; color: var(--text-muted); font-size: 13px; }

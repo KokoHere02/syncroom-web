@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
+import { clearDrafts } from '../notes/drafts'
 
 export type LoginMethod = 'phone' | 'email' | 'username'
 export interface Credentials {
@@ -69,23 +70,42 @@ async function submit(path: string, payload: unknown, signal?: AbortSignal) {
 export const useAccountStore = defineStore('account', () => {
   const user = ref<User | null>(null)
 
+  async function remember(id: string | null) {
+    try {
+      const key = 'syncroom-last-account'
+      const previous = localStorage.getItem(key)
+      if (previous && previous !== id) await clearDrafts(previous)
+      if (id) localStorage.setItem(key,id)
+      else localStorage.removeItem(key)
+    } catch { /* Storage can be unavailable in private browsing. */ }
+  }
+  let generation = 0
   async function restore() {
+    const current = ++generation
     const response = await request('/me')
+    if (current !== generation) return
     if (response.status === 401) {
+      const expired = !!user.value
       user.value = null
+      if (expired) window.dispatchEvent(new Event('syncroom-session-expired'))
+      await remember(null)
       return
     }
     if (!response.ok) throw await readError(response)
     const data: unknown = await response.json()
+    if (current !== generation) return
     if (!isUser(data)) throw new Error('无法读取当前账号')
     user.value = data
+    await remember(data.id)
   }
 
   async function login(input: Credentials, signal: AbortSignal) {
     const response = await submit('/auth/login', input, signal)
     const data: unknown = await response.json()
     if (!isUser(data)) throw new Error('无法读取登录结果，请刷新重试')
+    generation++
     user.value = data
+    await remember(data.id)
   }
 
   async function register(input: Credentials, nickname: string, signal: AbortSignal) {
@@ -98,6 +118,7 @@ export const useAccountStore = defineStore('account', () => {
 
   async function logout() {
     await submit('/auth/logout', {})
+    generation++
     user.value = null
   }
 

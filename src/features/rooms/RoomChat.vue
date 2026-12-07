@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { usePreferences } from '../personal/preferences'
 import { computed, nextTick, ref, watch } from 'vue'
 import AppButton from '../../components/ui/AppButton.vue'
 import type { Snapshot } from './api'
@@ -12,6 +13,7 @@ const draft = ref('')
 const notice = ref('')
 const list = ref<HTMLElement>()
 const unread = ref(0)
+const preferences = usePreferences()
 const follow = ref(true)
 const archived = computed(() => props.room.status === 'ended')
 const rows = computed(() => [...items.value,...pending.value])
@@ -94,7 +96,7 @@ function enter(event:KeyboardEvent) {
         </template>
       </article>
     </div>
-    <AppButton v-if="unread" class="new-messages text-control" variant="bare" @click="bottom">{{ unread }} 条新消息 ↓</AppButton>
+    <AppButton v-if="unread && preferences.settings.message_notifications" class="new-messages text-control" variant="bare" @click="bottom">{{ unread }} 条新消息 ↓</AppButton>
     <form v-if="!archived" @submit.prevent="send">
       <div class="compose"><textarea v-model="draft" aria-label="讨论消息" placeholder="发送消息…" rows="1" @keydown.enter="enter"/><AppButton type="submit" :disabled="!live || !draft.trim()">发送</AppButton></div>
       <small v-if="!live">连接恢复后即可发送，草稿已保留。</small>

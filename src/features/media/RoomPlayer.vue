@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import Artplayer from 'artplayer'
+import { usePreferences } from '../personal/preferences'
+import { useStudyPlayback } from '../personal/useStudyPlayback'
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch, watchEffect } from 'vue'
 import NoteEditor from '../notes/NoteEditor.vue'
 import type { Anchor } from '../notes/api'
@@ -15,7 +17,7 @@ import { mediaPost, MediaError, message, record, signedUrl, type Video } from '.
 // Renewal and retry are owned here so the player cannot reconnect with an expired URL.
 Artplayer.RECONNECT_TIME_MAX = 0
 
-const props = defineProps<{ peerUrl?: string; video: Pick<Video,'title'|'version_id'>; review?: boolean; roomId?: string; personalRoom?: string; noteActor?:string; captureNote?: () => {anchor:Anchor;title:string} | undefined; initialMs?: number; marks?: ReadonlyMap<string,Mark>
+const props = defineProps<{ studySource?: 'review'; peerUrl?: string; video: Pick<Video,'title'|'version_id'>; review?: boolean; roomId?: string; personalRoom?: string; noteActor?:string; captureNote?: () => {anchor:Anchor;title:string} | undefined; initialMs?: number; marks?: ReadonlyMap<string,Mark>
   sync?: { room: Snapshot; live: boolean; clock: {offset:number;rtt:number}; control:(kind:string,payload?:object)=>Promise<number | undefined> } }>()
 defineEmits<{ close: []; notesChanged: [] }>()
 const stage = ref<HTMLDivElement>()
@@ -72,6 +74,23 @@ watchEffect(cleanup => {
 })
 const error = ref('')
 const element = shallowRef<HTMLVideoElement>()
+const preferences = usePreferences()
+const studyFeedback = useStudyPlayback(element,() => props.review ? undefined : ({
+  version_id: props.video.version_id, room_id: props.roomId || props.personalRoom || '',
+  source: props.studySource ?? (props.sync ? 'live' : props.roomId ? 'archive' : props.personalRoom ? 'note' : 'video'),
+}))
+watch([element,() => preferences.settings.volume_percent,()=>preferences.ready], ([video,volume,ready]) => {
+  if (video && ready) { video.volume=volume/100; video.muted=volume===0 }
+})
+watch(element,(video,_,cleanup) => {
+  if (!video || props.sync || props.review) return
+  const changed = () => {
+    const volume = video.muted ? 0 : Math.round(video.volume * 100)
+    if (preferences.ready && preferences.settings.volume_percent !== volume) preferences.change({ volume_percent:volume })
+  }
+  video.addEventListener('volumechange',changed)
+  cleanup(()=>video.removeEventListener('volumechange',changed))
+})
 const sourceHost = ref('')
 const busy = ref(false)
 const lifetime = new AbortController()
@@ -111,7 +130,7 @@ async function load() {
     }
     sourceHost.value = props.peerUrl ? 'P2P' : new URL(url,location.href).hostname
     const art = new Artplayer({ container: host.value, url, type: 'mp4', lang: 'zh-cn', fullscreen: !props.roomId, playbackRate: !props.sync, hotkey: !props.sync, mutex: !props.sync && !props.personalRoom,
-      ...(props.sync ? { volume: 1 } : {}),
+      volume: preferences.settings.volume_percent/100,
       moreVideoAttr: { preload: 'metadata', playsInline: true }, })
     player = art
     if (props.roomId) {
@@ -185,6 +204,8 @@ onUnmounted(() => { lifetime.abort(); clearTimeout(renewal); player?.destroy(); 
     @pointermove="e=>{if(e.pointerType==='mouse') activity()}" @pointerdown.capture="e=>{if(immersive && !idle){holding=true;activity()}}" @focusin="activity">
     <header v-if="!roomId"><h2>{{ video.title }}</h2><AppButton variant="plain" @click="$emit('close')">关闭播放器</AppButton></header>
     <div v-if="roomId" class="ambient-wash"><AmbientBackdrop :media="element"/></div>
+    <p v-if="studyFeedback" role="status">{{ studyFeedback }}</p>
+    <p v-if="preferences.status.startsWith('仅本次')" role="status">{{ preferences.status }} <AppButton variant="plain" @click="preferences.retry">重试保存</AppButton></p>
     <div class="player-picture">
       <div ref="stage" class="media-stage">
       <div ref="host" class="screen" :inert="!!sync"></div>

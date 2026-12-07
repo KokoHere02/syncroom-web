@@ -1,0 +1,28 @@
+.personal { max-width: 1060px; margin: 0 auto; padding: clamp(20px,4vw,54px); display: grid; grid-template-columns: minmax(130px,180px) minmax(0,1fr); align-items: start; gap: clamp(20px,5vw,64px); }
+.personal.narrow { display: block; max-width: 560px; }
+.personal.review-space { max-width: 1080px; }
+.personal nav { display: grid; gap: 4px; }
+.personal nav a { padding: 10px 14px; border-radius: 8px; text-decoration: none; }
+.personal nav a.router-link-active { background: var(--selected, var(--surface)); color: var(--link); font-weight: 650; }
+.personal h1 { margin: 0 0 24px; font-size: clamp(26px,4vw,36px); }
+.personal.narrow h1 { margin-top: 18px; }
+.personal h2 { font-size: 19px; margin: 18px 0; }
+.personal p,.personal-form p { color: var(--text-muted); line-height: 1.6; }
+.personal a { color: var(--link); }
+.personal-form,.personal-filters { display: grid; gap: 14px; }
+.personal-form label,.personal-filters label { display: grid; gap: 7px; }
+.personal-form input:not([type=checkbox],[type=range]),.personal-filters input { width: 100%; min-width: 0; box-sizing: border-box; font: inherit; padding: 10px; color: var(--text); background: var(--surface); border: 1px solid var(--divider); border-radius: 13px; }
+.personal-form input[type=range] { max-width: 350px; }
+.personal-form .toggle { display: flex; align-items:center; min-height: 40px; }
+.personal-filters { grid-template-columns: 2fr 1fr 1fr auto; align-items:end; }
+.personal-list { margin: 16px 0; padding: 0; list-style: none; }
+.personal-list li { display: flex; flex-wrap:wrap; align-items:center; gap: 10px; border-bottom: 1px solid var(--divider); padding: 16px 0; overflow-wrap:anywhere; }
+.personal-list li div { flex: 1 1 160px; min-width: 0; }
+.personal-list small { display: block; color: var(--text-muted); margin-top: 6px; }
+.danger-section { margin-top: 2.5rem; padding-top: 12px; border-top: 1px solid var(--divider); }
+@media(max-width:760px) {
+  .personal { grid-template-columns: minmax(0,1fr); padding: 18px 14px; gap:20px; }
+  .personal nav { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .personal-filters { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .personal-filters label:first-child { grid-column:1/-1; }
+}

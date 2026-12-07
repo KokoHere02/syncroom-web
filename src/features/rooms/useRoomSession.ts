@@ -1,4 +1,6 @@
 import { onMounted, onUnmounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { useAccountStore } from '../auth/account'
 import { message, record } from '../media/api'
 import { useRoomAnnotations } from './useRoomAnnotations'
 import { usePeerPlayback } from './usePeerPlayback'
@@ -6,6 +8,8 @@ import { useRoomChat } from './useRoomChat'
 import { commandAttempt, isAck, isSnapshot, request, RoomError, type Ack, type Snapshot } from './api'
 
 export function useRoomSession(id: string) {
+  const account = useAccountStore()
+  const router = useRouter()
   const snapshot = ref<Snapshot>()
   const connection = ref('正在连接')
   const error = ref('')
@@ -169,6 +173,12 @@ export function useRoomSession(id: string) {
     } catch (cause) {
       if (life.signal.aborted) return
       error.value = message(cause)
+      if (cause instanceof RoomError && cause.status === 401) {
+        snapshot.value = undefined
+        await account.restore().catch(() => undefined)
+        if (!life.signal.aborted && !account.user) await router.replace({ name:'login', query:{ redirect:'/rooms/'+id } })
+        return
+      }
       if (cause instanceof RoomError && cause.status < 500) { snapshot.value = undefined; connection.value = '无法连接' }
       else schedule()
     }

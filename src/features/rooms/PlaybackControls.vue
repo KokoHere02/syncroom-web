@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { usePreferences } from '../personal/preferences'
 import { computed, ref, watch } from 'vue'
 import { PopoverRoot, PopoverTrigger, PopoverPortal, PopoverContent } from 'reka-ui'
 import { annotationTimecode } from './annotationGeometry'
@@ -42,7 +43,7 @@ const diagnostic = ref(false)
 const error = ref('')
 const bar = ref<HTMLElement>()
 const volumePercent = ref(100)
-const volumeKey = 'syncroom-room-volume-percent'
+const preferences = usePreferences()
 const running = computed(() => props.playback.playing && !atEnd.value)
 const status = computed(() => props.archived ? '已归档' : state.value)
 const allowed = (key:string) => props.live && props.capabilities[key] && props.playback.duration_ms>0
@@ -107,14 +108,11 @@ function changeVolume(event: Event) {
   const input = event.currentTarget
   if (!props.media || !(input instanceof HTMLInputElement)) return
   applyVolume(props.media, input.valueAsNumber)
-  try { sessionStorage.setItem(volumeKey, String(volumePercent.value)) } catch { /* Storage is optional. */ }
+  preferences.change({ volume_percent:volumePercent.value })
 }
 watch(() => props.media, (media, _, onCleanup) => {
   if (!media) return
-  try {
-    const saved = sessionStorage.getItem(volumeKey)
-    if (saved !== null && /^(?:100|[1-9]?\d)$/.test(saved)) applyVolume(media, Number(saved))
-  } catch { /* Read the player's current volume if storage is unavailable. */ }
+
   const syncVolume = () => readVolume(media)
   syncVolume()
   media.addEventListener('volumechange', syncVolume)
