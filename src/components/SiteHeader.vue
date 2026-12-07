@@ -72,7 +72,7 @@ async function signOut() {
         </AppButton>
         <template v-if="account.user">
           <RouterLink v-if="account.user.role === 'admin'" to="/admin/rooms">房间管理</RouterLink>
-          <RouterLink v-if="account.user.role !== 'user'" to="/admin/media">内容审核</RouterLink>
+          <RouterLink v-if="account.user.role !== 'user'" to="/admin/operations">运营后台</RouterLink>
           <AccountIdentity :key="account.user.id" :id="account.user.id" :nickname="account.user.nickname" />
           <AppButton variant="plain" :busy="busy" @click="signOut">退出</AppButton>
         </template>

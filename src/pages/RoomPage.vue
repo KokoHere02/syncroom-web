@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed,defineAsyncComponent,nextTick,ref,watch } from 'vue'
 import { useRoute } from 'vue-router'
+import RoomEpisodes from '../features/operations/RoomEpisodes.vue'
+import ReportButton from '../features/operations/ReportButton.vue'
 import AppButton from '../components/ui/AppButton.vue'
 import ConfirmDialog from '../components/ui/ConfirmDialog.vue'
 import { useAccountStore } from '../features/auth/account'
@@ -50,9 +52,11 @@ function finishEditing() {
 const notesRevision = ref(0)
 const noteCount = ref<number>()
 const notesHost = ref<HTMLElement>()
-const id = String(useRoute().params.id)
+const route=useRoute()
+const id = String(route.params.id)
 const RoomAnnotationTools = defineAsyncComponent(() => import('../features/rooms/RoomAnnotationTools.vue'))
 const { snapshot,connection,error,peer,send,control,clock,chat,managementSeq,annotations } = useRoomSession(id)
+async function changeEpisode(version:string,revision:number,epoch:number){await send('room.media.change',{media_epoch:epoch,media_version_id:version,asset_revision:revision})}
 async function changePeer(selection: PeerSelection) {
   const epoch = snapshot.value?.media_epoch
   if (!epoch) throw new Error('请等待房间同步')
@@ -208,7 +212,7 @@ async function confirm() {
             <div class="film-caption"><small>{{ snapshot.status==='ended' ? '结束时片源' : '当前片源' }}</small><h2>{{ snapshot.title || '片源不可用' }}</h2></div>
             <p v-if="snapshot.peer_source && peer.url.value" role="status">{{ peer.status.value }}<template v-if="owner && peer.file.value"> · {{ peer.viewers.value }} 位观众 · 预计上行 {{ (peer.viewers.value * snapshot.peer_source.size_bytes * 0.008 / snapshot.peer_source.duration_ms).toFixed(1) }} Mbps<span v-if="peer.relayBytes.value"> · 中继已发送约 {{ (peer.relayBytes.value / 1e6).toFixed(1) }} MB</span></template></p>
             <RoomMediaPicker :change-peer="changePeer" v-if="(!snapshot.playback || (snapshot.peer_source && !peer.url.value)) && owner && snapshot.status === 'active' && snapshot.media_epoch" :room="snapshot" :live="live" :send="send" />
-            <details><summary>房间信息</summary><p>房间 ID · {{ id }}</p></details>
+            <RoomEpisodes v-if="owner && live && snapshot.media_version_id && snapshot.media_epoch && snapshot.status==='active' && typeof route.query.collection==='string'" :collection="route.query.collection" :asset="snapshot.asset_id" :version="snapshot.media_version_id" :epoch="snapshot.media_epoch" :change="changeEpisode"/><ReportButton kind="room" :id="id"/><details><summary>房间信息</summary><p>房间 ID · {{ id }}</p></details>
         </div>
         <div class="divider" role="separator" tabindex="0" aria-label="调整播放器宽度" aria-orientation="vertical" :aria-valuenow="Math.round(watchWidth)" :aria-valuemin="50" :aria-valuemax="76" @pointerdown="($event.currentTarget as HTMLElement).setPointerCapture($event.pointerId)" @pointermove="resize" @keydown.left.prevent="watchWidth=Math.max(50,watchWidth-2)" @keydown.right.prevent="watchWidth=Math.min(76,watchWidth+2)"></div>
         <aside class="room-sidebar"><nav aria-label="房间面板"><AppButton v-for="t in tabs" :key="t.key" variant="bare" class="control-tab" :aria-pressed="tab===t.key" @click="tab=t.key">{{ t.name }}</AppButton></nav>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import StorageUsage from '../features/operations/StorageUsage.vue'
 import { computed, defineAsyncComponent, nextTick, onUnmounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import AppButton from '../components/ui/AppButton.vue'
@@ -139,7 +140,7 @@ function mediaState(video: Video) {
 <template>
   <main>
     <header class="heading">
-      <h1>我的视频</h1>
+      <h1>我的视频</h1><StorageUsage/>
       <AppButton v-if="account.user?.role === 'admin' || account.user?.role === 'operator'" class="secondary" variant="plain" :disabled="busy" @click="action('sample', { title: '预置样片' }, '样片已登记')">登记样片</AppButton>
     </header>
     <section class="workspace" aria-label="视频管理">

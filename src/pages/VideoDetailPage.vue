@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import ReportButton from '../features/operations/ReportButton.vue'
+import VersionPanel from '../features/operations/VersionPanel.vue'
+import CollectionView from '../features/operations/CollectionView.vue'
+import FavoriteButton from '../features/personal/FavoriteButton.vue'
 import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import AppButton from '../components/ui/AppButton.vue'
@@ -166,6 +170,8 @@ function changed(action: string) {
             <p v-if="item.description" class="description">{{ item.description }}</p>
           </div>
           <div class="hero-actions">
+            <ReportButton v-if="account.user && !review" kind="asset" :id="item.id" :version="item.version_id"/>
+            <FavoriteButton v-if="account.user && !review && !isBlocked" :key="account.user.id" :id="item.id"/>
             <CreateRoomDialog v-if="canCreate" ref="createRoom" :preselected="item">
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7" r="3"/><path d="M3 20v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2m3-15a3 3 0 0 1 0 6m3 9v-2a4 4 0 0 0-3-4"/></svg>
               建房共学
@@ -189,6 +195,8 @@ function changed(action: string) {
       </div>
       <VideoActivity v-if="!review" :item="item" :actor-id="account.user?.id" :can-create="canCreate" :can-play="canPlay"
         @create="createRoom?.show($event)" @play="play" @count="recordCount = $event" />
+      <CollectionView v-if="typeof route.query.collection==='string'" :id="route.query.collection" :current="item.id"/>
+      <VersionPanel v-if="info" :item="item" :review="review" @changed="retry++"/>
       <PublicationPanel v-if="info" :item="item" :management="info" :review="review" @changed="changed" />
     </template>
   </main>

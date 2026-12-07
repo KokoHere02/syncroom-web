@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
+import CollectionView from '../features/operations/CollectionView.vue'
 import AppButton from '../components/ui/AppButton.vue'
 import CreateRoomDialog from '../features/rooms/CreateRoomDialog.vue'
 import { useAccountStore } from '../features/auth/account'
@@ -58,7 +59,7 @@ watch([() => route.fullPath, () => account.user?.id, retry], async (_, __, clean
         <h1>{{ review ? '内容审核' : '片库' }}</h1>
         <p v-if="review">公共片库 · 投稿处理队列</p>
       </div>
-      <form class="tools" role="search" @submit.prevent="browse(scope === 'collection' ? 'all' : scope)">
+      <form class="tools" role="search" @submit.prevent="browse(scope)">
         <div class="search">
           <AppButton class="search-submit" variant="bare" type="submit" aria-label="执行搜索">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg>
@@ -75,7 +76,8 @@ watch([() => route.fullPath, () => account.user?.id, retry], async (_, __, clean
       <div class="tabs" role="group" aria-label="筛选片源"><AppButton v-for="tab in tabs" :key="tab.id" variant="bare" :aria-pressed="scope === tab.id" @click="browse(tab.id)">{{ tab.name }}</AppButton></div>
       <RouterLink v-if="category && scope !== 'collection'" class="category-chip" :to="{ query: { ...route.query, category: undefined, page: undefined } }" :aria-label="'清除分类筛选：' + category">{{ category }} <span aria-hidden="true">×</span></RouterLink>
     </div>
-    <p v-if="error" role="alert">{{ error }} <AppButton variant="plain" @click="retry++">重试</AppButton></p>
+    <CollectionView v-if="scope==='collection'" :keyword="text(route.query.q)" :category="category"/>
+    <p v-else-if="error" role="alert">{{ error }} <AppButton variant="plain" @click="retry++">重试</AppButton></p>
     <p v-else-if="loading" role="status">正在读取片源…</p>
     <p v-else-if="!items.length" class="empty" role="status">{{ scope === 'collection' ? '暂无合集。' : review ? '当前队列为空。' : '没有匹配的片源。' }} <RouterLink v-if="!review" :to="{ name: 'library', query: { scope: 'all' } }">查看全部片源</RouterLink></p>
     <ul v-else class="grid" :key="route.fullPath">
