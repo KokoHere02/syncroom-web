@@ -1,6 +1,6 @@
 import { isVideo, mediaPost, read, record, type Video } from './api'
 
-export interface CatalogItem extends Video { provider: string; rights_source?: string }
+export interface CatalogItem extends Video { provider: string; rights_source?: string; created_at_ms?: number }
 export interface Person { id: string; nickname: string }
 export interface MediaEvent { id: number; action: string; note: string; actor: string; at_ms: number }
 export interface RoomGrant { id: string; name: string }
@@ -14,7 +14,8 @@ export async function grantTarget(asset: string, id: string, signal: AbortSignal
 
 function isItem(value: unknown): value is CatalogItem {
   return record(value) && typeof value.provider === 'string'
-    && (value.rights_source === undefined || typeof value.rights_source === 'string') && isVideo(value)
+    && (value.rights_source === undefined || typeof value.rights_source === 'string')
+    && (value.created_at_ms === undefined || Number.isSafeInteger(value.created_at_ms)) && isVideo(value)
 }
 function isPerson(value: unknown): value is Person {
   return record(value) && typeof value.id === 'string' && typeof value.nickname === 'string'

@@ -149,8 +149,10 @@ export async function invites(id: string, signal: AbortSignal): Promise<Invite[]
   if (!Array.isArray(data) || !data.every((v: unknown): v is Invite => record(v) && fields(v,['invite_id','status'],['expires_at_ms','used_count','max_uses']) && typeof v.revoked === 'boolean' && (v.token === undefined || typeof v.token === 'string'))) throw new Error('邀请列表格式有误')
   return data
 }
-export async function myRooms(scope: string, cursor: string, signal: AbortSignal) {
-  const data = await request('/me/rooms?' + new URLSearchParams({scope,cursor}),signal)
+export async function myRooms(scope: string, cursor: string, signal: AbortSignal, assetId?: string) {
+  const params = new URLSearchParams({ scope, cursor })
+  if (assetId) params.set('asset_id', assetId)
+  const data = await request('/me/rooms?' + params, signal)
   if (!record(data) || !Array.isArray(data.items) || !data.items.every((v: unknown): v is Summary => record(v) && fields(v,['id','name','status','owner_id'],['member_count']) && (v.ended_at_ms === undefined || typeof v.ended_at_ms === 'number'))
     || typeof data.owned !== 'number' || typeof data.owner_limit !== 'number' || typeof data.next_cursor !== 'string') throw new Error('房间列表格式有误')
   return { items: data.items, owned: data.owned, limit: data.owner_limit, next: data.next_cursor }

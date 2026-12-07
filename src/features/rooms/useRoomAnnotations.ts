@@ -41,6 +41,13 @@ function isMark(value: unknown): value is Mark {
   return record(value) && typeof value.annotation_id === 'string' && typeof value.author_id === 'string'
     && Number.isSafeInteger(value.revision) && (value.drawing === undefined || isDrawing(value.drawing))
 }
+
+export async function annotationPreview(id: string, version: string, signal: AbortSignal) {
+  const params = new URLSearchParams({ media_version_id: version, mode: 'baseline' })
+  const data = await request('/rooms/' + encodeURIComponent(id) + '/annotations?' + params, signal)
+  if (!record(data) || !Array.isArray(data.items) || !data.items.every(isMark)) throw new Error('无法读取房间批注')
+  return data.items.flatMap(mark => mark.drawing ? [{ id: mark.annotation_id, drawing: mark.drawing }] : [])
+}
 export function visibleAt(d: Drawing, ms: number) {
   return ms >= d.at_ms && ms < (d.end_ms ?? d.at_ms + 2000)
 }
