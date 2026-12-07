@@ -45,6 +45,7 @@ function isPeerSource(v: unknown): v is PeerSource {
     && fields(v, [], ['size_bytes','duration_ms']) && Number(v.size_bytes) > 0 && Number(v.duration_ms) > 0
 }
 export interface Snapshot extends Settings {
+  asset_id?: string
   peer_source?: PeerSource
   media_epoch?: number
   playback?: Playback
@@ -75,6 +76,7 @@ export function isSnapshot(v: unknown): v is Snapshot {
     && (v.media_epoch === undefined || Number.isSafeInteger(v.media_epoch))
     && (v.playback === undefined || (isPlayback(v.playback) && v.playback.media_epoch === v.media_epoch && v.playback.media_version_id === v.media_version_id))
     && (v.invite_rules === undefined || (record(v.invite_rules) && fields(v.invite_rules, [], ['valid_hours','max_uses'])))
+    && (v.asset_id === undefined || typeof v.asset_id === 'string')
     && typeof v.media_access === 'string' && (v.media_version_id === undefined || typeof v.media_version_id === 'string')
     && (v.share_target === undefined || (record(v.share_target) && fields(v.share_target,['asset_id'],['revision'])))
     && Array.isArray(v.members) && v.members.every(isMember) && (v.banned === undefined || (Array.isArray(v.banned) && v.banned.every(isMember)))

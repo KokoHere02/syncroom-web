@@ -36,7 +36,7 @@ async function putPart(id: string, number: number, blob: Blob, token: string, si
     }
   }
 }
-export async function uploadVideo(file: File, target: Video | null, signal: AbortSignal, report: Report, created: () => Promise<void>) {
+export async function uploadVideo(file: File, target: Pick<Video, 'version_id' | 'expected_size_bytes' | 'file_sha256'> | null, signal: AbortSignal, report: Report, created: () => Promise<void>, replacement?: { id:string; expected_revision:number; operation_id:string }) {
   if (!file.size || !file.name.toLowerCase().endsWith('.mp4')) throw new Error('请选择非空的 MP4 文件')
   if (target && target.expected_size_bytes !== file.size) throw new Error('文件大小不同，请选择上次上传的原文件')
   const hash = await fingerprint(file, signal, report)
@@ -44,7 +44,9 @@ export async function uploadVideo(file: File, target: Video | null, signal: Abor
   const token = await csrfToken(signal)
   let id = target?.version_id
   if (!id) {
-    const result = await mediaPost('uploads', {
+    const result = await mediaPost(replacement ? replacement.id + '/versions' : 'uploads', replacement ? {
+      expected_revision:replacement.expected_revision, operation_id:replacement.operation_id, size_bytes:file.size, file_sha256:hash,
+    } : {
       title: Array.from(file.name.slice(0, -4)).slice(0, 200).join('') || '未命名视频', description: '', category: '',
       size_bytes: file.size, file_sha256: hash,
     }, signal, token)

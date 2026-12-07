@@ -3,6 +3,7 @@ import { computed, onUnmounted, ref, shallowRef, useId, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { DialogClose, DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle, DialogTrigger } from 'reka-ui'
 import AppButton from '../../components/ui/AppButton.vue'
+import { useData, object, num } from '../operations/api'
 import MediaPicker from './MediaPicker.vue'
 import { useAccountStore } from '../auth/account'
 import { type CatalogItem } from '../media/library'
@@ -23,6 +24,9 @@ const name = ref('')
 const nameInput = ref<HTMLInputElement>()
 const dialogBounds = ref<HTMLElement>()
 const open = ref(false)
+const capacity = ref(10)
+const {data:maximum,error:limitError,refresh:refreshLimit}=useData(()=>open.value?'/me/room-limits':'',v=>num(object(v),'room_capacity'))
+watch(maximum,limit=>{ if(limit && capacity.value>limit)capacity.value=limit })
 const busy = ref(false)
 const error = ref('')
 let secondaryTrigger: HTMLElement | undefined
@@ -74,6 +78,7 @@ function change(value: boolean) {
   }
   picked.value = undefined
   if (value) {
+    capacity.value = 10
     mode.value = 'library'
     selected.value = props.preselected
     name.value = suggestedName.value
@@ -87,10 +92,10 @@ async function create() {
   busy.value = true
   error.value = ''
   try {
-    const source = mode.value === 'peer' ? { peer_source: picked.value?.metadata } : { media_version_id: selected.value?.version_id }
-    const ack = await post('/rooms',{name:name.value.trim(),description:'',capacity:10,join_policy:'invite_only',...source},ctrl.signal)
+    const source = mode.value === 'peer' ? { peer_source: picked.value?.metadata } : { media_version_id: selected.value?.version_id, asset_revision:selected.value?.revision }
+    const ack = await post('/rooms',{name:name.value.trim(),description:'',capacity:capacity.value,join_policy:'invite_only',...source},ctrl.signal)
     if (mode.value === 'peer' && picked.value) stagePeerFile(ack.room_id, picked.value.file)
-    if (!ctrl.signal.aborted) await router.push('/rooms/' + ack.room_id)
+    if (!ctrl.signal.aborted) await router.push({path:'/rooms/'+ack.room_id,query:typeof route.query.collection==='string' && selected.value?.id===props.preselected?.id ? {collection:route.query.collection}:{} })
   } catch(e) { if (!ctrl.signal.aborted) error.value = message(e) }
   finally { busy.value = false }
 }
@@ -134,6 +139,8 @@ async function create() {
                 房间名称
                 <input ref="nameInput" v-model="name" required maxlength="100" autocomplete="off" placeholder="输入房间名称" />
               </label>
+              <label class="room-name">房间人数上限<input v-model.number="capacity" type="number" min="1" :max="maximum || undefined" required/></label>
+              <p v-if="limitError" role="alert">{{ limitError }} <AppButton variant="plain" @click="refreshLimit">重试读取上限</AppButton></p>
               <div class="permissions">
                 <div>
                   <strong>成员播放与批注权限</strong>

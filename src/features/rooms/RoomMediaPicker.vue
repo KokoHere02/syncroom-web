@@ -36,7 +36,7 @@ async function change(allowShare=false) {
   busy.value=true
   notice.value=''
   try {
-    await props.send('room.media.change',{media_epoch:epoch,media_version_id:target,share_room:allowShare})
+    await props.send('room.media.change',{media_epoch:epoch,media_version_id:target,asset_revision:selected.value.revision,share_room:allowShare})
     open.value=false
     notice.value='片源已切换'
   } catch(cause) {

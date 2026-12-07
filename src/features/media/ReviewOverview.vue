@@ -21,13 +21,13 @@ const trend = computed(() => {
   return data.value.days.map((n, i) => (i * 100) + ',' + (65 - 60 * n / max)).join(' ')
 })
 function dateAt(index: number) {
-  return new Date((data.value?.start_ms ?? 0) + index * 86400000).toISOString().slice(5,10)
+  return new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',month:'2-digit',day:'2-digit'}).format((data.value?.start_ms ?? 0) + index * 86400000)
 }
 </script>
 <template>
   <section v-if="data" aria-label="公共片库审核概况">
     <div class="metrics"><AppButton v-for="state in states" :key="state" variant="bare" @click="emit('filter',state)"><span>{{ publicationLabels[state] }}</span><strong>{{ data.counts[state] }}</strong></AppButton></div>
-    <div class="overview"><figure><figcaption>投稿趋势 <small>近 7 天 · UTC</small></figcaption>
+    <div class="overview"><figure><figcaption>投稿趋势 <small>近 7 天 · 上海时间</small></figcaption>
       <svg viewBox="0 0 600 72" preserveAspectRatio="none" role="img" :aria-label="'近七天每日投稿量：' + data.days.join('、')"><path d="M0 5H600 M0 35H600 M0 65H600" fill="none" stroke="var(--divider)" stroke-dasharray="3 4"/><polyline :points="trend" fill="none" stroke="var(--ink)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>
       <div class="dates"><small>{{ dateAt(0) }}</small><small>{{ dateAt(6) }}</small></div></figure>
       <aside><h2>待办事项</h2><AppButton variant="bare" @click="emit('filter','pending')">待审片源 <b>{{ data.counts.pending }} ›</b></AppButton></aside>
