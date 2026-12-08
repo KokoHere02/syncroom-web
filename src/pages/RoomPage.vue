@@ -56,7 +56,7 @@ const notesHost = ref<HTMLElement>()
 const route=useRoute()
 const id = String(route.params.id)
 const RoomAnnotationTools = defineAsyncComponent(() => import('../features/rooms/RoomAnnotationTools.vue'))
-const { snapshot,connection,error,peer,send,control,clock,chat,managementSeq,annotations } = useRoomSession(id)
+const { snapshot,connection,error,peer,send,control,clock,chat,managementSeq,shareRevision,annotations } = useRoomSession(id)
 async function changeEpisode(version:string,revision:number,epoch:number){await send('room.media.change',{media_epoch:epoch,media_version_id:version,asset_revision:revision})}
 async function changePeer(selection: PeerSelection) {
   const epoch = snapshot.value?.media_epoch
@@ -112,6 +112,12 @@ async function publish(anchor:Anchor,text:string,command:string,mark:string) {
   const ack = await send('annotation.create',{annotation_id:mark,media_version_id:anchor.media_version_id,media_epoch:anchor.media_epoch,expected_revision:0,
     drawing:{kind:'text',color:'#ffffff',paths:[[0.5,0.5]],at_ms:anchor.position_ms,text}},command)
   await annotations.sync(ack.seq)
+}
+async function flushNote(id:string){
+  for(const form of [editor.value,editForm.value]){
+    if(form?.recordId===id && !await form.flushEdit())return false
+  }
+  return true
 }
 function removeDraftFrame(id:string) {
   return !!(editForm.value?.removeRecordFrame(id) || editor.value?.removeRecordFrame(id))
@@ -226,7 +232,7 @@ async function confirm() {
             <NoteEditor v-if="editingNote && !editingMain" ref="editForm" :key="editingNote.id" editing :initial="editingNote" :actor="account.user.id" :context="'note/'+editingNote.id"
               :capture="capture" :snapshot-frame="snapshotFrame" :active="tab==='notes' || !!notesHost" :portal-target="notesHost?.closest<HTMLElement>('.viewer') ?? undefined"
               @saved="notesRevision++" @finished="finishEditing"/>
-            <NoteList :remove-draft-frame="removeDraftFrame" @edit="editNote" :actor="account.user.id" :publish-anchor="publishAnchor" :publish="publish" @changed="noteChanged" @count="noteCount=$event" :room-id="id" :current-version="snapshot.status==='ended' ? archive?.selectedSegment?.media_version_id : snapshot.media_version_id" :portal-target="notesHost?.closest<HTMLElement>('.viewer') ?? undefined" :revision="notesRevision" :can-jump="snapshot.status==='active'?canJump:undefined" @jump="jumpNote"/>
+            <NoteList :room-share-revision="shareRevision" :flush-note="flushNote" :remove-draft-frame="removeDraftFrame" @edit="editNote" :actor="account.user.id" :publish-anchor="publishAnchor" :publish="publish" @changed="noteChanged" @count="noteCount=$event" :room-id="id" :current-version="snapshot.status==='ended' ? archive?.selectedSegment?.media_version_id : snapshot.media_version_id" :portal-target="notesHost?.closest<HTMLElement>('.viewer') ?? undefined" :revision="notesRevision" :can-jump="snapshot.status==='active'?canJump:undefined" @jump="jumpNote"/>
             <p v-if="memberNotice" role="status">{{ memberNotice }}</p>
           </section>
           </Teleport>

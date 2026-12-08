@@ -3,13 +3,48 @@ import { computed, defineAsyncComponent, onUnmounted, ref, watch } from 'vue'
 import { annotationTimecode } from '../rooms/annotationGeometry'
 import AppSelect from '../../components/ui/AppSelect.vue'
 import AppButton from '../../components/ui/AppButton.vue'
+import ShareNoteDialog from './ShareNoteDialog.vue'
+import ReceivedShares from './ReceivedShares.vue'
+import { exportNotes } from './sharing'
+import { note as fetchNote } from './api'
 import NoteFrame from './NoteFrame.vue'
 import ConfirmDialog from '../../components/ui/ConfirmDialog.vue'
 import { notes, uuid, writeNote, timecode, type Anchor, type Note, type Option } from './api'
 import { message } from '../media/api'
-const props = defineProps<{ actor?: string; removeDraftFrame?: (id:string) => boolean; publishAnchor?: (n:Note) => Anchor | undefined; publish?: (anchor:Anchor,text:string,command:string,mark:string) => Promise<void>; roomId?: string; currentVersion?: string; revision?: number; canJump?: (anchor: Anchor) => boolean; portalTarget?:HTMLElement }>()
+const props = defineProps<{ actor?: string; roomShareRevision?:number; flushNote?:(id:string)=>Promise<boolean>; removeDraftFrame?: (id:string) => boolean; publishAnchor?: (n:Note) => Anchor | undefined; publish?: (anchor:Anchor,text:string,command:string,mark:string) => Promise<void>; roomId?: string; currentVersion?: string; revision?: number; canJump?: (anchor: Anchor) => boolean; portalTarget?:HTMLElement }>()
 const emit = defineEmits<{ edit:[note:Note]; changed:[id:string]; jump: [anchor: Anchor]; count: [total: number] }>()
 const PersonalPlayer = defineAsyncComponent(() => import('../media/RoomPlayer.vue'))
+const sharing=ref<Note>()
+const shareRevision=ref(0)
+const checking=ref(false)
+const exporting=ref(false)
+const exportFormat=ref('md')
+const chosen=ref<Note[]>([])
+const choosing=ref(false)
+function toggle(n:Note){
+  chosen.value=chosen.value.some(v=>v.id===n.id)?chosen.value.filter(v=>v.id!==n.id):[...chosen.value,n]
+}
+async function startShare(n:Note){
+  if(checking.value)return
+  checking.value=true
+  try{
+    if(props.flushNote && !await props.flushNote(n.id))throw new Error('请先完成保存并处理编辑冲突')
+    sharing.value=await fetchNote(n.id,life.signal)
+  }catch(e){notice.value=message(e)}finally{checking.value=false}
+}
+async function download(){
+  if(exporting.value || !chosen.value.length)return
+  exporting.value=true
+  try{
+    const selection=chosen.value.map(n=>({id:n.id,revision:n.revision}))
+    for(const n of selection){if(props.flushNote && !await props.flushNote(n.id))throw new Error('所选笔记有未保存编辑')}
+    const file=await exportNotes(selection,exportFormat.value,life.signal)
+    const url=URL.createObjectURL(file),link=document.createElement('a')
+    link.href=url;link.download='同幕笔记.'+exportFormat.value;link.click()
+    window.setTimeout(()=>URL.revokeObjectURL(url),1000)
+    notice.value='已导出 '+selection.length+' 条笔记';choosing.value=false;chosen.value=[]
+  }catch(e){notice.value=message(e);retry.value++}finally{exporting.value=false}
+}
 const reviewing = ref<Note>()
 const action = ref<'删除'|'转为公开批注'>('删除')
 const selected = ref<Note>()
@@ -117,7 +152,14 @@ watch([query,room,asset,scope,version,cursor,() => props.revision,retry],(_,__,c
       <AppSelect v-if="roomId && currentVersion" :value="scope" :menu-host="portalTarget" :options="[{value:'current',label:'当前视频'},{value:'all',label:'全部视频'}]" label="笔记范围" @select="scope=$event"/>
       <AppSelect v-else :value="asset" :options="choices(assets,'全部视频')" label="筛选视频" @select="asset=$event"/>
     </div>
+    <ReceivedShares :room-id="roomId" :revision="shareRevision+(roomShareRevision??0)"/>
+    <div v-if="!roomId && items.length" class="record-actions"><AppButton variant="plain" @click="choosing=!choosing;chosen=[]">{{ choosing?'取消选择':'导出笔记' }}</AppButton>
+      <template v-if="choosing"><AppSelect label="导出格式" :value="exportFormat" :options="[{value:'md',label:'Markdown'},{value:'txt',label:'纯文本'}]" @select="exportFormat=$event"/>
+        <AppButton :disabled="!chosen.length" :busy="exporting" @click="download">下载所选 {{ chosen.length }} 条</AppButton></template>
+    </div>
+    <ShareNoteDialog v-if="sharing" :key="sharing.id" :note="sharing" :portal-target="portalTarget" @close="sharing=undefined" @changed="shareRevision++"/>
     <ul><li v-for="n in items" :key="n.id">
+      <label v-if="choosing"><input type="checkbox" :checked="chosen.some(v=>v.id===n.id)" :disabled="exporting" @change="toggle(n)"/>选择 {{ n.title || n.body.slice(0,20) }}</label>
       <div v-if="roomId" class="record-meta"><AppButton v-if="n.anchor" class="time-chip" variant="bare" :title="'个人复习 · '+n.media_title" @click="reviewing=n">◷ {{ annotationTimecode(n.anchor.position_ms) }}</AppButton><span v-else class="time-chip">全局随笔</span><small :title="new Date(n.updated_at_ms).toLocaleString()">{{ n.media_title }} · {{ updatedTime(n.updated_at_ms) }}</small></div>
       <template v-if="roomId"><AppButton class="note-content" variant="bare" @click="emit('edit',n)">
         <strong v-if="n.title">{{ n.title }}</strong><span class="body-copy">{{ n.body }}</span>
@@ -125,6 +167,7 @@ watch([query,room,asset,scope,version,cursor,() => props.revision,retry],(_,__,c
       <RouterLink v-else :to="'/me/notes/'+n.id+'/review'"><strong>{{ n.title || n.body.split('\n')[0] }}</strong>
       <small>{{ n.room_name }} {{ n.media_title }} <span v-if="n.anchor">{{ timecode(n.anchor.position_ms) }}</span> · {{ new Date(n.updated_at_ms).toLocaleString() }}</small>
       <span v-if="n.title" class="excerpt">{{ n.body }}</span></RouterLink>
+      <AppButton variant="bare" :disabled="checking" @click="startShare(n)">分享笔记</AppButton>
       <div v-if="roomId" class="record-actions"><AppButton v-if="n.anchor" variant="bare" @click="reviewing=n">跳到此帧</AppButton>
         <AppButton variant="bare" @click="emit('edit',n)">编辑</AppButton>
         <AppButton variant="bare" :disabled="!publishAnchor?.(n)" @click="openAction(n,'转为公开批注')">转为公开批注</AppButton>

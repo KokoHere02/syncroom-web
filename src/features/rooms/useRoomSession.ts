@@ -14,6 +14,7 @@ export function useRoomSession(id: string) {
   const connection = ref('正在连接')
   const error = ref('')
   const managementSeq = ref(0)
+  const shareRevision = ref(0)
   let chatOnlyThrough = 0
   const life = new AbortController()
   const attempt = commandAttempt()
@@ -122,6 +123,7 @@ export function useRoomSession(id: string) {
       if (life.signal.aborted) return
       if (!isSnapshot(data) || data.id !== id) throw new Error('房间快照格式有误')
       if (!acceptSnapshot(data)) return
+      shareRevision.value++
       error.value = ''
       if (data.status === 'ended') { connection.value = '已归档'; return }
       const url = new URL('/ws/rooms/' + id,location.href)
@@ -150,6 +152,7 @@ export function useRoomSession(id: string) {
           if (chat.receipt(frame)) return
           annotations.event(frame)
           chat.event(frame)
+          if(frame.type==='note.shares.changed')shareRevision.value++
           if (frame.type === 'chat.message' && frame.seq === chatOnlyThrough+1) chatOnlyThrough++
           if (frame.type === 'membership.ended' && typeof frame.message === 'string') {
             terminate(frame.message)
@@ -250,5 +253,5 @@ export function useRoomSession(id: string) {
     socket?.close()
     socket = undefined
   })
-  return {snapshot,connection,error,peer,send,control,clock,chat,managementSeq,annotations}
+  return {snapshot,connection,error,peer,send,control,clock,chat,managementSeq,shareRevision,annotations}
 }

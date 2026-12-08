@@ -9,6 +9,7 @@ export interface Anchor {
   annotation_id?: string
 }
 export interface Note {
+  source_room?:string
   frame?: string
   global?: boolean
   id: string
@@ -46,7 +47,7 @@ export function isAnchor(v: unknown): v is Anchor {
     && (v.annotation_id === undefined || typeof v.annotation_id === 'string')
 }
 function isNote(v: unknown): v is Note {
-  return record(v) && (v.frame === undefined || typeof v.frame === 'string') && (v.global === undefined || typeof v.global === 'boolean') && ['id','title','body','media_title','room_name','asset_id'].every(k => typeof v[k] === 'string')
+  return record(v) && (v.source_room===undefined || typeof v.source_room==='string') && (v.frame === undefined || typeof v.frame === 'string') && (v.global === undefined || typeof v.global === 'boolean') && ['id','title','body','media_title','room_name','asset_id'].every(k => typeof v[k] === 'string')
     && Number.isSafeInteger(v.revision) && Number.isSafeInteger(v.updated_at_ms) && (v.anchor === null || isAnchor(v.anchor))
     && (v.reference_state === undefined || typeof v.reference_state === 'string')
 }
