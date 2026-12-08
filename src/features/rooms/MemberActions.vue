@@ -2,10 +2,10 @@
 import { computed, ref, watch } from 'vue'
 import AppButton from '../../components/ui/AppButton.vue'
 import ConfirmDialog from '../../components/ui/ConfirmDialog.vue'
-import { capabilities, type Ack, type Member } from './api'
+import { capabilities, roomCapabilities, type Ack, type Member } from './api'
 import { message } from '../media/api'
 
-const props = defineProps<{ member: Member; seq: number; banned?: boolean; live: boolean; send: (kind: string, data: object) => Promise<Ack> }>()
+const props = defineProps<{ member: Member; seq: number; voiceEnabled?:boolean; voiceClosing?:boolean; banned?: boolean; live: boolean; send: (kind: string, data: object) => Promise<Ack> }>()
 type Mode = 'transfer' | 'remove' | 'unban' | ''
 const mode = ref<Mode>('')
 const titles = {transfer:'转让房主', remove:'移出成员', unban:'解除禁入'}
@@ -14,6 +14,13 @@ const busy = ref(false)
 const feedback = ref('')
 const ban = ref(false)
 const confirmedSeq = ref(0)
+const pendingVoiceRevoke = ref(0)
+watch(() => [pendingVoiceRevoke.value,props.seq,props.voiceClosing] as const, ([seq,current,closing]) => {
+  if (seq && current >= seq && !closing) {
+    pendingVoiceRevoke.value = 0
+    emit('changed','已收回'+props.member.nickname+'的发言权')
+  }
+})
 const disabled = computed(() => !props.live || busy.value || props.seq < confirmedSeq.value)
 const target = computed(() => ({
   target_user_id: props.member.user_id,
@@ -34,7 +41,7 @@ function open(action: 'transfer' | 'remove' | 'unban') {
   ban.value = false
   mode.value = action
 }
-async function toggle(capability: typeof capabilities[number]) {
+async function toggle(capability: typeof roomCapabilities[number]) {
   if (disabled.value) return
   const grant = props.member.grants?.[capability.key]
   busy.value = true
@@ -45,7 +52,12 @@ async function toggle(capability: typeof capabilities[number]) {
       ...target.value, capability: capability.key, expected_grant_seq: grant?.grant_seq ?? 0,
     })
     confirmedSeq.value = ack.seq
-    emit('changed', (grant ? '已撤销' : '已授予') + props.member.nickname + '的' + capability.label + '权限')
+    if (capability.key==='publish_audio' && grant) {
+      pendingVoiceRevoke.value=ack.seq
+      emit('changed','正在收回'+props.member.nickname+'的发言权')
+    } else {
+      emit('changed',(grant ? '已撤销' : '已授予') + props.member.nickname + '的' + capability.label + '权限')
+    }
   } catch (e) { feedback.value = message(e) }
   finally { busy.value = false }
 }
@@ -72,7 +84,7 @@ async function submit() {
   <AppButton v-if="banned" variant="allow" :disabled="disabled" @click="open('unban')">解除禁入</AppButton>
   <div v-else class="member-controls">
     <div class="capabilities" :aria-label="member.nickname + '的房间操作权'" role="group">
-      <AppButton v-for="c in capabilities" :key="c.key" :variant="member.grants?.[c.key] ? 'allow' : 'plain'" class="capability"
+      <AppButton v-for="c in (voiceEnabled ? roomCapabilities : capabilities)" :key="c.key" :variant="member.grants?.[c.key] ? 'allow' : 'plain'" class="capability"
         :disabled="disabled" :aria-pressed="!!member.grants?.[c.key]"
         :aria-label="(member.grants?.[c.key] ? '撤销' : '授予') + c.label"
         @click="toggle(c)">

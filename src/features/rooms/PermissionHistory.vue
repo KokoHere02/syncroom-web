@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch, onUnmounted } from 'vue'
 import AppButton from '../../components/ui/AppButton.vue'
-import { capabilities, permissionHistory, type Change } from './api'
+import { roomCapabilities, permissionHistory, type Change } from './api'
 import { message, record } from '../media/api'
 const props = defineProps<{ id: string; seq: number }>()
 const rows = ref<Change[]>([])
@@ -13,7 +13,7 @@ const dateFormat = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: '2
 const timeFormat = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
 
 function describe(change: Change) {
-  const permission = capabilities.find(item => item.key === change.capability)?.label ?? change.capability ?? '房间权限'
+  const permission = roomCapabilities.find(item => item.key === change.capability)?.label ?? change.capability ?? '房间权限'
   switch (change.action) {
     case 'member.capability.grant':
       return { badge: '授予', title: permission, tone: 'positive', verb: '为', ending: '开启了此权限' }

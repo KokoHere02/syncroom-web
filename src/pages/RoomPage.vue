@@ -12,6 +12,7 @@ import RoomMediaPicker from '../features/rooms/RoomMediaPicker.vue'
 import RoomDeparture from '../features/rooms/RoomDeparture.vue'
 import RoomChat from '../features/rooms/RoomChat.vue'
 import type { ChatAnchor } from '../features/rooms/useRoomChat'
+import RoomVoice from '../features/rooms/RoomVoice.vue'
 import MemberCollaboration from '../features/rooms/MemberCollaboration.vue'
 import MemberActions from '../features/rooms/MemberActions.vue'
 import PermissionHistory from '../features/rooms/PermissionHistory.vue'
@@ -56,7 +57,7 @@ const notesHost = ref<HTMLElement>()
 const route=useRoute()
 const id = String(route.params.id)
 const RoomAnnotationTools = defineAsyncComponent(() => import('../features/rooms/RoomAnnotationTools.vue'))
-const { snapshot,connection,error,peer,send,control,clock,chat,managementSeq,shareRevision,annotations } = useRoomSession(id)
+const { snapshot,connection,error,peer,send,control,clock,chat,managementSeq,shareRevision,annotations,voice } = useRoomSession(id)
 async function changeEpisode(version:string,revision:number,epoch:number){await send('room.media.change',{media_epoch:epoch,media_version_id:version,asset_revision:revision})}
 async function changePeer(selection: PeerSelection) {
   const epoch = snapshot.value?.media_epoch
@@ -202,6 +203,7 @@ async function confirm() {
           <RoomDeparture :room="snapshot" :live="live" :send="send" />
         </div>
       </header>
+      <RoomVoice v-if="snapshot.voice && account.user && snapshot.status==='active'" :voice="voice" :room="snapshot" :actor="account.user.id" :live="live" :send="send"/>
       <div ref="desk" class="columns" :style="{ '--watch-width': watchWidth + '%' }">
         <div class="watch-pane">
           <ArchivePlayer v-if="snapshot.status==='ended' && account.user" ref="archive" @notes-changed="notesRevision++" :note-count="noteCount" :room="snapshot" :actor="account.user.id" @reference="reference" @notes-host="notesHost=$event"/>
@@ -247,13 +249,14 @@ async function confirm() {
                   <b>{{ m.nickname }}{{ m.user_id === account.user?.id ? '（我）' : '' }}</b>
                   <span v-if="m.user_id === snapshot.owner_id" class="role-label">房主</span>
                   <small class="presence"><i :class="{online:live && m.presence==='online'}"></i>{{ snapshot.status === 'ended' ? '已归档' : !live ? '待刷新' : m.presence === 'online' ? '在线' : m.presence === 'reconnecting' ? '暂时断线' : '离线' }}</small>
+                  <small v-if="snapshot.voice?.members[m.user_id]?.connected">{{ snapshot.voice.members[m.user_id]?.microphone_on ? '麦克风已开' : snapshot.voice.members[m.user_id]?.allowed ? '已获发言权 · 麦克风关闭' : '语音旁听中' }}</small>
                   <span v-for="permission in permissionTags(m)" :key="permission.key" class="permission-tag"
                     :title="snapshot.status === 'ended' ? '归档时已获授权' : '已获授权'">{{ permission.label }}</span>
                 </div>
               </div>
               <MemberCollaboration v-if="account.user && snapshot.status==='active'" :actor="account.user.id" :member="m" :room="snapshot" :live="live" :send="send"/>
               <MemberActions v-if="owner && m.user_id !== snapshot.owner_id && snapshot.status === 'active'"
-                :member="m" :seq="snapshot.last_seq" :live="live" :send="send" @changed="memberNotice = $event" />
+                :member="m" :voice-enabled="!!snapshot.voice" :voice-closing="snapshot.voice?.closing" :seq="snapshot.last_seq" :live="live" :send="send" @changed="memberNotice = $event" />
             </li></ul>
           <template v-if="owner && snapshot.banned?.length"><h2>禁入名单</h2><ul class="list"><li v-for="m in snapshot.banned" :key="m.user_id">{{ m.nickname }}<MemberActions :member="m" :seq="snapshot.last_seq" banned :live="live" :send="send" @changed="memberNotice = $event" /></li></ul></template>
           </section>

@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import AppButton from '../../components/ui/AppButton.vue'
 import AppSelect from '../../components/ui/AppSelect.vue'
 import ConfirmDialog from '../../components/ui/ConfirmDialog.vue'
-import { capabilities, type Ack, type Member, type Snapshot } from './api'
+import { capabilities, roomCapabilities, type Ack, type Member, type Snapshot } from './api'
 import { message } from '../media/api'
 
 const props = defineProps<{room:Snapshot; member:Member; actor:string; live:boolean; send:(type:string,payload:object)=>Promise<Ack>}>()
@@ -16,7 +16,7 @@ const choice = computed(()=>available.value.find(c=>c.value===chosen.value)?.val
 const busy = ref(false)
 const confirming = ref(false)
 const notice = ref('')
-function label(key:string){return capabilities.find(c=>c.key===key)?.label ?? key}
+function label(key:string){return roomCapabilities.find(c=>c.key===key)?.label ?? key}
 async function act(type:string,payload:object){
   if(busy.value || !props.live)return
   busy.value=true

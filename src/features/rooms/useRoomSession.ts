@@ -4,6 +4,7 @@ import { useAccountStore } from '../auth/account'
 import { message, record } from '../media/api'
 import { useRoomAnnotations } from './useRoomAnnotations'
 import { usePeerPlayback } from './usePeerPlayback'
+import { useRoomVoice } from './useRoomVoice'
 import { useRoomChat } from './useRoomChat'
 import { commandAttempt, isAck, isSnapshot, request, RoomError, type Ack, type Snapshot } from './api'
 
@@ -11,6 +12,7 @@ export function useRoomSession(id: string) {
   const account = useAccountStore()
   const router = useRouter()
   const snapshot = ref<Snapshot>()
+  const voice = useRoomVoice(id,snapshot,()=>account.user?.id)
   const connection = ref('正在连接')
   const error = ref('')
   const managementSeq = ref(0)
@@ -253,5 +255,5 @@ export function useRoomSession(id: string) {
     socket?.close()
     socket = undefined
   })
-  return {snapshot,connection,error,peer,send,control,clock,chat,managementSeq,shareRevision,annotations}
+  return {snapshot,connection,error,voice,peer,send,control,clock,chat,managementSeq,shareRevision,annotations}
 }

@@ -11,6 +11,24 @@ export const capabilities = [
   { key: 'play_pause', label: '播放与暂停' }, { key: 'seek', label: '拖动进度' },
   { key: 'rate', label: '修改倍速' }, { key: 'annotate', label: '画面批注' },
 ] as const
+export const roomCapabilities = [...capabilities,{key:'publish_audio',label:'语音发言'}] as const
+interface VoiceMember { connected:boolean; allowed:boolean; applied:boolean; microphone_on:boolean }
+export interface VoiceSnapshot {
+  enabled:boolean
+  epoch:number
+  closing:boolean
+  can_join:boolean
+  can_publish:boolean
+  permission_synced:boolean
+  self_session?:string
+  members:Record<string,VoiceMember>
+}
+function isVoice(v:unknown):v is VoiceSnapshot {
+  return record(v) && ['enabled','closing','can_join','can_publish','permission_synced'].every(k=>typeof v[k]==='boolean')
+    && Number.isSafeInteger(v.epoch)
+    && (v.self_session===undefined || typeof v.self_session==='string') && record(v.members)
+    && Object.values(v.members).every(m=>record(m) && ['connected','allowed','applied','microphone_on'].every(k=>typeof m[k]==='boolean'))
+}
 export interface Grant { grant_seq: number; expires_at_ms?: number }
 export interface Member {
   user_id: string; nickname: string; presence: string; membership_version: number
@@ -51,6 +69,7 @@ function isStep(v:unknown):v is HistoryStep {
   return record(v) && fields(v,['kind'],['seq','revision']) && typeof v.conflict==='boolean'
 }
 export interface Snapshot extends Settings {
+  voice?:VoiceSnapshot
   undo?:HistoryStep
   redo?:HistoryStep
   capability_requests?:{id:string;user_id:string;capability:string;state:string}[]
@@ -81,6 +100,7 @@ function fields(v: Record<string, unknown>, strings: string[], numbers: string[]
 }
 export function isSnapshot(v: unknown): v is Snapshot {
   return record(v) && fields(v, ['id','name','description','join_policy','status','owner_id','title'], ['last_seq','settings_version','capacity','server_time_ms'])
+    && (v.voice===undefined || isVoice(v.voice))
     && (v.media_access === 'peer' ? isPeerSource(v.peer_source) : v.peer_source === undefined)
     && (v.media_epoch === undefined || Number.isSafeInteger(v.media_epoch))
     && (v.playback === undefined || (isPlayback(v.playback) && v.playback.media_epoch === v.media_epoch && v.playback.media_version_id === v.media_version_id))
