@@ -84,6 +84,29 @@ const selected = ref<Mark>()
 const deleting = ref<Mark>()
 const busy = ref(false)
 const feedback = ref('')
+const directions = ['undo','redo'] as const
+function historyLabel(direction:'undo'|'redo'){
+  const step=props.room[direction]
+  const verb=direction==='undo'?'撤销':'重做'
+  if(!step)return verb
+  if(step.conflict)return '他人已修改，跳过冲突步骤'
+  return verb+({'annotation.create':'创建','annotation.update':'编辑','annotation.delete':'删除'}[step.kind]??'批注')
+}
+async function history(direction:'undo'|'redo'){
+  const step=props.room[direction]
+  if(!step || reason.value || busy.value || draft.value)return
+  busy.value=true
+  try{
+    const ack=await props.send('annotation.'+direction,{operation_seq:step.seq,expected_revision:step.revision,media_version_id:props.room.media_version_id,media_epoch:props.room.media_epoch})
+    await props.session.sync(ack.seq)
+    feedback.value=step.conflict?'已保留对方修改并跳过该步':direction==='undo'?'已撤销':'已重做'
+  }catch(e){feedback.value=message(e)}finally{busy.value=false}
+}
+function historyKey(event:KeyboardEvent){
+  if(!(event.ctrlKey || event.metaKey) || event.key.toLowerCase()!=='z' || event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement)return
+  event.preventDefault()
+  if(!event.repeat)void history(event.shiftKey?'redo':'undo')
+}
 const showNotice = ref(false)
 watch(feedback, (value,_,cleanup) => {
   showNotice.value = !!value
@@ -402,7 +425,7 @@ async function locate(m:Mark) {
   <Teleport v-if="host?.closest('.player-picture')" :to="host.closest('.player-picture')!">
   <div class="annotations annotation-chrome" role="region" aria-label="画面批注"
     :data-hold-controls="draft || listOpen || deleting || busy || session.error.value ? '' : undefined">
-    <div class="annotation-tools" role="group" aria-label="批注工具">
+    <div class="annotation-tools" @keydown="historyKey" role="group" aria-label="批注工具">
       <div class="tool-strip" :class="{folded}" :inert="folded" :aria-hidden="folded">
         <div class="tool-options" :style="{'--active-index':choices.findIndex(item=>item.value===kind)}">
         <AppButton v-for="item in choices" :key="item.value" variant="bare" :aria-label="item.label" :aria-pressed="kind===item.value" :title="reason || item.label" :disabled="!!reason || busy" @click="choose(item.value)">
@@ -417,7 +440,8 @@ async function locate(m:Mark) {
         <AnnotationToolIcon name="fold"/>
       </AppButton>
     </div>
-    <header class="workspace-head">
+    <header class="workspace-head" @keydown="historyKey">
+      <AppButton v-for="dir in directions" :key="dir" variant="bare" :aria-label="historyLabel(dir)" :title="historyLabel(dir)" :disabled="!room[dir] || !!reason || busy || !!draft" @click="history(dir)">{{ room[dir]?.conflict?'跳过冲突':dir==='undo'?'撤销':'重做' }}</AppButton>
       <AppButton ref="listTrigger" variant="bare" :aria-expanded="listOpen" aria-label="批注与私人笔记" @click="listOpen=!listOpen"><AnnotationToolIcon name="list"/>批注 {{ marks.length }} · 笔记 {{ noteCount }}</AppButton>
     </header>
     <small v-if="reason" class="permission-note">{{ reason }}</small>

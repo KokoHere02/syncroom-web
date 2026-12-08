@@ -14,6 +14,7 @@ export const capabilities = [
 export interface Grant { grant_seq: number; expires_at_ms?: number }
 export interface Member {
   user_id: string; nickname: string; presence: string; membership_version: number
+  muted?:boolean; mute_revision?:number
   grants?: Record<string, Grant>
 }
 function isGrants(v: unknown): v is Record<string, Grant> {
@@ -22,6 +23,7 @@ function isGrants(v: unknown): v is Record<string, Grant> {
 }
 function isMember(v: unknown): v is Member {
   return record(v) && fields(v, ['user_id','nickname','presence'], ['membership_version'])
+    && (v.muted===undefined || typeof v.muted==="boolean") && (v.mute_revision===undefined || Number.isSafeInteger(v.mute_revision))
     && (v.grants === undefined || isGrants(v.grants))
 }
 export interface InviteRules { valid_hours: number; max_uses: number }
@@ -44,7 +46,14 @@ function isPeerSource(v: unknown): v is PeerSource {
   return record(v) && typeof v.title === 'string' && typeof v.sha256 === 'string' && /^[a-f0-9]{64}$/.test(v.sha256)
     && fields(v, [], ['size_bytes','duration_ms']) && Number(v.size_bytes) > 0 && Number(v.duration_ms) > 0
 }
+interface HistoryStep { seq:number; revision:number; kind:string; conflict:boolean }
+function isStep(v:unknown):v is HistoryStep {
+  return record(v) && fields(v,['kind'],['seq','revision']) && typeof v.conflict==='boolean'
+}
 export interface Snapshot extends Settings {
+  undo?:HistoryStep
+  redo?:HistoryStep
+  capability_requests?:{id:string;user_id:string;capability:string;state:string}[]
   asset_id?: string
   peer_source?: PeerSource
   media_epoch?: number
@@ -79,6 +88,8 @@ export function isSnapshot(v: unknown): v is Snapshot {
     && (v.asset_id === undefined || typeof v.asset_id === 'string')
     && typeof v.media_access === 'string' && (v.media_version_id === undefined || typeof v.media_version_id === 'string')
     && (v.share_target === undefined || (record(v.share_target) && fields(v.share_target,['asset_id'],['revision'])))
+    && (v.undo===undefined || isStep(v.undo)) && (v.redo===undefined || isStep(v.redo))
+    && (v.capability_requests===undefined || Array.isArray(v.capability_requests) && v.capability_requests.every(r=>record(r) && fields(r,['id','user_id','capability','state'])))
     && Array.isArray(v.members) && v.members.every(isMember) && (v.banned === undefined || (Array.isArray(v.banned) && v.banned.every(isMember)))
     && record(v.self) && fields(v.self,['role','reason'],['membership_version']) && isGrants(v.self.grants) && typeof v.self.can_watch === 'boolean' && record(v.self.capabilities)
     && Object.values(v.self.capabilities).every(x => typeof x === 'boolean')

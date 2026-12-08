@@ -196,7 +196,7 @@ export function useRoomSession(id: string) {
         ws.send(JSON.stringify(command))
       })
     } catch (cause) {
-      if ((type.startsWith('annotation.') || type.startsWith('playback.') || ['room.media.change','room.end','member.leave','room.owner.transfer'].includes(type)) && !life.signal.aborted
+      if ((type.startsWith('annotation.') || type.startsWith('playback.') || ['room.media.change','room.end','member.leave','room.owner.transfer','member.chat.mute','member.chat.unmute','capability.request.create','capability.request.cancel','capability.request.decide','chat.question.set_status'].includes(type)) && !life.signal.aborted
         && !(cause instanceof RoomError && cause.status < 500)) {
         try {
           const receipt = await request('/rooms/' + id + '/commands/' + command.command_id, life.signal)

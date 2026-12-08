@@ -24,6 +24,10 @@ function describe(change: Change) {
     case 'room.owner.transfer':
       return { badge: '转让', title: '房主身份', tone: 'neutral', verb: '将房主身份转让给了',
         ending: record(change.after) && change.after.left === true ? '，随后离开了房间' : '' }
+    case 'member.chat.mute':
+      return {badge:'禁言',title:'文字发言',tone:'negative',verb:'限制了',ending:'在本房间发言'}
+    case 'member.chat.unmute':
+      return {badge:'解禁',title:'文字发言',tone:'positive',verb:'恢复了',ending:'的文字发言资格'}
     case 'member.remove':
       return { badge: '移出', title: '房间成员', tone: 'negative', verb: '将', ending: '移出了房间' }
     case 'member.ban':

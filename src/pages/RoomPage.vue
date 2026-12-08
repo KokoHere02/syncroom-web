@@ -12,6 +12,7 @@ import RoomMediaPicker from '../features/rooms/RoomMediaPicker.vue'
 import RoomDeparture from '../features/rooms/RoomDeparture.vue'
 import RoomChat from '../features/rooms/RoomChat.vue'
 import type { ChatAnchor } from '../features/rooms/useRoomChat'
+import MemberCollaboration from '../features/rooms/MemberCollaboration.vue'
 import MemberActions from '../features/rooms/MemberActions.vue'
 import PermissionHistory from '../features/rooms/PermissionHistory.vue'
 import RoomInvites from '../features/rooms/RoomInvites.vue'
@@ -135,7 +136,7 @@ async function locate(anchor:ChatAnchor) {
 }
 const tab = ref('chat')
 const tabs = computed(() => [
-  {key:'chat',name:'讨论'}, {key:'members',name:'成员'}, {key:'notes',name:'笔记'},
+  {key:'chat',name:'讨论'}, {key:'members',name:owner.value && snapshot.value?.capability_requests?.some(r=>r.state==='pending') ? '成员（'+snapshot.value.capability_requests.filter(r=>r.state==='pending').length+' 待处理）':'成员'}, {key:'notes',name:'笔记'},
   ...(owner.value && snapshot.value?.status === 'active' ? [{key:'invites',name:'邀请'}] : []),
   ...(owner.value ? [{key:'history',name:'变更记录'}] : []),
 ])
@@ -210,6 +211,7 @@ async function confirm() {
         </div>
         <div class="watch-meta">
             <div class="film-caption"><small>{{ snapshot.status==='ended' ? '结束时片源' : '当前片源' }}</small><h2>{{ snapshot.title || '片源不可用' }}</h2></div>
+            <AppButton v-if="live && !owner && snapshot.status==='active' && capabilities.some(c=>!snapshot?.self.grants[c.key])" variant="bare" @click="tab='members'">申请房间操作权</AppButton>
             <p v-if="snapshot.peer_source && peer.url.value" role="status">{{ peer.status.value }}<template v-if="owner && peer.file.value"> · {{ peer.viewers.value }} 位观众 · 预计上行 {{ (peer.viewers.value * snapshot.peer_source.size_bytes * 0.008 / snapshot.peer_source.duration_ms).toFixed(1) }} Mbps<span v-if="peer.relayBytes.value"> · 中继已发送约 {{ (peer.relayBytes.value / 1e6).toFixed(1) }} MB</span></template></p>
             <RoomMediaPicker :change-peer="changePeer" v-if="(!snapshot.playback || (snapshot.peer_source && !peer.url.value)) && owner && snapshot.status === 'active' && snapshot.media_epoch" :room="snapshot" :live="live" :send="send" />
             <RoomEpisodes v-if="owner && live && snapshot.media_version_id && snapshot.media_epoch && snapshot.status==='active' && typeof route.query.collection==='string'" :collection="route.query.collection" :asset="snapshot.asset_id" :version="snapshot.media_version_id" :epoch="snapshot.media_epoch" :change="changeEpisode"/><ReportButton kind="room" :id="id"/><details><summary>房间信息</summary><p>房间 ID · {{ id }}</p></details>
@@ -217,7 +219,7 @@ async function confirm() {
         <div class="divider" role="separator" tabindex="0" aria-label="调整播放器宽度" aria-orientation="vertical" :aria-valuenow="Math.round(watchWidth)" :aria-valuemin="50" :aria-valuemax="76" @pointerdown="($event.currentTarget as HTMLElement).setPointerCapture($event.pointerId)" @pointermove="resize" @keydown.left.prevent="watchWidth=Math.max(50,watchWidth-2)" @keydown.right.prevent="watchWidth=Math.min(76,watchWidth+2)"></div>
         <aside class="room-sidebar"><nav aria-label="房间面板"><AppButton v-for="t in tabs" :key="t.key" variant="bare" class="control-tab" :aria-pressed="tab===t.key" @click="tab=t.key">{{ t.name }}</AppButton></nav>
           <div class="panel-body">
-          <RoomChat v-if="account.user" v-show="tab==='chat'" :active="tab==='chat'" :chat="chat" :room="snapshot" :live="live" :actor="account.user.id" :nickname="account.user.nickname"/>
+          <RoomChat v-if="account.user" v-show="tab==='chat'" :capture="capture" :locate="locate" :send-command="send" :active="tab==='chat'" :chat="chat" :room="snapshot" :live="live" :actor="account.user.id" :nickname="account.user.nickname"/>
           <Teleport :to="notesHost || 'body'" :disabled="!notesHost">
           <section v-if="account.user" v-show="tab==='notes' || !!notesHost" class="room-notes">
             <NoteEditor v-show="!editingNote || editingMain" ref="editor" :key="account.user.id" :editing="editingMain" @finished="finishEditing" :actor="account.user.id" :context="'room/'+id" :capture="capture" :snapshot-frame="snapshotFrame" :active="(!editingNote || editingMain) && (tab==='notes' || !!notesHost)" :portal-target="notesHost?.closest<HTMLElement>('.viewer') ?? undefined" @saved="notesRevision++" @deleted="notesRevision++"/>
@@ -243,6 +245,7 @@ async function confirm() {
                     :title="snapshot.status === 'ended' ? '归档时已获授权' : '已获授权'">{{ permission.label }}</span>
                 </div>
               </div>
+              <MemberCollaboration v-if="account.user && snapshot.status==='active'" :actor="account.user.id" :member="m" :room="snapshot" :live="live" :send="send"/>
               <MemberActions v-if="owner && m.user_id !== snapshot.owner_id && snapshot.status === 'active'"
                 :member="m" :seq="snapshot.last_seq" :live="live" :send="send" @changed="memberNotice = $event" />
             </li></ul>
