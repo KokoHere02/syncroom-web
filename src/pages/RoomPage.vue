@@ -54,6 +54,10 @@ function finishEditing() {
 const notesRevision = ref(0)
 const noteCount = ref<number>()
 const notesHost = ref<HTMLElement>()
+const chatHost = ref<HTMLElement>()
+const annotationPanelOpen = ref(false)
+const annotationCloseSignal = ref(0)
+const chatCloseSignal = ref(0)
 const route=useRoute()
 const id = String(route.params.id)
 const RoomAnnotationTools = defineAsyncComponent(() => import('../features/rooms/RoomAnnotationTools.vue'))
@@ -142,6 +146,33 @@ async function locate(anchor:ChatAnchor) {
   await control('playback.seek',{position_ms:anchor.position_ms})
 }
 const tab = ref('chat')
+function annotationPanelChanged(open:boolean) {
+  annotationPanelOpen.value = open
+  if (!open) return
+  chatCloseSignal.value++
+  player.value?.closeQuick()
+  if (tab.value === 'notes') tab.value = 'chat'
+}
+function annotationWillOpen() {
+  chatCloseSignal.value++
+  player.value?.closeQuick()
+  if (tab.value === 'notes') tab.value = 'chat'
+}
+function annotationCloseForSidePanel() {
+  annotationPanelOpen.value = false
+  annotationCloseSignal.value++
+}
+function openRoomTab(key:string) {
+  annotationCloseForSidePanel()
+  tab.value = key
+}
+watch(tab, value => {
+  if (value !== 'notes') return
+  if (annotationPanelOpen.value) {
+    annotationPanelOpen.value = false
+  }
+  annotationCloseSignal.value++
+})
 const tabs = computed(() => [
   {key:'chat',name:'讨论'}, {key:'members',name:owner.value && snapshot.value?.capability_requests?.some(r=>r.state==='pending') ? '成员（'+snapshot.value.capability_requests.filter(r=>r.state==='pending').length+' 待处理）':'成员'}, {key:'notes',name:'笔记'},
   ...(owner.value && snapshot.value?.status === 'active' ? [{key:'invites',name:'邀请'}] : []),
@@ -194,7 +225,7 @@ async function confirm() {
   <main class="room-page">
     <RouterLink v-if="!snapshot" to="/me/rooms">‹ 我的房间</RouterLink><p v-if="error" role="alert">{{ error }}</p>
     <template v-if="snapshot">
-      <header class="room-head"><div><p class="context"><i :class="{ online:live }"></i>{{ snapshot.status === 'ended' ? '共学已归档' : live ? '共学进行中' : connection }} <span>·</span> <span class="short-id" :title="id">{{ id.slice(0,8) }}</span></p><h1>{{ snapshot.name }}</h1>
+      <header class="room-head"><div><p class="context"><i :class="{ online:live }"></i>{{ snapshot.status === 'ended' ? '共学已归档' : live ? '进行中' : connection }} <span>·</span> <span class="short-id" :title="id">{{ id.slice(0,8) }}</span></p><h1>{{ snapshot.name }}</h1>
         <p v-if="snapshot.description" class="muted">{{ snapshot.description }}</p></div>
         <div v-if="snapshot.status === 'active'" class="row actions">
           <template v-if="owner"><AppButton variant="plain" class="tool" :disabled="!invitePanel?.canCopy" :title="snapshot.join_policy === 'paused' ? '已暂停加入，可在邀请页签恢复' : undefined" @click="invitePanel?.copyCurrent()">
@@ -204,11 +235,11 @@ async function confirm() {
         </div>
       </header>
       <RoomVoice v-if="snapshot.voice && account.user && snapshot.status==='active'" :voice="voice" :room="snapshot" :actor="account.user.id" :live="live" :send="send"/>
-      <div ref="desk" class="columns" :style="{ '--watch-width': watchWidth + '%' }">
+      <div ref="desk" class="columns" :class="{ 'annotation-open': annotationPanelOpen }" :style="{ '--watch-width': watchWidth + '%' }">
         <div class="watch-pane">
-          <ArchivePlayer v-if="snapshot.status==='ended' && account.user" ref="archive" @notes-changed="notesRevision++" :note-count="noteCount" :room="snapshot" :actor="account.user.id" @reference="reference" @notes-host="notesHost=$event"/>
-          <RoomPlayer ref="player" :note-actor="account.user?.id" :capture-note="capture" @notes-changed="notesRevision++" v-else-if="snapshot.self.can_watch && snapshot.media_version_id && (!snapshot.peer_source || peer.url.value)" :peer-url="peer.url.value || undefined" :key="snapshot.media_version_id + '/' + snapshot.media_epoch + peer.url.value" :room-id="id" :marks="annotations.shown.value ? annotations.marks.value : undefined" :sync="{room:snapshot,live,clock,control}" :video="{ title:snapshot.title,version_id:snapshot.media_version_id }">
-            <template #annotations="{media,host}"><RoomAnnotationTools v-if="account.user" :session="annotations" :note-count="noteCount" :room="snapshot" :actor="account.user.id" :media="media" :host="host" :live="live" :send="send" :locate="locate" @reference="markNote" @notes-host="notesHost=$event"/></template>
+          <ArchivePlayer v-if="snapshot.status==='ended' && account.user" ref="archive" @notes-changed="notesRevision++" @open-chat="tab='chat'" :note-count="noteCount" :room="snapshot" :actor="account.user.id" @reference="reference" @notes-host="notesHost=$event" @chat-host="chatHost=$event"/>
+          <RoomPlayer ref="player" :note-actor="account.user?.id" :capture-note="capture" :chat-close-signal="chatCloseSignal" @notes-changed="notesRevision++" @chat-host="chatHost=$event" @open-chat="tab='chat'" @chat-will-open="annotationCloseForSidePanel" @note-will-open="annotationCloseForSidePanel" v-else-if="snapshot.self.can_watch && snapshot.media_version_id && (!snapshot.peer_source || peer.url.value)" :peer-url="peer.url.value || undefined" :key="snapshot.media_version_id + '/' + snapshot.media_epoch + peer.url.value" :room-id="id" :marks="annotations.shown.value ? annotations.marks.value : undefined" :sync="{room:snapshot,live,clock,control}" :video="{ title:snapshot.title,version_id:snapshot.media_version_id }">
+            <template #annotations="{media,host,actionsHost}"><RoomAnnotationTools v-if="account.user" :session="annotations" :note-count="noteCount" :room="snapshot" :actor="account.user.id" :media="media" :host="host" :action-host="actionsHost" :close-signal="annotationCloseSignal" :live="live" :send="send" :locate="locate" @reference="markNote" @notes-host="notesHost=$event" @panel-change="annotationPanelChanged" @panel-will-open="annotationWillOpen"/></template>
             <template #picker="{menuHost}"><RoomMediaPicker :change-peer="changePeer" :menu-host="menuHost" v-if="owner && snapshot.status === 'active' && snapshot.media_epoch" :room="snapshot" :live="live" :send="send" /></template>
           </RoomPlayer>
           <div v-else-if="snapshot.peer_source" class="unavailable peer-wait"><strong role="status">{{ peer.status.value }}</strong>
@@ -222,12 +253,14 @@ async function confirm() {
             <AppButton v-if="live && !owner && snapshot.status==='active' && capabilities.some(c=>!snapshot?.self.grants[c.key])" variant="bare" @click="tab='members'">申请房间操作权</AppButton>
             <p v-if="snapshot.peer_source && peer.url.value" role="status">{{ peer.status.value }}<template v-if="owner && peer.file.value"> · {{ peer.viewers.value }} 位观众 · 预计上行 {{ (peer.viewers.value * snapshot.peer_source.size_bytes * 0.008 / snapshot.peer_source.duration_ms).toFixed(1) }} Mbps<span v-if="peer.relayBytes.value"> · 中继已发送约 {{ (peer.relayBytes.value / 1e6).toFixed(1) }} MB</span></template></p>
             <RoomMediaPicker :change-peer="changePeer" v-if="(!snapshot.playback || (snapshot.peer_source && !peer.url.value)) && owner && snapshot.status === 'active' && snapshot.media_epoch" :room="snapshot" :live="live" :send="send" />
-            <RoomEpisodes v-if="owner && live && snapshot.media_version_id && snapshot.media_epoch && snapshot.status==='active' && typeof route.query.collection==='string'" :collection="route.query.collection" :asset="snapshot.asset_id" :version="snapshot.media_version_id" :epoch="snapshot.media_epoch" :change="changeEpisode"/><ReportButton kind="room" :id="id"/><details><summary>房间信息</summary><p>房间 ID · {{ id }}</p></details>
+            <RoomEpisodes v-if="owner && live && snapshot.media_version_id && snapshot.media_epoch && snapshot.status==='active' && typeof route.query.collection==='string'" :collection="route.query.collection" :asset="snapshot.asset_id" :version="snapshot.media_version_id" :epoch="snapshot.media_epoch" :change="changeEpisode"/><div class="meta-tools"><ReportButton compact kind="room" :id="id"/><details><summary>房间信息</summary><p>房间 ID · {{ id }}</p></details></div>
         </div>
         <div class="divider" role="separator" tabindex="0" aria-label="调整播放器宽度" aria-orientation="vertical" :aria-valuenow="Math.round(watchWidth)" :aria-valuemin="50" :aria-valuemax="76" @pointerdown="($event.currentTarget as HTMLElement).setPointerCapture($event.pointerId)" @pointermove="resize" @keydown.left.prevent="watchWidth=Math.max(50,watchWidth-2)" @keydown.right.prevent="watchWidth=Math.min(76,watchWidth+2)"></div>
-        <aside class="room-sidebar"><nav aria-label="房间面板"><AppButton v-for="t in tabs" :key="t.key" variant="bare" class="control-tab" :aria-pressed="tab===t.key" @click="tab=t.key">{{ t.name }}</AppButton></nav>
+        <aside class="room-sidebar"><nav aria-label="房间面板"><AppButton v-for="t in tabs" :key="t.key" variant="bare" class="control-tab" :aria-pressed="tab===t.key" @click="openRoomTab(t.key)">{{ t.name }}</AppButton></nav>
           <div class="panel-body">
-          <RoomChat v-if="account.user" v-show="tab==='chat'" :capture="capture" :locate="locate" :send-command="send" :active="tab==='chat'" :chat="chat" :room="snapshot" :live="live" :actor="account.user.id" :nickname="account.user.nickname"/>
+          <Teleport v-if="account.user" :to="chatHost || 'body'" :disabled="!chatHost">
+            <RoomChat v-show="tab==='chat' || !!chatHost" :capture="capture" :locate="locate" :send-command="send" :active="tab==='chat' || !!chatHost" :chat="chat" :room="snapshot" :live="live" :actor="account.user.id" :nickname="account.user.nickname"/>
+          </Teleport>
           <Teleport :to="notesHost || 'body'" :disabled="!notesHost">
           <section v-if="account.user" v-show="tab==='notes' || !!notesHost" class="room-notes">
             <NoteEditor v-show="!editingNote || editingMain" ref="editor" :key="account.user.id" :editing="editingMain" @finished="finishEditing" :actor="account.user.id" :context="'room/'+id" :capture="capture" :snapshot-frame="snapshotFrame" :active="(!editingNote || editingMain) && (tab==='notes' || !!notesHost)" :portal-target="notesHost?.closest<HTMLElement>('.viewer') ?? undefined" @saved="notesRevision++" @deleted="notesRevision++"/>
@@ -288,17 +321,19 @@ i { display:inline-block; width:8px; height:8px; border-radius:50%; background:v
 i.online { background:var(--ink); }
 .actions .tool { font-size:13px; }
 .columns { display:grid; grid-template-areas:'player divider side' 'meta . .'; grid-template-columns:minmax(0,min(var(--watch-width),calc(100% - 288px))) 18px minmax(0,1fr); padding-top:20px; }
+.columns.annotation-open { grid-template-areas:'player' 'meta'; grid-template-columns:minmax(0,1fr); }
+.columns.annotation-open > .divider,.columns.annotation-open > .room-sidebar { display:none; }
 .watch-pane {grid-area:player;min-width:0;}
 .watch-meta {grid-area:meta;}
 .divider { grid-area:divider; position:relative; cursor:col-resize; touch-action:none; }
 .divider::before,.divider::after { content:''; position:absolute; left:50%; background:var(--divider); width:1px; inset-block:0; }
 .divider::after { inset-block:44% auto; height:34px; width:3px; border-radius:2px; background:var(--link); }
-.room-sidebar { grid-area:side; contain:size; min-width:0; min-height:0; display:flex; flex-direction:column; padding-inline-start:8px; }
+.room-sidebar { grid-area:side; contain:size; min-width:0; min-height:0; display:flex; flex-direction:column; padding-inline-start:8px; background:linear-gradient(180deg,color-mix(in srgb,var(--surface) 56%,transparent),color-mix(in srgb,var(--surface) 34%,transparent));backdrop-filter:blur(20px) saturate(130%); }
 .room-sidebar nav { flex:none; }
-.panel-body { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; padding-top:8px; }
+.panel-body { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; padding:8px 0 10px; }
+.room-sidebar :deep(.composer-card) { background:transparent; }
 .panel-body > .room-notes { display:flex; flex-direction:column; gap:8px; max-height:100%; }
 .panel-body .room-notes > .records { min-height:110px; overflow:auto; }
-.panel-body .room-notes :deep(.filters) { position:sticky; top:0; z-index:1; padding-bottom:4px; background:var(--page-bg); }
 .panel-body .room-notes :deep(.records li) { padding:8px 0; }
 .panel-body .room-notes :deep(.record-actions) { margin-top:2px; }
 @media(min-width:801px) { .watch-pane:not(:has(.viewer,.unavailable)) {min-height:min(420px,65dvh);} }
@@ -306,7 +341,9 @@ aside nav { display:flex; flex-wrap:wrap; gap:4px clamp(10px,1.5vw,22px); border
 aside nav button { font-size:14px; }
 .panel-body > section { margin:0; }
 .watch-meta { display:flex; align-items:baseline; flex-wrap:wrap; justify-content:space-between; gap:4px 16px; padding:12px 0; font-size:13px; color:var(--text-muted); }
-.watch-meta details { min-width:0; text-align:end; }.watch-meta p { margin:4px 0; }summary { cursor:pointer; }
+.watch-meta details { min-width:0; }.watch-meta p { margin:4px 0; }summary { cursor:pointer; }
+.meta-tools { display:flex; align-items:center; gap:6px; margin-inline-start:auto; }
+.meta-tools details { padding-inline-start:4px; }
 .permission-tag { display:inline-block; margin:4px 4px 0 0; padding:1px 7px; border-radius:20px; font-size:12px; line-height:1.5; color:var(--ink); background:var(--published-bg); }
 .short-id { font-variant-numeric:tabular-nums; }
 .room-head .context { font-size:12px; }

@@ -129,7 +129,7 @@ function setTime(field:'at_ms'|'end_ms', value:number) {
 }
 </script>
 <template>
-  <DialogRoot :open="true" @update:open="open=>{if(!open && !busy) emit('cancel')}">
+  <DialogRoot :open="true" :modal="false" @update:open="open=>{if(!open && !busy) emit('cancel')}">
     <DialogPortal :to="viewer">
       <DialogContent class="annotation-sheet" :style="{left:bounds.left+'px',top:bounds.top+'px',width:bounds.width+'px',maxHeight:bounds.height+'px'}"
         @open-auto-focus="focusEditor" @close-auto-focus="restoreFocus" @interact-outside.prevent

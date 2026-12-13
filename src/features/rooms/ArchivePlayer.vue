@@ -10,7 +10,7 @@ const RoomAnnotationTools = defineAsyncComponent(() => import('./RoomAnnotationT
 import { useRoomAnnotations, type Mark } from './useRoomAnnotations'
 import type { ChatAnchor } from './useRoomChat'
 const props=defineProps<{ room:Snapshot; actor:string; noteCount?:number }>()
-const emit=defineEmits<{ reference:[anchor:Anchor,title:string]; notesHost:[host:HTMLElement|undefined]; notesChanged:[] }>()
+const emit=defineEmits<{ reference:[anchor:Anchor,title:string]; notesHost:[host:HTMLElement|undefined]; chatHost:[host:HTMLElement|undefined]; openChat:[]; notesChanged:[] }>()
 interface Segment {media_epoch:number; media_version_id:string; title:string}
 function segment(v:unknown):v is Segment {
   return record(v) && Number.isSafeInteger(v.media_epoch) && typeof v.media_version_id==='string' && typeof v.title==='string'
@@ -77,8 +77,8 @@ defineExpose({capture,locate,selectedSegment,snapshotFrame})
   <template v-else-if="ended"><p>{{ ended }} · 最终位置 {{ timecode(finalPosition) }}</p>
     <AppSelect :value="String(selected)" label="回顾片源" :options="segments.map(s=>({value:String(s.media_epoch),label:'#'+s.media_epoch+' '+s.title}))" @select="choose(Number($event))"/>
     <p v-if="segments.length < finalEpoch">部分历史片段的片源未记录。</p>
-    <RoomPlayer v-if="view && selectedSegment" ref="player" :note-actor="actor" :capture-note="capture" @notes-changed="emit('notesChanged')" :key="selected" :room-id="room.id" :video="{title:view.title,version_id:selectedSegment.media_version_id}" :initial-ms="start">
-      <template #annotations="{media,host}"><RoomAnnotationTools :session="annotations" :note-count="noteCount" :room="view" :actor="actor" :media="media" :host="host" :live="false" :send="readOnly" :locate="locate" @reference="reference" @notes-host="emit('notesHost',$event)"/></template>
+    <RoomPlayer v-if="view && selectedSegment" ref="player" :note-actor="actor" :capture-note="capture" @notes-changed="emit('notesChanged')" @chat-host="emit('chatHost',$event)" @open-chat="emit('openChat')" :key="selected" :room-id="room.id" :video="{title:view.title,version_id:selectedSegment.media_version_id}" :initial-ms="start">
+      <template #annotations="{media,host,actionsHost}"><RoomAnnotationTools :session="annotations" :note-count="noteCount" :room="view" :actor="actor" :media="media" :host="host" :action-host="actionsHost" :live="false" :send="readOnly" :locate="locate" @reference="reference" @notes-host="emit('notesHost',$event)"/></template>
     </RoomPlayer><p v-else>当前无法播放此版本。</p>
   </template><p v-else role="status">正在读取房间归档…</p>
 </section></template>

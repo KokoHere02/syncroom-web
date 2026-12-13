@@ -2,7 +2,7 @@
 import Artplayer from 'artplayer'
 import { usePreferences } from '../personal/preferences'
 import { useStudyPlayback } from '../personal/useStudyPlayback'
-import { computed, onMounted, onUnmounted, ref, shallowRef, watch, watchEffect } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch, watchEffect } from 'vue'
 import NoteEditor from '../notes/NoteEditor.vue'
 import type { Anchor } from '../notes/api'
 import { captureFrame } from '../notes/frame'
@@ -17,57 +17,112 @@ import { mediaPost, MediaError, message, record, signedUrl, type Video } from '.
 // Renewal and retry are owned here so the player cannot reconnect with an expired URL.
 Artplayer.RECONNECT_TIME_MAX = 0
 
-const props = defineProps<{ studySource?: 'review'; peerUrl?: string; video: Pick<Video,'title'|'version_id'>; review?: boolean; roomId?: string; personalRoom?: string; noteActor?:string; captureNote?: () => {anchor:Anchor;title:string} | undefined; initialMs?: number; marks?: ReadonlyMap<string,Mark>
+const props = defineProps<{ studySource?: 'review'; peerUrl?: string; video: Pick<Video,'title'|'version_id'>; review?: boolean; roomId?: string; personalRoom?: string; noteActor?:string; captureNote?: () => {anchor:Anchor;title:string} | undefined; initialMs?: number; marks?: ReadonlyMap<string,Mark>; chatCloseSignal?:number
   sync?: { room: Snapshot; live: boolean; clock: {offset:number;rtt:number}; control:(kind:string,payload?:object)=>Promise<number | undefined> } }>()
-defineEmits<{ close: []; notesChanged: [] }>()
+const emit = defineEmits<{
+  close: []; notesChanged: []; chatHost: [host: HTMLElement | undefined]; openChat: [];
+  chatWillOpen: []; noteWillOpen: []
+}>()
 const stage = ref<HTMLDivElement>()
 const host = ref<HTMLDivElement>()
+const chatHost = ref<HTMLDivElement>()
+const annotationActionHost = ref<HTMLDivElement>()
 const clean = ref(false)
 const theater = ref(false)
 const viewer = ref<HTMLElement>()
 const controls = ref<HTMLElement>()
 const nativeFull = ref(false)
+const chatTrigger = ref<InstanceType<typeof AppButton>>()
 const full = computed(() => theater.value || nativeFull.value)
 const immersive = computed(() => full.value && !!props.sync)
-const idle = ref(false)
+const chatVisible = ref(false)
+const idle = ref(true)
 const holding = ref(false)
 const ratio = ref(16 / 9)
 const controlsHeight = ref(0)
 let timeout: number | undefined
+function hideActivity() {
+  window.clearTimeout(timeout)
+  idle.value = true
+}
 function activity() {
   idle.value = false
   window.clearTimeout(timeout)
-  if (!immersive.value || clean.value) return
+  if (!props.roomId || clean.value) return
   timeout = window.setTimeout(() => {
     const interaction = viewer.value?.querySelector('[data-hold-controls], [role="dialog"], [aria-haspopup][aria-expanded="true"], .diagnosis [aria-expanded="true"], :focus-visible')
     if (holding.value || interaction) activity()
     else idle.value = true
   }, 3000)
 }
+function mouseActivity(event: PointerEvent) {
+  if (event.pointerType !== 'mouse') return
+  if (clean.value) clean.value = false
+  activity()
+}
 function fullscreenChanged() { nativeFull.value = !!viewer.value && document.fullscreenElement === viewer.value }
 async function returnToRoom() {
   if (nativeFull.value) await document.exitFullscreen()
   theater.value = false
 }
+function toggleChat() {
+  if (!full.value) {
+    emit('chatWillOpen')
+    emit('openChat')
+  } else {
+    if (!chatVisible.value) {
+      quickOpen.value = false
+      emit('chatWillOpen')
+    }
+    chatVisible.value = !chatVisible.value
+    clean.value = false
+    activity()
+  }
+}
+function closeChat() {
+  chatVisible.value = false
+  activity()
+  void nextTick(() => chatTrigger.value?.$el.focus())
+}
+watch(() => props.chatCloseSignal, () => {
+  if (chatVisible.value) closeChat()
+})
 function releasePointer() { if (holding.value) { holding.value = false; activity() } }
 const quickOpen = ref(false)
 const quickTrigger = ref<InstanceType<typeof AppButton>>()
 function closeQuick() {
   quickOpen.value = false
-  quickTrigger.value?.$el.focus()
+  void nextTick(() => quickTrigger.value?.$el.focus())
 }
-watch(full, visible => { if (!visible) quickOpen.value = false })
+function toggleQuick() {
+  if (quickOpen.value) {
+    closeQuick()
+    return
+  }
+  if (chatVisible.value) closeChat()
+  emit('noteWillOpen')
+  quickOpen.value = true
+  clean.value = false
+  activity()
+}
+watch(full, visible => {
+  hideActivity()
+  if (!visible) {
+    quickOpen.value = false
+    chatVisible.value = false
+  }
+})
+watchEffect(() => emit('chatHost', full.value && chatVisible.value ? chatHost.value : undefined))
 function keyActivity(e:KeyboardEvent) {
-  if (immersive.value) activity()
+  if (props.roomId) activity()
   if (!full.value || !props.noteActor || e.defaultPrevented || e.repeat || e.isComposing || e.ctrlKey || e.altKey || e.metaKey) return
   if (e.key.toLowerCase() !== 'n' || e.target instanceof Element && e.target.closest('input,textarea,select,[contenteditable=true],[role=dialog],[role=listbox]') || viewer.value?.querySelector('[role=dialog]')) return
   e.preventDefault()
-  quickOpen.value = true
-  clean.value = false
+  toggleQuick()
 }
-watch([immersive,clean], activity)
+watch([() => props.roomId,clean], () => hideActivity(), { immediate:true })
 watchEffect(cleanup => {
-  if (!controls.value || !immersive.value) return
+  if (!controls.value || !props.roomId) return
   const observer = new ResizeObserver(entries => { controlsHeight.value = entries[0].target.getBoundingClientRect().height })
   observer.observe(controls.value)
   cleanup(() => observer.disconnect())
@@ -181,7 +236,7 @@ async function snapshotFrame() {
   if (video !== element.value) throw new Error('片源已切换，请重新截取')
   return frame
 }
-defineExpose({readPosition,locateLocal,snapshotFrame})
+defineExpose({readPosition,locateLocal,snapshotFrame,closeChat,closeQuick})
 onMounted(load)
 onMounted(() => {
   document.addEventListener('fullscreenchange',fullscreenChanged)
@@ -190,6 +245,7 @@ onMounted(() => {
   window.addEventListener('keydown',keyActivity,true)
 })
 onUnmounted(() => {
+  emit('chatHost', undefined)
   window.clearTimeout(timeout)
   document.removeEventListener('fullscreenchange',fullscreenChanged)
   window.removeEventListener('pointerup',releasePointer,true)
@@ -199,9 +255,9 @@ onUnmounted(() => {
 onUnmounted(() => { lifetime.abort(); clearTimeout(renewal); player?.destroy(); player = undefined })
 </script>
 <template>
-  <section ref="viewer" class="viewer" :class="{ embedded: roomId, clean, theater, immersive, idle, playing:sync?.room.playback?.playing }"
+  <section ref="viewer" class="viewer" :class="{ embedded: roomId, clean, theater, immersive, idle, 'chat-open':chatVisible, playing:sync?.room.playback?.playing }"
     :style="{'--media-ratio':ratio,'--controls-height':controlsHeight+'px'}" aria-label="视频播放"
-    @pointermove="e=>{if(e.pointerType==='mouse') activity()}" @pointerdown.capture="e=>{if(immersive && !idle){holding=true;activity()}}" @focusin="activity">
+    @pointermove="mouseActivity" @pointerdown.capture="e=>{if(immersive && !idle){holding=true;activity()}}" @focusin="activity">
     <header v-if="!roomId"><h2>{{ video.title }}</h2><AppButton variant="plain" @click="$emit('close')">关闭播放器</AppButton></header>
     <div v-if="roomId" class="ambient-wash"><AmbientBackdrop :media="element"/></div>
     <p v-if="studyFeedback" role="status">{{ studyFeedback }}</p>
@@ -209,28 +265,47 @@ onUnmounted(() => { lifetime.abort(); clearTimeout(renewal); player?.destroy(); 
     <div class="player-picture">
       <div ref="stage" class="media-stage">
       <div ref="host" class="screen" :inert="!!sync"></div>
-      <slot name="annotations" :media="element" :host="host" />
+      <slot name="annotations" :media="element" :host="host" :actions-host="annotationActionHost" />
       </div>
       <div v-if="roomId" class="stage-title">
         <AppButton v-if="full" variant="bare" aria-label="返回房间" title="返回房间" @click="returnToRoom">‹</AppButton>
         <strong>{{ video.title }}</strong>
       </div>
-      <Transition name="quick-note"><div v-show="full && quickOpen" v-if="roomId && noteActor && captureNote" class="quick-glass" :data-hold-controls="quickOpen ? '' : undefined" @keydown.esc.stop.prevent="closeQuick">
-        <NoteEditor quick :active="full && quickOpen" :actor="noteActor" :context="'quick/'+roomId" :capture="captureNote" @saved="$emit('notesChanged')" />
+      <Transition name="quick-note"><div v-show="quickOpen" v-if="roomId && noteActor && captureNote" class="quick-glass" :data-hold-controls="quickOpen ? '' : undefined" @keydown.esc.stop.prevent="closeQuick">
+        <NoteEditor quick :active="quickOpen" :actor="noteActor" :context="'quick/'+roomId" :capture="captureNote" @saved="$emit('notesChanged')" />
         <AppButton variant="bare" aria-label="关闭随手记" @click="closeQuick">×</AppButton>
       </div></Transition>
+      <nav v-if="roomId && full" v-show="!quickOpen" class="video-action-dock" aria-label="视频快捷操作">
+        <AppButton v-if="noteActor && captureNote" ref="quickTrigger" variant="bare" class="dock-action" :title="quickOpen ? '关闭随手记' : '随手记 N'" :aria-label="quickOpen ? '关闭随手记' : '打开随手记'" :aria-keyshortcuts="full ? 'N' : undefined" :aria-pressed="quickOpen" @click="toggleQuick">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4.2 3.2h9.2l2.4 2.5v11.1H4.2zM13.1 3.5v3h2.4M7 9h6M7 12.2h4.4"/></svg>
+        </AppButton>
+        <AppButton ref="chatTrigger" variant="bare" class="dock-action" :aria-controls="full ? 'room-fullscreen-chat' : undefined" :title="full && chatVisible ? '关闭讨论' : '讨论'" :aria-label="full && chatVisible ? '关闭讨论' : '打开讨论'" :aria-pressed="full && chatVisible" @click="toggleChat">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.2 4h13.6v9.2H9.2l-4.1 3.1v-3.1H3.2z"/><path d="M6.5 7.4h7M6.5 10.2h4.8"/></svg>
+        </AppButton>
+        <div ref="annotationActionHost" class="annotation-action-slot"></div>
+        <AppButton variant="bare" class="dock-action" aria-label="隐藏控件" title="隐藏控件" @click="clean=true">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.3 3.2 17.7 17M8.4 4.2h2.9c4.2 0 6.5 4.8 6.5 4.8a12 12 0 0 1-2.2 2.9M5.1 5.6a12 12 0 0 0-2.5 3.4s2.4 4.7 6.7 4.7c1.3 0 2.4-.4 3.4-1"/></svg>
+        </AppButton>
+      </nav>
       <button v-if="idle" type="button" class="wake-surface" aria-label="显示播放控件" @click="activity"/>
-      <AppButton v-if="clean" class="restore-controls" variant="plain" @click="clean=false">显示控件</AppButton>
+      <AppButton v-if="clean" class="restore-controls" variant="plain" @click="clean=false;activity()">显示控件</AppButton>
     </div>
     <div v-if="sync?.room.playback" ref="controls" class="bottom-controls">
-    <PlaybackControls :menu-host="viewer" :media="element" :picture="stage" :marks="marks" @hide-controls="clean=true" :playback="sync.room.playback" :live="sync.live" :clock="sync.clock"
+    <PlaybackControls :menu-host="viewer" :media="element" :picture="stage" :marks="marks" :playback="sync.room.playback" :live="sync.live" :clock="sync.clock"
       :capabilities="sync.room.self.capabilities" :role="sync.room.self.role" :archived="sync.room.status === 'ended'" :seq="sync.room.last_seq" :source-host="sourceHost" :control="sync.control">
       <slot name="picker" :menu-host="viewer" />
-      <template #fullscreen><AppButton v-if="full && noteActor" ref="quickTrigger" variant="bare" aria-keyshortcuts="N" :aria-expanded="quickOpen" @click="quickOpen ? closeQuick() : quickOpen=true">随手记 N</AppButton><RoomFullscreenButton v-model:theater="theater" :host="host" /></template>
+      <template #fullscreen>
+        <RoomFullscreenButton v-model:theater="theater" :host="host" />
+      </template>
     </PlaybackControls>
     </div>
-    <AppButton v-if="roomId && !sync && full && noteActor" ref="quickTrigger" variant="plain" @click="quickOpen ? closeQuick() : quickOpen=true">随手记 N</AppButton>
     <RoomFullscreenButton v-if="roomId && !sync" v-model:theater="theater" :host="host" />
+    <Transition name="chat-panel">
+      <aside v-if="full && chatVisible" id="room-fullscreen-chat" class="fullscreen-chat" data-hold-controls aria-label="全屏讨论">
+        <header><strong>讨论</strong><AppButton variant="bare" aria-label="关闭讨论" @click="closeChat">×</AppButton></header>
+        <div ref="chatHost" class="fullscreen-chat-body"></div>
+      </aside>
+    </Transition>
     <p v-if="sync?.room.playback?.duration_ms === 0" role="status">正在核对片源时长…</p>
     <p v-if="busy" role="status">正在获取播放授权…</p>
     <p v-if="error" role="alert">{{ error }} <AppButton variant="plain" @click="load">重试播放</AppButton></p>
@@ -238,9 +313,9 @@ onUnmounted(() => { lifetime.abort(); clearTimeout(renewal); player?.destroy(); 
 </template>
 <style scoped>
 .viewer { margin: 24px 0; }
-.viewer.embedded {margin:0;position:relative;background:var(--canvas);color-scheme:dark;}
+.viewer.embedded {margin:0;position:relative;overflow:clip;background:var(--canvas);color-scheme:dark;}
 .ambient-wash {position:absolute;inset:0;overflow:clip;pointer-events:none;}
-.viewer.theater,.viewer:fullscreen { position:fixed; inset:0; height:100dvh; z-index:10; background:var(--page-bg); display:flex;flex-direction:column;overflow:hidden;overscroll-behavior:contain; }
+.viewer.theater,.viewer:fullscreen { position:fixed; inset:0; height:100dvh; z-index:10; background:var(--page-bg); display:flex;flex-direction:column;overflow:clip;overscroll-behavior:contain; }
 .player-picture {position:relative;isolation:isolate;min-height:0;}
 .embedded .player-picture {aspect-ratio:16/9;container-type:size;overflow:clip;color-scheme:dark;--drawer-space:min(356px,70cqw);}
 .media-stage {position:relative;}
@@ -261,51 +336,96 @@ onUnmounted(() => { lifetime.abort(); clearTimeout(renewal); player?.destroy(); 
 .viewer:is(:fullscreen,.theater) .player-picture {flex:1 1 0;aspect-ratio:auto;}
 .viewer:is(:fullscreen,.theater) .screen {aspect-ratio:auto;border-radius:0;}
 .viewer:is(:fullscreen,.theater) > :not(.player-picture) {flex:none;}
-.viewer:is(:fullscreen,.theater) {color-scheme:dark;color:var(--text);background:var(--input-bg);}
+.viewer:is(:fullscreen,.theater) {color-scheme:dark;color:var(--text);background:var(--player-panel-bottom,#182230);}
 .viewer:is(:fullscreen,.theater) .player-picture {container-type:size;overflow:hidden;}
 .viewer.embedded .screen {
   aspect-ratio:auto;border-radius:0;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);border:0;
   width:min(100%,calc(100cqh * var(--media-ratio)));height:min(100%,calc(100cqw / var(--media-ratio)));
 }
 .viewer {
-  --canvas:#080a0f;--glass:rgba(13,16,23,.38);--glass-active:rgba(18,22,32,.58);--glass-edge:rgba(255,255,255,.09);
-  --glass-filter:blur(24px) saturate(160%);--glass-shadow:0 16px 40px -10px rgba(0,0,0,.6),inset 0 1px 0 0 rgba(255,255,255,.14);
-  --panel-ease:cubic-bezier(.16,1,.3,1);
+  --canvas:#111923;--glass:rgba(8,21,33,.48);--glass-active:rgba(17,35,53,.68);--glass-edge:rgba(198,224,246,.16);
+  --glass-filter:blur(28px) saturate(138%);--glass-shadow:0 18px 44px -16px rgba(0,0,0,.42),inset 0 1px 0 0 rgba(255,255,255,.16);
+  --player-panel-top:rgba(55,75,100,.58);--player-panel-bottom:rgba(14,24,38,.46);--player-muted:rgba(8,16,25,.36);--player-border:rgba(214,230,249,.19);
+  --player-controls-bg:linear-gradient(180deg,rgba(12,26,41,.88),rgba(4,14,23,.95));--player-scrim:rgba(5,12,18,.28);
+  --panel-ease:cubic-bezier(.16,1,.3,1);--chat-space:min(360px,calc(100vw - 28px));
+  --side-panel-space:min(380px,calc(100vw - 36px));
 }
-.embedded .bottom-controls {color-scheme:dark;background:var(--glass);backdrop-filter:var(--glass-filter);border:1px solid var(--glass-edge);box-shadow:var(--glass-shadow);}
-.embedded .bottom-controls:is(:hover,:focus-within){background:var(--glass-active);}
-.embedded .player-picture::after {content:'';position:absolute;inset:auto 0 0;height:min(22%,120px);pointer-events:none;background:linear-gradient(to top,rgba(6,8,12,.72) 0%,rgba(6,8,12,.25) 55%,transparent 100%);}
+.embedded .bottom-controls {
+  color-scheme:dark;background:transparent;border:0;box-shadow:none;backdrop-filter:none;
+  --surface:rgba(3,12,20,.78);--input-bg:rgba(3,12,20,.70);--selection:rgba(20,38,56,.78);--divider:rgba(198,224,246,.16);--glass:rgba(3,12,20,.72);
+}
+.embedded .bottom-controls :deep(.transport) {border:0;background:transparent;}
+.embedded .bottom-controls :deep(.tools),
+.embedded .bottom-controls :deep(.reading),
+.embedded .bottom-controls :deep(.options) {gap:6px;}
+.embedded .bottom-controls :deep(.icon),
+.embedded .bottom-controls :deep(.fullscreen-button),
+.embedded .bottom-controls :deep(.diagnosis button),
+.embedded .bottom-controls :deep(.options button),
+.embedded .bottom-controls :deep(.trigger) {
+  border-color:transparent;border-radius:999px;background:rgba(3,12,20,.78);
+  box-shadow:0 7px 22px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.10);
+  backdrop-filter:blur(16px);transition:background-color 160ms,box-shadow 160ms,color 160ms;
+}
+.embedded .bottom-controls :deep(.time) {
+  display:inline-flex;align-items:center;min-height:34px;padding:0 12px;border-radius:999px;
+  background:rgba(3,12,20,.78);box-shadow:0 7px 22px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.10);
+  backdrop-filter:blur(16px);
+}
+.embedded .bottom-controls :deep(.icon:is(:hover,:focus-visible)),
+.embedded .bottom-controls :deep(.fullscreen-button:is(:hover,:focus-visible)),
+.embedded .bottom-controls :deep(.diagnosis button:is(:hover,:focus-visible)),
+.embedded .bottom-controls :deep(.options button:is(:hover,:focus-visible)),
+.embedded .bottom-controls :deep(.trigger:is(:hover,:focus-visible,[data-state=open])) {
+  background:rgba(17,35,53,.88);box-shadow:0 8px 26px rgba(0,0,0,.48),inset 0 1px 0 rgba(255,255,255,.14);
+}
+.embedded .player-picture::after {content:'';position:absolute;inset:auto 0 0;height:min(22%,120px);pointer-events:none;background:linear-gradient(to top,var(--player-scrim) 0%,rgba(8,12,18,.16) 55%,transparent 100%);}
 .embedded .media-stage {z-index:0;}
 
 
 .immersive {--drawer-bottom:var(--controls-height);}
 .immersive .bottom-controls {
   position:absolute;z-index:3;inset:auto 0 0;padding:6px max(12px,env(safe-area-inset-right)) max(3px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));
-  transform-origin:bottom center;
+  transform-origin:bottom center;background:transparent;border:0;box-shadow:none;backdrop-filter:none;
 }
 
 .immersive :deep(.annotation-tools) {bottom:calc(var(--controls-height) + 4px);}
 
 .immersive.idle :deep(.annotation-tools),.immersive.idle :deep(.workspace-head) {opacity:0;visibility:hidden;pointer-events:none;}
-.immersive :deep(.transport) {border:0;padding-bottom:0;}
-.embedded :deep(.diagnosis button),.embedded :deep(.diagnosis dl),.embedded :deep(.permission-note) {
-  background:var(--glass);backdrop-filter:var(--glass-filter);border:1px solid var(--glass-edge);box-shadow:var(--glass-shadow);
+.immersive .bottom-controls :deep(.transport) {padding-bottom:0;}
+.embedded :deep(.diagnosis dl),.embedded :deep(.permission-note) {
+  background:rgba(3,12,20,.82);backdrop-filter:blur(18px);border:1px solid var(--glass-edge);box-shadow:var(--glass-shadow);
 }
 
 
 .immersive :deep(.permission-note) {top:46px;}
 .immersive :deep(.annotation-notice) {bottom:calc(var(--controls-height) + 84px);}
-.immersive .bottom-controls,.immersive :deep(.diagnosis),.immersive :deep(.permission-note) {transition:opacity 360ms var(--panel-ease),scale 360ms var(--panel-ease),visibility 360ms;}
+.immersive .bottom-controls {transition:opacity 220ms ease-out,transform 320ms var(--panel-ease),visibility 220ms;}
+.immersive :deep(.diagnosis),.immersive :deep(.permission-note) {transition:opacity 220ms ease-out,visibility 220ms;}
 .immersive.idle {cursor:none;}
-.immersive.idle .bottom-controls,.immersive.idle :deep(.diagnosis),.immersive.idle :deep(.permission-note) {opacity:0;scale:.98;visibility:hidden;pointer-events:none;}
+.immersive.idle .bottom-controls {opacity:0;transform:translateY(calc(100% + 12px));visibility:hidden;pointer-events:none;}
+.immersive.idle :deep(.diagnosis),.immersive.idle :deep(.permission-note) {opacity:0;visibility:hidden;pointer-events:none;}
 .viewer.clean .bottom-controls {visibility:hidden;pointer-events:none;position:absolute;bottom:0;}
 .wake-surface {position:absolute;inset:0;z-index:6;width:100%;height:100%;background:transparent;border:0;cursor:none;}
+@media(hover:hover){
+  .viewer.embedded:not(.immersive) .bottom-controls {
+    position:absolute;z-index:4;inset:auto 0 0;padding:8px 12px;
+    transform-origin:bottom center;transition:opacity 220ms ease-out,transform 320ms var(--panel-ease),visibility 220ms;
+  }
+  .viewer.embedded:not(.immersive).idle .bottom-controls {
+    opacity:0;transform:translateY(calc(100% + 12px));visibility:hidden;pointer-events:none;
+  }
+  .viewer.embedded:not(.immersive):not(.idle) :deep(.annotation-tools) {
+    bottom:calc(var(--controls-height) + 8px);
+  }
+}
 @media(max-width:620px){
   .immersive .bottom-controls {padding-inline:6px;}
 }
 @media(prefers-reduced-motion:reduce){
-  .immersive .bottom-controls,.immersive :deep(.diagnosis),.immersive :deep(.permission-note) {transition:none;}
-  .immersive.idle .bottom-controls {scale:1;}
+  .immersive .bottom-controls,.immersive :deep(.diagnosis),.immersive :deep(.permission-note),
+  .viewer.embedded:not(.immersive) .bottom-controls {transition:none;}
+  .immersive.idle .bottom-controls,.viewer.embedded:not(.immersive).idle .bottom-controls {transform:none;}
 }
 .viewer :deep(.review-menu) {
   z-index:30;color-scheme:dark;color:var(--text);background:linear-gradient(145deg,rgba(46,55,68,.88),rgba(17,23,34,.90));
@@ -323,6 +443,80 @@ onUnmounted(() => { lifetime.abort(); clearTimeout(renewal); player?.destroy(); 
 @keyframes menu-out {to {opacity:0;transform:translateY(var(--menu-offset,-5px)) scale(.97);}}
 @media(prefers-reduced-motion:reduce){.viewer :deep(.review-menu[data-state]) {animation:none;}}
 .restore-controls {position:absolute;z-index:6;right:8px;top:8px;}
+.video-action-dock {position:absolute;z-index:5;right:10px;bottom:12px;display:flex;align-items:center;gap:6px;padding:3px;border:0;border-radius:0;background:transparent;box-shadow:none;backdrop-filter:none;color-scheme:dark;color:#f4f7fb;transition:opacity 180ms var(--panel-ease),transform 220ms var(--panel-ease),visibility 180ms;}
+.immersive .video-action-dock {bottom:calc(var(--controls-height) + 10px);}
+.dock-action {display:grid;place-items:center;width:34px;min-height:34px;padding:0;border-radius:50%;color:inherit;background:rgba(3,11,18,.78);box-shadow:0 6px 20px rgba(0,0,0,.48),inset 0 1px 0 rgba(255,255,255,.10);backdrop-filter:blur(14px);transition:background-color 150ms,color 150ms,transform 150ms;}
+.dock-action svg,.annotation-action-slot :deep(svg) {width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;}
+.dock-action:is(:hover,:focus-visible),[aria-pressed=true].dock-action {background:rgb(255 255 255 / .12);color:#fff;}
+.dock-action:active {transform:scale(.94);}
+.annotation-action-slot {display:contents;}
+.annotation-action-slot :deep(.annotation-dock-trigger) {display:grid;place-items:center;width:34px;min-height:34px;padding:0;border:0;border-radius:50%;background:rgba(3,11,18,.78);color:inherit;box-shadow:0 6px 20px rgba(0,0,0,.48),inset 0 1px 0 rgba(255,255,255,.10);backdrop-filter:blur(14px);}
+.annotation-action-slot :deep(.annotation-dock-trigger:is(:hover,:focus-visible)),.annotation-action-slot :deep(.annotation-dock-trigger[aria-expanded=true]) {background:rgb(255 255 255 / .12);color:#fff;}
+.viewer.idle .video-action-dock {opacity:0;visibility:hidden;transform:translateY(5px);pointer-events:none;}
+.viewer.clean .video-action-dock {display:none;}
+.fullscreen-chat {position:absolute;z-index:5;inset:0 0 0 auto;display:grid;grid-template-rows:auto minmax(0,1fr);width:var(--chat-space);min-height:0;overflow:hidden;border:0;border-left:1px solid var(--player-border);border-radius:0;background:radial-gradient(120% 44% at 18% 0%,rgba(172,204,239,.15),transparent 58%),linear-gradient(160deg,var(--player-panel-top),var(--player-panel-bottom));box-shadow:-18px 0 44px rgba(0,0,0,.24),inset 1px 0 0 rgba(255,255,255,.08);backdrop-filter:blur(34px) saturate(142%);color-scheme:dark;transform-origin:right center;will-change:transform,opacity;
+  --page-bg:transparent;--surface:rgba(44,59,79,.64);--input-bg:var(--player-muted);--divider:var(--player-border);
+}
+.fullscreen-chat>header {display:flex;align-items:center;justify-content:space-between;min-height:44px;padding:5px 7px 5px 15px;border-bottom:1px solid color-mix(in srgb,var(--divider) 75%,transparent);}
+.fullscreen-chat>header strong {font-size:13px;letter-spacing:.02em;}
+.fullscreen-chat>header button {display:grid;place-items:center;width:32px;min-height:32px;padding:0;border-radius:8px;color:var(--text-muted);font-size:20px;line-height:1;}
+.fullscreen-chat>header button:hover {background:rgb(255 255 255 / .08);color:var(--text);}
+.fullscreen-chat-body {min-height:0;overflow:hidden;padding:10px 11px 9px;}
+.fullscreen-chat-body :deep(.discussion) {height:100%;margin:0;}
+.fullscreen-chat-body :deep(.composer-card) {background:transparent;}
+.chat-panel-enter-active {transition:transform 380ms var(--panel-ease),opacity 240ms ease-out;}
+.chat-panel-leave-active {transition:none;}
+.chat-panel-enter-from,.chat-panel-leave-to {opacity:0;transform:translateX(calc(100% + 24px));}
+@media(min-width:721px){
+  .viewer.immersive.chat-open .player-picture {width:calc(100% - var(--chat-space));}
+  .viewer.immersive.chat-open .bottom-controls {right:var(--chat-space);}
+  .viewer.immersive:has(> .mark-list.is-open) .player-picture {width:calc(100% - var(--side-panel-space));}
+  .viewer.immersive:has(> .mark-list.is-open) .bottom-controls {right:var(--side-panel-space);}
+  .viewer.embedded:not(.immersive):has(> .mark-list.is-open) .media-stage {
+    width:calc(100% - var(--side-panel-space));
+    transform:translateX(calc(-.5 * var(--side-panel-space)));
+  }
+  .viewer.embedded:not(.immersive):has(> .mark-list.is-open) .video-action-dock {
+    right:calc(var(--side-panel-space) + 10px);
+    bottom:74px;
+  }
+  .viewer.embedded:not(.immersive):has(> .mark-list.is-open) .bottom-controls {
+    width:calc(100% - var(--side-panel-space));
+  }
+  .viewer.embedded:not(.immersive):has(> .mark-list.is-open) .stage-title {
+    max-width:calc(100% - var(--side-panel-space) - 155px);
+  }
+  .viewer.embedded:not(.immersive):has(> .mark-list.is-open) .quick-glass {
+    left:calc((100% - var(--side-panel-space)) / 2);
+    width:min(520px,calc(100% - var(--side-panel-space) - 24px));
+  }
+  .viewer.embedded:not(.immersive):has(> .mark-list.is-open) :deep(.annotation-tools) {
+    left:calc((100% - var(--side-panel-space)) / 2);
+    max-width:calc(100% - var(--side-panel-space) - 16px);
+  }
+  .viewer.embedded:not(.immersive):has(> .mark-list.is-open) :deep(.workspace-head) {
+    right:calc(var(--side-panel-space) + 8px);
+  }
+}
+@media(max-width:620px){
+  .viewer.immersive .fullscreen-chat {
+    inset:0;
+    width:auto;
+    border:0;
+    transform:none;
+    translate:none;
+    transform-origin:center;
+    transition:none;
+    will-change:auto;
+  }
+  .viewer > .mark-list {inset:0;width:auto;border-left:0;}
+  .fullscreen-chat-body {padding:8px;}
+  .fullscreen-chat-body :deep(.discussion-toolbar) {padding-block:5px;}
+  .video-action-dock {right:7px;bottom:96px;}
+  .immersive .video-action-dock {bottom:calc(var(--controls-height) + 100px);}
+  .dock-action,.annotation-action-slot :deep(.annotation-dock-trigger) {width:40px;min-height:40px;}
+}
+@media(prefers-reduced-motion:reduce){.chat-panel-enter-active,.chat-panel-leave-active,.video-action-dock,.dock-action {transition:none;}}
 .viewer.clean :deep(.transport),.viewer.clean :deep(.diagnosis),.viewer.clean :deep(.annotation-chrome),.viewer.clean :deep(.mark-list.is-open) {opacity:0;visibility:hidden;pointer-events:none;}
 .viewer.clean :deep(.annotation-surface),.viewer.clean :deep(.annotation-label) {pointer-events:none;}
 

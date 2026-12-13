@@ -15,9 +15,10 @@ import { useAnnotationViewport } from './useAnnotationViewport'
 import type { ChatAnchor } from './useRoomChat'
 import { message } from '../media/api'
 
-const props = defineProps<{ session:RoomAnnotations; noteCount?:number; room:Snapshot; actor:string; live:boolean; media?:HTMLVideoElement; host?:HTMLElement
+const props = defineProps<{ session:RoomAnnotations; noteCount?:number; room:Snapshot; actor:string; live:boolean; media?:HTMLVideoElement; host?:HTMLElement; actionHost?:HTMLElement; closeSignal?:number
   send:(type:string,payload:object,id?:string)=>Promise<Ack>; locate:(anchor:ChatAnchor)=>Promise<void> }>()
-const emit = defineEmits<{reference:[mark:Mark]; notesHost:[host:HTMLElement | undefined]}>()
+const emit = defineEmits<{reference:[mark:Mark]; notesHost:[host:HTMLElement | undefined]; panelChange:[open:boolean]; panelWillOpen:[]}>()
+const viewerHost = computed(() => props.host?.closest<HTMLElement>('.viewer'))
 const drawerTab = ref<'marks' | 'notes'>('marks')
 const notesMount = ref<HTMLElement>()
 watch(notesMount, host => emit('notesHost',host), {flush:'post'})
@@ -51,11 +52,23 @@ watch([listOpen,drawerTab], ([open,tab],_,cleanup) => {
 const listPanel = ref<HTMLElement>()
 const listTrigger = ref<InstanceType<typeof AppButton>>()
 watch(listOpen, open => {
+  emit('panelChange',open)
   if (open) listPanel.value?.focus({preventScroll:true})
 }, {flush:'post'})
+watch(() => props.closeSignal, () => {
+  if (draft.value || composing.value) cancel()
+  if (listOpen.value) {
+    drawerTab.value = 'marks'
+    closeList()
+  }
+})
 function closeList() {
   listOpen.value = false
   listTrigger.value?.$el.focus({preventScroll:true})
+}
+function toggleList() {
+  if (!listOpen.value) emit('panelWillOpen')
+  listOpen.value = !listOpen.value
 }
 const folded = ref(false)
 const composing = ref(false)
@@ -171,6 +184,7 @@ watch(reason, why => {
 watch(() => props.media, () => { if (pointer !== undefined) cancel() })
 function choose(k:Tool) {
   if (busy.value) return
+  if (k !== 'view') emit('panelWillOpen')
   cancel()
   listOpen.value = false
   kind.value = k
@@ -252,6 +266,7 @@ function start(e:PointerEvent) {
   if (!e.isPrimary || e.button!==0 || reason.value || busy.value || pointer!==undefined || props.media?.seeking || !props.media || props.media.readyState<2) return
   const {xy,inside}=point(e)
   if (!inside) return
+  emit('panelWillOpen')
   if (moving.value && draft.value) {
     drag={start:xy,paths:draft.value.paths,caption:draft.value.caption_position,moved:false}
     pointer=e.pointerId
@@ -337,6 +352,7 @@ function finish(e:PointerEvent) {
   else void save()
 }
 function beginEdit(m:Mark,d:Drawing) {
+  emit('panelWillOpen')
   listOpen.value = false
   cancel();selected.value=m;gesture=m.annotation_id;frame=0
   draft.value={...d,paths:d.paths.map(path=>[...path])}
@@ -399,6 +415,13 @@ async function locate(m:Mark) {
   }
   catch(cause){feedback.value=message(cause)}
 }
+function changeDrawerTab(tab:'marks'|'notes') {
+  if (tab === 'notes' && drawerTab.value !== 'notes') {
+    cancel()
+    kind.value = 'view'
+  }
+  drawerTab.value = tab
+}
 </script>
 <template>
   <div v-if="shown && box.width" ref="surface" class="annotation-surface" :class="{'dragging-label':isDraggingLabel,drawing:!reason && (kind!=='view' || moving)}"
@@ -441,8 +464,12 @@ async function locate(m:Mark) {
       </AppButton>
     </div>
     <header class="workspace-head" @keydown="historyKey">
-      <AppButton v-for="dir in directions" :key="dir" variant="bare" :aria-label="historyLabel(dir)" :title="historyLabel(dir)" :disabled="!room[dir] || !!reason || busy || !!draft" @click="history(dir)">{{ room[dir]?.conflict?'跳过冲突':dir==='undo'?'撤销':'重做' }}</AppButton>
-      <AppButton ref="listTrigger" variant="bare" :aria-expanded="listOpen" aria-label="批注与私人笔记" @click="listOpen=!listOpen"><AnnotationToolIcon name="list"/>批注 {{ marks.length }} · 笔记 {{ noteCount }}</AppButton>
+      <template v-for="dir in directions" :key="dir">
+        <AppButton v-if="room[dir]" variant="bare" :aria-label="historyLabel(dir)" :title="historyLabel(dir)" :disabled="!!reason || busy || !!draft" @click="history(dir)">{{ room[dir]?.conflict?'跳过冲突':dir==='undo'?'撤销':'重做' }}</AppButton>
+      </template>
+      <Teleport :to="actionHost || 'body'" :disabled="!actionHost">
+        <AppButton v-if="actionHost" ref="listTrigger" variant="bare" class="annotation-dock-trigger" :aria-expanded="listOpen" aria-label="批注与私人笔记" title="批注与私人笔记" @click="toggleList"><AnnotationToolIcon name="list"/></AppButton>
+      </Teleport>
     </header>
     <small v-if="reason" class="permission-note">{{ reason }}</small>
     <AnnotationEditor v-if="composing && draft && host && surface && !moving" v-model="draft" :area="surface" :host="host" :tool="label(draft) || ''"
@@ -452,24 +479,26 @@ async function locate(m:Mark) {
     <p v-if="moving" class="annotation-notice" role="status">拖动画面微调位置，或轻点重新定位 <AppButton variant="bare" @click="moving=false">返回编辑</AppButton></p>
     <p v-else-if="feedback && showNotice && !composing && !deleting" role="status" class="annotation-notice">{{ feedback }}</p>
     <p v-if="session.error.value" role="alert" class="annotation-notice">{{ session.error.value }} <AppButton variant="plain" @click="session.sync(room.last_seq)">重新加载批注</AppButton></p>
-    <div :class="{'is-open':listOpen}" :inert="!listOpen" :aria-hidden="!listOpen" ref="listPanel" tabindex="-1" role="region" class="mark-list" aria-label="审阅与私人空间" @keydown.esc.stop.prevent="closeList">
-      <header class="drawer-head"><strong>审阅与私人空间</strong><AppButton class="list-close" variant="bare" aria-label="关闭面板" @click="closeList">×</AppButton></header>
-      <div class="drawer-tabs" aria-label="面板内容"><AppButton variant="bare" :aria-pressed="drawerTab==='marks'" @click="drawerTab='marks'">共享批注 <span>{{ marks.length }}</span></AppButton>
-        <AppButton variant="bare" :aria-pressed="drawerTab==='notes'" aria-label="私人笔记" @click="drawerTab='notes'">私人笔记 <span v-if="noteCount !== undefined">{{ noteCount }}</span></AppButton></div>
-      <div v-if="keepNotes" ref="notesMount" class="mark-scroll note-scroll"></div>
-      <div v-show="drawerTab==='marks'" class="mark-scroll">
-      <p v-if="session.loading.value">正在同步批注…</p>
-      <p v-else-if="!marks.length">这段视频还没有批注。</p>
-      <ul><li v-for="m in marks" :key="m.annotation_id"><template v-if="m.drawing">
-        <div class="mark-copy"><AppButton variant="bare" class="mark-time" :disabled="room.status!=='ended' && (!live || !room.self.capabilities.seek)" @click="locate(m)">
-          <i :style="{backgroundColor:m.drawing.color}"/><AnnotationToolIcon :name="m.drawing.kind"/>{{ stamp(m.drawing.at_ms) }}<template v-if="m.drawing.end_ms"> → {{ stamp(m.drawing.end_ms) }}</template>
-        </AppButton><p>{{ m.drawing.text || label(m.drawing) }}</p><small>{{ name(m.author_id) }} · v{{ m.revision }}</small></div>
-          <AppButton variant="bare" @click="emit('reference',m);drawerTab='notes'">记笔记</AppButton>
-          <AppButton v-if="editable(m)" variant="bare" :disabled="busy" @click="edit(m)">编辑</AppButton>
-        <AppButton v-if="editable(m)" variant="bare" :disabled="busy" @click="cancel(); deleting=m">删除</AppButton>
-      </template></li></ul>
+    <Teleport :to="viewerHost || 'body'" :disabled="!viewerHost">
+      <div :class="{'is-open':listOpen}" :inert="!listOpen" :aria-hidden="!listOpen" ref="listPanel" tabindex="-1" role="region" class="mark-list" aria-label="审阅与私人空间" @keydown.esc.stop.prevent="closeList">
+        <header class="drawer-head"><strong>审阅与私人空间</strong><AppButton class="list-close" variant="bare" aria-label="关闭面板" @click="closeList">×</AppButton></header>
+        <div class="drawer-tabs" aria-label="面板内容"><AppButton variant="bare" :aria-pressed="drawerTab==='marks'" @click="changeDrawerTab('marks')">共享批注 <span>{{ marks.length }}</span></AppButton>
+          <AppButton variant="bare" :aria-pressed="drawerTab==='notes'" aria-label="私人笔记" @click="changeDrawerTab('notes')">私人笔记 <span v-if="noteCount !== undefined">{{ noteCount }}</span></AppButton></div>
+        <div v-if="keepNotes" v-show="drawerTab==='notes'" ref="notesMount" class="mark-scroll note-scroll"></div>
+        <div v-show="drawerTab==='marks'" class="mark-scroll">
+        <p v-if="session.loading.value">正在同步批注…</p>
+        <p v-else-if="!marks.length">这段视频还没有批注。</p>
+        <ul><li v-for="m in marks" :key="m.annotation_id"><template v-if="m.drawing">
+          <div class="mark-copy"><AppButton variant="bare" class="mark-time" :disabled="room.status!=='ended' && (!live || !room.self.capabilities.seek)" @click="locate(m)">
+            <i :style="{backgroundColor:m.drawing.color}"/><AnnotationToolIcon :name="m.drawing.kind"/>{{ stamp(m.drawing.at_ms) }}<template v-if="m.drawing.end_ms"> → {{ stamp(m.drawing.end_ms) }}</template>
+          </AppButton><p>{{ m.drawing.text || label(m.drawing) }}</p><small>{{ name(m.author_id) }} · v{{ m.revision }}</small></div>
+            <AppButton variant="bare" @click="emit('reference',m);changeDrawerTab('notes')">记笔记</AppButton>
+            <AppButton v-if="editable(m)" variant="bare" :disabled="busy" @click="edit(m)">编辑</AppButton>
+          <AppButton v-if="editable(m)" variant="bare" :disabled="busy" @click="cancel(); deleting=m">删除</AppButton>
+        </template></li></ul>
+        </div>
       </div>
-    </div>
+    </Teleport>
     <ConfirmDialog :open="!!deleting" :portal-target="host?.closest<HTMLElement>('.viewer') ?? undefined" title="删除批注" :description="deleting?.drawing ? name(deleting.author_id)+' · '+stamp(deleting.drawing.at_ms)+' · '+(deleting.drawing.text || label(deleting.drawing)) : ''"
       :busy="busy" :disabled="!!reason || conflict" variant="danger" @confirm="save" @update:open="v=>{if(!v)cancel()}">
       <p v-if="feedback">{{ feedback }}</p><AppButton v-if="conflict" variant="plain" @click="retryRevision">已核对最新结果</AppButton>
@@ -520,18 +549,20 @@ async function locate(m:Mark) {
 .fold[aria-expanded=false] svg {rotate:180deg;}
 .annotation-notice {bottom:56px;left:50%;transform:translateX(-50%);width:max-content;max-width:95%;margin:0;padding:4px 9px;border-radius:8px;}
 .permission-note {top:44px;left:8px;padding:2px 7px;border-radius:6px;font-size:11px;}
-.mark-list {z-index:5;right:6px;top:44px;bottom:calc(var(--drawer-bottom,0px) + 6px);width:calc(var(--drawer-space) - 12px);
-  color-scheme:dark;background:var(--note-glass);color:var(--text);border:1px solid var(--note-edge);box-shadow:var(--glass-shadow);backdrop-filter:blur(26px) saturate(170%);
-  overflow:hidden;border-radius:14px;visibility:hidden;opacity:0;pointer-events:none;transform:translateX(calc(100% + 24px));
-  transition:transform 380ms var(--panel-ease),opacity 380ms var(--panel-ease),visibility 380ms;}
+.mark-list {z-index:5;inset:0 0 0 auto;width:var(--side-panel-space,min(380px,calc(100vw - 36px)));height:100%;
+  --surface:rgba(61,79,103,.42);--input-bg:var(--player-muted,rgba(8,16,25,.36));--divider:var(--player-border,rgba(214,230,249,.19));
+  color-scheme:dark;background:radial-gradient(120% 44% at 18% 0%,rgba(172,204,239,.15),transparent 58%),linear-gradient(160deg,var(--player-panel-top,rgba(55,75,100,.58)),var(--player-panel-bottom,rgba(14,24,38,.46)));color:var(--text);border:0;border-left:1px solid var(--player-border,rgba(214,230,249,.19));
+  box-shadow:-18px 0 44px rgba(0,0,0,.24),inset 1px 0 0 rgba(255,255,255,.08);backdrop-filter:blur(34px) saturate(142%);
+  overflow:hidden;border-radius:0;visibility:hidden;opacity:0;pointer-events:none;transform:translateX(calc(100% + 24px));
+  transition:none;}
 .mark-list {display:flex; flex-direction:column;}
 .drawer-head {display:flex;align-items:center;padding:10px 38px 10px 12px;border-bottom:1px solid var(--divider);min-height:40px;}
-.drawer-tabs {display:flex;gap:3px;padding:3px;margin:8px 8px 4px;border-radius:8px;background:var(--input-bg);}
+.drawer-tabs {display:flex;gap:3px;padding:3px;margin:8px 8px 4px;border:1px solid var(--player-border,rgba(214,230,249,.16));border-radius:10px;background:var(--player-muted,rgba(12,20,30,.48));backdrop-filter:blur(16px);}
 .drawer-tabs button {flex:1;min-width:0;border-radius:6px;font-size:12px; min-height:28px;}
 .drawer-tabs button span {margin-left:4px;padding:1px 5px;background:var(--surface);border-radius:8px;font-variant-numeric:tabular-nums;}
 .drawer-tabs button[aria-pressed=true] {background:var(--note-anchor-bg);color:var(--note-anchor-text);}
 .mark-list .mark-scroll {scrollbar-gutter:stable;min-height:0;flex:1;height:auto;padding:6px 10px;}
-.mark-list.is-open {visibility:visible;opacity:1;transform:translateX(0);pointer-events:auto;}
+.mark-list.is-open {visibility:visible;opacity:1;transform:translateX(0);pointer-events:auto;transition:transform 380ms var(--panel-ease),opacity 380ms var(--panel-ease);}
 .mark-copy {flex-basis:100%;} .mark-list li {flex-wrap:wrap;}
 .mark-list .mark-time {white-space:normal;justify-content:flex-start;flex-wrap:wrap;}
 .mark-scroll {height:100%;overflow:auto;overscroll-behavior:contain;padding:6px 10px;}
@@ -555,6 +586,9 @@ small {color:var(--text-muted);}
   .annotation-tools .fold {min-height:30px;width:44px;}
   .tool-name {display:inline;font-size:11px;}
   .annotation-notice {bottom:62px;}
+}
+@media(max-width:620px){
+  .mark-list {inset:0;width:auto;border-left:0;}
 }
 @container (max-width:540px) {
   .annotations:has(.mark-list.is-open) .annotation-tools {opacity:0;visibility:hidden;}

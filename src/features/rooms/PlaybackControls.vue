@@ -9,7 +9,6 @@ import AppButton from '../../components/ui/AppButton.vue'
 import { message } from '../media/api'
 import { usePlaybackSync, type SyncProps } from './usePlaybackSync'
 
-defineEmits<{ 'hide-controls': [] }>()
 const speeds = [0.5,0.75,1,1.25,1.5,2].map(r => ({value:String(r),label:r+'×'}))
 const props = defineProps<SyncProps & {
   marks?: ReadonlyMap<string,Mark>
@@ -174,10 +173,7 @@ watch(() => allowed('seek'), canSeek => { if (!canSeek) {draft.value=undefined; 
           <label class="volume-field">本页音量 <input :value="volumePercent" @input="changeVolume" aria-label="个人音量" :aria-valuetext="volumePercent+'%'" type="range" min="0" max="100" step="5" /><span>{{ volumePercent }}%</span></label>
         </PopoverContent></PopoverPortal></PopoverRoot>
         <slot/>
-        <AppSelect :menu-host="menuHost" label="房间倍速" :value="String(playback.rate)" :disabled="!allowed('rate')" :title="reason('rate') || '播放倍速'" :options="speeds" @select="v=>submit('rate',{rate:Number(v)})"/>
-        <AppButton variant="bare" class="icon" title="隐藏控件" aria-label="隐藏控件" @click="$emit('hide-controls')">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4l18 16M9.3 5.8C15 4.5 19 8 22 12a22 22 0 0 1-3 3.4M15.9 17.5C10 20 5 16.5 2 12a22 22 0 0 1 4-4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
-        </AppButton>
+        <AppSelect compact dense :menu-host="menuHost" label="房间倍速" :value="String(playback.rate)" :disabled="!allowed('rate')" :title="reason('rate') || '播放倍速'" :options="speeds" @select="v=>submit('rate',{rate:Number(v)})"/>
         <slot name="fullscreen" />
       </div>
     </div>
