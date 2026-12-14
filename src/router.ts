@@ -3,11 +3,13 @@ import ServiceStatusPage from './pages/ServiceStatusPage.vue'
 import { useAccountStore } from './features/auth/account'
 
 const AccountPage = () => import('./pages/AccountPage.vue')
+const PersonalWorkspacePage = () => import('./pages/PersonalWorkspacePage.vue')
 
 export const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
     { path: '/', redirect: '/library' },
+    { path: '/me', redirect: '/me/rooms' },
     { path: '/collections/:id', name: 'collection', component: () => import('./pages/CollectionPage.vue') },
     { path: '/admin/operations', name:'operations', meta:{ login:true }, component: () => import('./pages/OperationsPage.vue') },
     { path: '/me/reports', name:'my-reports', meta:{ login:true }, component: () => import('./pages/PersonalPage.vue') },
@@ -15,7 +17,7 @@ export const router = createRouter({
     { path: '/videos/:id', name: 'video', component: () => import('./pages/VideoDetailPage.vue') },
     { path: '/me/videos/:id', name: 'manage-video', component: () => import('./pages/VideoDetailPage.vue') },
     { path: '/admin/media', name: 'review', component: () => import('./pages/LibraryPage.vue') },
-    { path: '/me/videos', name: 'my-videos', component: () => import('./pages/MediaPage.vue') },
+    { path: '/me/videos', name: 'my-videos', meta: { login: true, workspace: true }, component: PersonalWorkspacePage },
     { path: '/login', name: 'login', component: AccountPage },
     { path: '/forgot-password', name: 'forgot-password', component: () => import('./pages/RecoveryPage.vue') },
     { path: '/reset-password', name: 'reset-password', component: () => import('./pages/RecoveryPage.vue') },
@@ -26,8 +28,8 @@ export const router = createRouter({
     { path: '/me/history/:id/review',name:'study-review',meta:{ login:true },component:() => import('./pages/StudyReviewPage.vue') },
     { path: '/rooms/:id', name: 'room', meta: { login: true }, component: () => import('./pages/RoomPage.vue') },
     { path: '/invites/:token', name: 'invite', component: () => import('./pages/InvitePage.vue') },
-    { path: '/me/rooms', name: 'my-rooms', meta: { login: true }, component: () => import('./pages/MyRoomsPage.vue') },
-    { path: '/me/notes', name: 'notes', meta: { login: true }, component: () => import('./pages/NotesPage.vue') },
+    { path: '/me/rooms', name: 'my-rooms', meta: { login: true, workspace: true }, component: PersonalWorkspacePage },
+    { path: '/me/notes', name: 'notes', meta: { login: true, workspace: true }, component: PersonalWorkspacePage },
     { path: '/me/notes/:id/review', name: 'note-review', meta: { login: true }, component: () => import('./pages/NoteReviewPage.vue') },
     { path: '/admin/rooms', name: 'admin-rooms', meta: { login: true }, component: () => import('./pages/AdminRoomsPage.vue') },
     { path: '/register', name: 'register', component: AccountPage },

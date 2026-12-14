@@ -5,8 +5,8 @@ import { message } from '../media/api'
 import { shares,readShare,type Share } from './sharing'
 import { timecode } from './api'
 const Player=defineAsyncComponent(()=>import('../media/RoomPlayer.vue'))
-const props=defineProps<{roomId?:string;revision?:number}>()
-const expanded=ref(false)
+const props=defineProps<{roomId?:string;revision?:number;startExpanded?:boolean}>()
+const expanded=ref(!!props.startExpanded)
 const list=ref<Share[]>([])
 const next=ref('')
 const selected=ref<Share>()
@@ -76,9 +76,13 @@ watch([expanded,() => props.roomId,() => props.revision],() => {
   list.value = []
   playing.value = false
 })
+watch(() => props.startExpanded,value => {
+  if (value) expanded.value = true
+})
 onMounted(() => {
   window.addEventListener('focus',visible)
   document.addEventListener('visibilitychange',visible)
+  if (expanded.value) void refresh()
   timer = window.setInterval(() => {
     if (selected.value && !reading && document.visibilityState === 'visible') void detail(selected.value.id)
   },5000)

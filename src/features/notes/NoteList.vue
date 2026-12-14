@@ -11,8 +11,8 @@ import NoteFrame from './NoteFrame.vue'
 import ConfirmDialog from '../../components/ui/ConfirmDialog.vue'
 import { notes, uuid, writeNote, timecode, type Anchor, type Note, type Option } from './api'
 import { message } from '../media/api'
-const props = defineProps<{ actor?: string; roomShareRevision?:number; flushNote?:(id:string)=>Promise<boolean>; removeDraftFrame?: (id:string) => boolean; publishAnchor?: (n:Note) => Anchor | undefined; publish?: (anchor:Anchor,text:string,command:string,mark:string) => Promise<void>; roomId?: string; currentVersion?: string; revision?: number; canJump?: (anchor: Anchor) => boolean; portalTarget?:HTMLElement }>()
-const emit = defineEmits<{ edit:[note:Note]; changed:[id:string]; jump: [anchor: Anchor]; count: [total: number] }>()
+const props = defineProps<{ actor?: string; workspace?: boolean; roomShareRevision?:number; flushNote?:(id:string)=>Promise<boolean>; removeDraftFrame?: (id:string) => boolean; publishAnchor?: (n:Note) => Anchor | undefined; publish?: (anchor:Anchor,text:string,command:string,mark:string) => Promise<void>; roomId?: string; currentVersion?: string; revision?: number; canJump?: (anchor: Anchor) => boolean; portalTarget?:HTMLElement }>()
+const emit = defineEmits<{ edit:[note:Note]; changed:[id:string]; jump: [anchor: Anchor]; count: [total: number]; create: [] }>()
 const PersonalPlayer = defineAsyncComponent(() => import('../media/RoomPlayer.vue'))
 const sharing=ref<Note>()
 const shareRevision=ref(0)
@@ -103,6 +103,13 @@ const query = ref('')
 const asset = ref('all')
 const room = ref('all')
 const scope = ref('current')
+const view = ref<'all'|'mine'|'shared'>('all')
+const viewTabs = [
+  { id: 'all', label: '全部笔记' },
+  { id: 'mine', label: '我的记录' },
+  { id: 'shared', label: '收到的分享' },
+] as const
+const showingShares = computed(() => !!props.workspace && view.value === 'shared')
 const version = computed(() => props.roomId && scope.value === 'current' ? props.currentVersion : undefined)
 const cursor = ref('')
 function updatedTime(timestamp: number) {
@@ -147,11 +154,38 @@ watch([query,room,asset,scope,version,cursor,() => props.revision,retry],(_,__,c
 },{immediate:true})
 </script>
 <template>
-  <section aria-label="笔记列表" :class="{records:roomId}">
+  <section aria-label="笔记列表" :class="{records:roomId, 'workspace-list':workspace}">
     <header v-if="roomId" class="library-head">
       <div><strong>我的笔记</strong><small>私人记录，仅自己可见</small></div>
     </header>
-    <div class="filters">
+    <div v-if="workspace" class="workspace-filters">
+      <label class="search-field">
+        <svg viewBox="0 0 18 18" aria-hidden="true"><circle cx="7.7" cy="7.7" r="4.7"/><path d="m11.2 11.2 3.3 3.3"/></svg>
+        <input v-model="query" type="search" aria-label="搜索笔记" placeholder="搜索笔记标题或正文...">
+      </label>
+      <span class="note-filter note-filter--room">
+        <AppSelect compact :value="room" :options="choices(rooms,'全部房间')" label="筛选房间" @select="room=$event"/>
+      </span>
+      <span class="note-filter note-filter--asset">
+        <AppSelect compact :value="asset" :options="choices(assets,'全部视频')" label="筛选视频" @select="asset=$event"/>
+      </span>
+      <div class="view-tabs" role="tablist" aria-label="笔记范围">
+        <button
+          v-for="tab in viewTabs"
+          :key="tab.id"
+          type="button"
+          role="tab"
+          :aria-selected="view === tab.id"
+          @click="view = tab.id"
+        >
+          {{ tab.label }}
+        </button>
+      </div>
+      <AppButton class="compose-control" variant="plain" aria-label="写笔记" title="写笔记" @click="emit('create')">
+        <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M9 3v12M3 9h12"/></svg>
+      </AppButton>
+    </div>
+    <div v-else class="filters">
       <label class="search-field">
         <svg viewBox="0 0 18 18" aria-hidden="true"><circle cx="7.7" cy="7.7" r="4.7"/><path d="m11.2 11.2 3.3 3.3"/></svg>
         <input v-model="query" type="search" aria-label="搜索笔记" placeholder="搜索标题或正文">
@@ -160,12 +194,12 @@ watch([query,room,asset,scope,version,cursor,() => props.revision,retry],(_,__,c
       <AppSelect compact v-if="roomId && currentVersion" :value="scope" :menu-host="portalTarget" :options="[{value:'current',label:'当前视频'},{value:'all',label:'全部视频'}]" label="笔记范围" @select="scope=$event"/>
       <AppSelect compact v-else :value="asset" :options="choices(assets,'全部视频')" label="筛选视频" @select="asset=$event"/>
     </div>
-    <div v-if="!roomId && items.length" class="record-actions"><AppButton variant="plain" @click="choosing=!choosing;chosen=[]">{{ choosing?'取消选择':'导出笔记' }}</AppButton>
+    <div v-if="!roomId && !showingShares && items.length" class="record-actions"><AppButton variant="plain" @click="choosing=!choosing;chosen=[]">{{ choosing?'取消选择':'导出笔记' }}</AppButton>
       <template v-if="choosing"><AppSelect label="导出格式" :value="exportFormat" :options="[{value:'md',label:'Markdown'},{value:'txt',label:'纯文本'}]" @select="exportFormat=$event"/>
         <AppButton :disabled="!chosen.length" :busy="exporting" @click="download">下载所选 {{ chosen.length }} 条</AppButton></template>
     </div>
     <ShareNoteDialog v-if="sharing" :key="sharing.id" :note="sharing" :portal-target="portalTarget" @close="sharing=undefined" @changed="shareRevision++"/>
-    <ul v-if="items.length" class="note-records"><li v-for="n in items" :key="n.id">
+    <ul v-if="!showingShares && items.length" class="note-records"><li v-for="n in items" :key="n.id">
       <label v-if="choosing"><input type="checkbox" :checked="chosen.some(v=>v.id===n.id)" :disabled="exporting" @change="toggle(n)"/>选择 {{ n.title || n.body.slice(0,20) }}</label>
       <div v-if="roomId" class="record-meta"><AppButton v-if="n.anchor" class="time-chip" variant="bare" :title="'个人复习 · '+n.media_title" @click="reviewing=n">◷ {{ annotationTimecode(n.anchor.position_ms) }}</AppButton><span v-else class="time-chip">全局随笔</span><small :title="new Date(n.updated_at_ms).toLocaleString()">{{ n.media_title }} · {{ updatedTime(n.updated_at_ms) }}</small></div>
       <template v-if="roomId"><AppButton class="note-content" variant="bare" @click="emit('edit',n)">
@@ -195,14 +229,22 @@ watch([query,room,asset,scope,version,cursor,() => props.revision,retry],(_,__,c
       </div>
       <p v-if="actionError" role="alert">{{ actionError }}</p>
     </ConfirmDialog>
-    <p v-if="error" role="alert">{{ error }} <AppButton variant="plain" @click="retry++">重试</AppButton></p>
-    <p v-else-if="loading" role="status">正在读取笔记…</p>
-    <div v-else-if="!items.length" class="empty-state">
+    <p v-if="!showingShares && error" role="alert">{{ error }} <AppButton variant="plain" @click="retry++">重试</AppButton></p>
+    <p v-else-if="!showingShares && loading" role="status">正在读取笔记…</p>
+    <div v-else-if="!showingShares && !items.length" class="empty-state" :class="{ 'workspace-empty': workspace }">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 3.8h9l4 4v12.4h-13zM14.5 3.8v4h4M8.5 12h7M8.5 15.5h5"/></svg>
-      <span><strong>{{ query || room!=='all' || asset!=='all' ? '没有匹配的笔记' : '还没有笔记' }}</strong><small>{{ query || room!=='all' || asset!=='all' ? '换个关键词或筛选范围试试' : '在上方记录此刻的想法，保存后会显示在这里' }}</small></span>
+      <span>
+        <strong>{{ query || room!=='all' || asset!=='all' ? '没有匹配的笔记' : workspace ? (view === 'mine' ? '还没有个人记录' : '还没有时间点笔记') : '还没有笔记' }}</strong>
+        <small>{{ query || room!=='all' || asset!=='all' ? '换个关键词或筛选范围试试' : workspace ? '在共享房间播放画面时记录的想法，将自动归集于此' : '在上方记录此刻的想法，保存后会显示在这里' }}</small>
+      </span>
     </div>
-    <ReceivedShares :room-id="roomId" :revision="shareRevision+(roomShareRevision??0)"/>
-    <AppButton v-if="next" variant="plain" @click="cursor=next">加载更多</AppButton>
+    <ReceivedShares
+      v-if="!workspace || showingShares"
+      :room-id="roomId"
+      :revision="shareRevision+(roomShareRevision??0)"
+      :start-expanded="workspace && showingShares"
+    />
+    <AppButton v-if="!showingShares && next" variant="plain" @click="cursor=next">加载更多</AppButton>
   </section>
 </template>
 <style scoped>
@@ -255,4 +297,184 @@ small,.excerpt { color:var(--text-muted); } small { overflow-wrap:anywhere; font
 .empty-state small {font-size:11px;line-height:1.55;}
 @media(pointer:coarse){.record-actions > :is(a,button){min-height:44px;}}
 @media(max-width:420px){.library-head small{display:none}}
+.workspace-list { display: block; }
+.workspace-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--divider);
+}
+.workspace-filters .search-field {
+  flex: 1 1 220px;
+  max-width: 232px;
+  min-height: 32px;
+  padding: 0 9px;
+  border-radius: 6px;
+}
+.workspace-filters .search-field svg {
+  width: 13px;
+  height: 13px;
+}
+.workspace-filters input {
+  padding: 0;
+  font-size: 10px;
+}
+.note-filter {
+  display: flex;
+  min-width: 0;
+}
+.note-filter--room { flex: 0 0 140px; }
+.note-filter--asset { flex: 0 0 214px; }
+.note-filter :deep(.select-control) {
+  width: 100%;
+  min-width: 0;
+  min-height: 32px;
+  padding-inline: 9px;
+  border: 1px solid var(--divider);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 10px;
+}
+.note-filter :deep(.chevron) {
+  width: 6px;
+  height: 6px;
+}
+.view-tabs {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  margin-left: auto;
+  border: 1px solid var(--divider);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--surface) 28%, transparent);
+}
+.view-tabs button {
+  min-height: 26px;
+  padding: 2px 9px;
+  border-radius: 4px;
+  color: var(--text-muted);
+  font-size: 10px;
+  white-space: nowrap;
+}
+.view-tabs button[aria-selected="true"] {
+  background: var(--selection);
+  color: var(--text);
+  font-weight: 650;
+}
+.compose-control {
+  flex: none;
+  width: 32px;
+  min-height: 32px;
+  padding: 0;
+  border-radius: 6px;
+}
+.compose-control svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+.workspace-list .record-actions {
+  gap: 7px;
+  margin: 10px 0 0;
+  padding-bottom: 7px;
+  border-bottom: 1px solid var(--divider);
+}
+.workspace-list .record-actions > :is(a, button) {
+  min-height: 28px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-size: 9px;
+}
+.workspace-list .note-records { margin-top: 3px; }
+.workspace-list .note-records > li {
+  padding: 12px 2px;
+}
+.workspace-list > p[role="alert"],
+.workspace-list > p[role="status"] {
+  padding: 12px 2px;
+  border-bottom: 1px solid var(--divider);
+  font-size: 10px;
+}
+.workspace-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 330px;
+  padding: 40px 16px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  text-align: center;
+}
+.workspace-empty svg {
+  width: 34px;
+  height: 34px;
+  padding: 7px;
+  border: 1px solid var(--divider);
+  border-radius: 7px;
+  color: var(--text-muted);
+  background: color-mix(in srgb, var(--surface) 46%, transparent);
+}
+.workspace-empty span {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.workspace-empty strong {
+  color: var(--text);
+  font-size: 12px;
+}
+.workspace-empty small {
+  max-width: 430px;
+  font-size: 10px;
+  line-height: 1.6;
+}
+.workspace-list :deep(.share-shelf) {
+  margin-top: 14px;
+  border: 0;
+  border-top: 1px solid var(--divider);
+  border-radius: 0;
+  background: transparent;
+}
+@media (max-width: 760px) {
+  .workspace-filters {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .workspace-filters .search-field {
+    max-width: none;
+    width: 100%;
+  }
+  .note-filter--room { width: 100%; }
+  .note-filter--asset {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+  .view-tabs {
+    grid-column: 1 / -1;
+    margin-left: 0;
+    overflow-x: auto;
+  }
+  .compose-control {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .workspace-empty { min-height: 270px; }
+}
+@media (max-width: 460px) {
+  .workspace-filters { grid-template-columns: minmax(0, 1fr) 32px; }
+  .note-filter--room,
+  .note-filter--asset { grid-column: 1 / -1; }
+  .workspace-empty svg { width: 32px; height: 32px; }
+}
 </style>

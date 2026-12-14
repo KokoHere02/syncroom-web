@@ -26,7 +26,7 @@ async function copyId() {
     <PopoverPortal>
       <PopoverContent class="identity-panel" align="end" :side-offset="8" :collision-padding="12" aria-label="账号信息">
         <strong>{{ nickname }}</strong>
-        <nav aria-label="个人空间" @click="open=false"><RouterLink to="/me/history">学习记录</RouterLink><RouterLink to="/me/favorites">我的收藏</RouterLink><RouterLink to="/me/preferences">播放与提示</RouterLink><RouterLink to="/me/security">账号安全</RouterLink></nav>
+        <nav aria-label="个人空间" @click="open=false"><RouterLink to="/me/rooms">我的空间</RouterLink><RouterLink to="/me/history">学习记录</RouterLink><RouterLink to="/me/favorites">我的收藏</RouterLink><RouterLink to="/me/preferences">播放与提示</RouterLink><RouterLink to="/me/security">账号安全</RouterLink></nav>
         <div class="id-label"><span>用户 ID</span><AppButton variant="plain" @click="copyId">复制</AppButton></div>
         <code>{{ id }}</code><small v-if="feedback" role="status">{{ feedback }}</small>
       </PopoverContent>
