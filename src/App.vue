@@ -3,6 +3,7 @@ import { RouterView, useRoute, useRouter } from 'vue-router'
 import { onMounted, onUnmounted } from 'vue'
 import { useAccountStore } from './features/auth/account'
 import SiteHeader from './components/SiteHeader.vue'
+import ToastStack from './components/ui/ToastStack.vue'
 const account = useAccountStore()
 const route = useRoute()
 const router = useRouter()
@@ -30,7 +31,8 @@ onUnmounted(() => {
   <SiteHeader />
   <RouterView v-slot="{ Component, route }">
     <Transition name="page" mode="out-in" appear>
-      <component :is="Component" :key="route.meta.login ? (account.user?.id || '') + route.path : route.name === 'invite' || route.name === 'forgot-password' || route.name === 'reset-password' ? route.path : undefined" />
+      <component :is="Component" :key="route.meta.workspace ? 'workspace:' + (account.user?.id || '') : route.meta.login ? (account.user?.id || '') + route.path : route.name === 'invite' || route.name === 'forgot-password' || route.name === 'reset-password' ? route.path : undefined" />
     </Transition>
   </RouterView>
+  <ToastStack />
 </template>

@@ -5,6 +5,7 @@ import RoomEpisodes from '../features/operations/RoomEpisodes.vue'
 import ReportButton from '../features/operations/ReportButton.vue'
 import AppButton from '../components/ui/AppButton.vue'
 import ConfirmDialog from '../components/ui/ConfirmDialog.vue'
+import { useToastStore } from '../components/ui/toast'
 import { useAccountStore } from '../features/auth/account'
 import { capabilities, type Member } from '../features/rooms/api'
 import type { PeerSelection } from '../features/rooms/peerFile'
@@ -25,6 +26,7 @@ import NoteList from '../features/notes/NoteList.vue'
 import type { Anchor, Note } from '../features/notes/api'
 import type { Mark } from '../features/rooms/useRoomAnnotations'
 const ArchivePlayer = defineAsyncComponent(() => import('../features/rooms/ArchivePlayer.vue'))
+const toast = useToastStore()
 const archive = ref<InstanceType<typeof ArchivePlayer>>()
 const editor = ref<InstanceType<typeof NoteEditor>>()
 const editForm = ref<InstanceType<typeof NoteEditor>>()
@@ -62,6 +64,12 @@ const route=useRoute()
 const id = String(route.params.id)
 const RoomAnnotationTools = defineAsyncComponent(() => import('../features/rooms/RoomAnnotationTools.vue'))
 const { snapshot,connection,error,peer,send,control,clock,chat,managementSeq,shareRevision,annotations,voice } = useRoomSession(id)
+watch(error, reason => {
+  if (reason) toast.push({ tone: 'error', title: '无法进入房间', message: reason, timeout: 8000 })
+})
+function reloadRoom() {
+  window.location.reload()
+}
 async function changeEpisode(version:string,revision:number,epoch:number){await send('room.media.change',{media_epoch:epoch,media_version_id:version,asset_revision:revision})}
 async function changePeer(selection: PeerSelection) {
   const epoch = snapshot.value?.media_epoch
@@ -223,7 +231,21 @@ async function confirm() {
 </script>
 <template>
   <main class="room-page">
-    <RouterLink v-if="!snapshot" to="/me/rooms">‹ 我的房间</RouterLink><p v-if="error" role="alert">{{ error }}</p>
+    <RouterLink v-if="!snapshot && !error" to="/me/rooms">‹ 我的房间</RouterLink>
+    <section v-if="error && !snapshot" class="room-entry-error" aria-labelledby="room-entry-title">
+      <span class="entry-error-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M12 3 2.8 20h18.4L12 3Z"/><path d="M12 9v5m0 3h.01"/></svg>
+      </span>
+      <p class="context">房间入口</p>
+      <h1 id="room-entry-title">没能进入这间共学</h1>
+      <p class="entry-error-copy">{{ error }}</p>
+      <div class="entry-error-actions">
+        <AppButton @click="reloadRoom">重新检查</AppButton>
+        <RouterLink class="app-button" data-variant="plain" to="/me/rooms">回到我的房间</RouterLink>
+        <RouterLink class="entry-error-link" to="/library">返回片库</RouterLink>
+      </div>
+      <p class="entry-error-hint">如果这是房主刚发来的链接，请确认登录的是正确账号，或请房主检查你的成员身份与观看授权。</p>
+    </section>
     <template v-if="snapshot">
       <header class="room-head"><div><p class="context"><i :class="{ online:live }"></i>{{ snapshot.status === 'ended' ? '共学已归档' : live ? '进行中' : connection }} <span>·</span> <span class="short-id" :title="id">{{ id.slice(0,8) }}</span></p><h1>{{ snapshot.name }}</h1>
         <p v-if="snapshot.description" class="muted">{{ snapshot.description }}</p></div>
@@ -361,9 +383,75 @@ aside nav button { font-size:14px; }
 .role-label { display:inline-block; margin-left:6px; border-radius:20px; padding:0 7px; color:var(--link); background:var(--page-bg); font-size:11px; }
 .member-identity .presence { display:flex; font-size:12px; }
 .presence i,.context i { width:6px; height:6px; }
+.room-entry-error {
+  width: min(100%, 650px);
+  margin: clamp(42px, 10vh, 104px) auto 0;
+  padding: clamp(24px, 4vw, 38px);
+  border: 1px solid var(--divider);
+  border-radius: 22px;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--surface) 96%, var(--selection)), var(--surface));
+  box-shadow: 0 26px 60px -42px var(--button-shadow), inset 0 1px 0 var(--button-highlight);
+}
+.entry-error-mark {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  margin-bottom: 20px;
+  border: 1px solid var(--danger-edge);
+  border-radius: 14px;
+  color: var(--danger-text);
+  background: var(--danger-bottom);
+}
+.entry-error-mark svg {
+  width: 23px;
+  height: 23px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.room-entry-error h1 {
+  margin: 4px 0 10px;
+  font-size: clamp(25px, 3vw, 35px);
+  line-height: 1.3;
+  letter-spacing: -.03em;
+}
+.entry-error-copy {
+  margin: 0;
+  padding: 13px 15px;
+  border-left: 3px solid var(--danger-edge);
+  border-radius: 0 12px 12px 0;
+  color: var(--text);
+  background: var(--danger-bottom);
+  font-size: 14px;
+  line-height: 1.7;
+}
+.entry-error-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  margin-top: 20px;
+}
+.entry-error-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 38px;
+  color: var(--link);
+  font-size: 13px;
+  text-decoration: none;
+}
+.entry-error-hint {
+  margin: 17px 0 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.7;
+}
 @media(pointer:coarse) { .actions .tool,aside nav button { min-height:44px; } }
 .peer-wait { padding:12px; gap:12px; text-align:center; }
 .peer-wait input { display:block; max-width:100%; margin:6px auto; }
 .unavailable { aspect-ratio:16/9; background:var(--input-bg); display:grid; align-content:center; justify-items:center; border-radius:16px; border:1px solid var(--divider); }
-@media(max-width:800px){ .columns { display:block; }.divider{display:none}.room-sidebar{contain:none;height:clamp(280px,64dvh,520px);padding:0;margin-top:10px}.room-head{gap:8px}.room-head .row{gap:8px} }
+@media(max-width:800px){ .columns { display:block; }.divider{display:none}.room-sidebar{contain:none;height:clamp(280px,64dvh,520px);padding:0;margin-top:10px}.room-head{gap:8px}.room-head .row{gap:8px}.room-entry-error{margin-top:28px;padding:22px 18px;border-radius:18px}.entry-error-actions{align-items:stretch}.entry-error-actions > *{flex:1 1 100%;justify-content:center} }
 </style>
