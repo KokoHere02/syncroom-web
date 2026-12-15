@@ -5,6 +5,7 @@ import AppButton from '../../components/ui/AppButton.vue'
 import AppSelect from '../../components/ui/AppSelect.vue'
 import { message } from '../media/api'
 import { timecode } from '../notes/api'
+import RoomPermissionRequests from './RoomPermissionRequests.vue'
 import type { ChatAnchor } from './useRoomChat'
 import type { Ack, Snapshot } from './api'
 import type { ChatItem, Outgoing, RoomChat } from './useRoomChat'
@@ -132,9 +133,12 @@ function enter(event:KeyboardEvent) {
 
 <template>
   <section class="discussion" aria-label="房间讨论">
-    <div class="discussion-toolbar">
-      <span><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3.2 4.2h11.6v8.2H8.1L4.6 15v-2.6h-1.4z"/></svg><small>筛选</small></span>
-      <AppSelect compact side="bottom" align="start" label="筛选讨论" :value="filter" :options="[{value:'discussion',label:'全部讨论'},{value:'all',label:'全部问题'},{value:'open',label:'待继续'},{value:'answered',label:'已解答'}]" @select="filter=$event;filtered=[]"/>
+    <div class="discussion-top">
+      <RoomPermissionRequests v-if="!archived" :room="room" :actor="actor" :live="live" :send="sendCommand"/>
+      <div class="discussion-toolbar">
+        <span><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3.2 4.2h11.6v8.2H8.1L4.6 15v-2.6h-1.4z"/></svg><small>筛选</small></span>
+        <AppSelect compact side="bottom" align="start" label="筛选讨论" :value="filter" :options="[{value:'discussion',label:'全部讨论'},{value:'all',label:'全部问题'},{value:'open',label:'待继续'},{value:'answered',label:'已解答'}]" @select="filter=$event;filtered=[]"/>
+      </div>
     </div>
     <div class="chat-list" ref="list" role="log" aria-label="消息列表" aria-live="off" tabindex="0" @scroll="scrolled">
       <AppButton v-if="hasOlder && filter==='discussion'" class="older text-control" variant="bare" :busy="loadingOlder" @click="earlier">加载更早消息</AppButton>
@@ -192,6 +196,7 @@ function enter(event:KeyboardEvent) {
 
 <style scoped>
 .discussion { display:grid; grid-template-rows:auto minmax(0,1fr) auto; align-content:stretch; gap:8px; min-width:0; min-height:0; height:100%; font-size:14px; }
+.discussion-top { display:grid; gap:8px; min-width:0; }
 .discussion-toolbar { display:flex; align-items:center; justify-content:flex-start; gap:8px; flex:none; min-width:0; padding:7px 8px 7px 11px; border:1px solid var(--divider); border-radius:12px; background:color-mix(in srgb,var(--surface) 66%,transparent); }
 .discussion-toolbar>span { display:flex; align-items:center; gap:7px; min-width:0; color:var(--text-muted); }
 .discussion-toolbar svg { flex:none; width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
