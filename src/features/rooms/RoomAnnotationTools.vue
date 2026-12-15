@@ -17,12 +17,15 @@ import { message } from '../media/api'
 
 const props = defineProps<{ session:RoomAnnotations; noteCount?:number; room:Snapshot; actor:string; live:boolean; media?:HTMLVideoElement; host?:HTMLElement; actionHost?:HTMLElement; closeSignal?:number
   send:(type:string,payload:object,id?:string)=>Promise<Ack>; locate:(anchor:ChatAnchor)=>Promise<void> }>()
-const emit = defineEmits<{reference:[mark:Mark]; notesHost:[host:HTMLElement | undefined]; panelChange:[open:boolean]; panelWillOpen:[]}>()
+const emit = defineEmits<{reference:[mark:Mark]; notesHost:[host:HTMLElement | undefined]; notesVisible:[visible:boolean]; panelChange:[open:boolean]; panelWillOpen:[]}>()
 const viewerHost = computed(() => props.host?.closest<HTMLElement>('.viewer'))
 const drawerTab = ref<'marks' | 'notes'>('marks')
 const notesMount = ref<HTMLElement>()
 watch(notesMount, host => emit('notesHost',host), {flush:'post'})
-onScopeDispose(() => emit('notesHost',undefined))
+onScopeDispose(() => {
+  emit('notesHost',undefined)
+  emit('notesVisible',false)
+})
 const {box,time} = useAnnotationViewport(() => props.media,() => props.host)
 type Tool = Kind | 'view' | 'select'
 const choices: {value:Tool; label:string}[] = [{value:'view',label:'浏览'},{value:'text',label:'文字'},{value:'pen',label:'画笔'},
@@ -40,15 +43,9 @@ const visible = computed(() => marks.value.filter(m => m.drawing && visibleAt(m.
 const surface = ref<HTMLElement>()
 const docked = ref(false)
 const listOpen = ref(false)
-const keepNotes = ref(false)
-watch([listOpen,drawerTab], ([open,tab],_,cleanup) => {
-  if (open || tab !== 'notes' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    keepNotes.value = open && tab === 'notes'
-    return
-  }
-  const timer = window.setTimeout(() => { keepNotes.value = false },380)
-  cleanup(() => window.clearTimeout(timer))
-},{flush:'sync'})
+watch([notesMount, viewerHost, listOpen, drawerTab], () => {
+  emit('notesVisible', !!notesMount.value && !!viewerHost.value && listOpen.value && drawerTab.value === 'notes')
+}, {immediate:true, flush:'post'})
 const listPanel = ref<HTMLElement>()
 const listTrigger = ref<InstanceType<typeof AppButton>>()
 watch(listOpen, open => {
@@ -484,7 +481,7 @@ function changeDrawerTab(tab:'marks'|'notes') {
         <header class="drawer-head"><strong>审阅与私人空间</strong><AppButton class="list-close" variant="bare" aria-label="关闭面板" @click="closeList">×</AppButton></header>
         <div class="drawer-tabs" aria-label="面板内容"><AppButton variant="bare" :aria-pressed="drawerTab==='marks'" @click="changeDrawerTab('marks')">共享批注 <span>{{ marks.length }}</span></AppButton>
           <AppButton variant="bare" :aria-pressed="drawerTab==='notes'" aria-label="私人笔记" @click="changeDrawerTab('notes')">私人笔记 <span v-if="noteCount !== undefined">{{ noteCount }}</span></AppButton></div>
-        <div v-if="keepNotes" v-show="drawerTab==='notes'" ref="notesMount" class="mark-scroll note-scroll"></div>
+        <div v-show="drawerTab==='notes'" ref="notesMount" class="mark-scroll note-scroll" :inert="drawerTab!=='notes'"></div>
         <div v-show="drawerTab==='marks'" class="mark-scroll">
         <p v-if="session.loading.value">正在同步批注…</p>
         <p v-else-if="!marks.length">这段视频还没有批注。</p>
@@ -556,6 +553,8 @@ function changeDrawerTab(tab:'marks'|'notes') {
   overflow:hidden;border-radius:0;visibility:hidden;opacity:0;pointer-events:none;transform:translateX(calc(100% + 24px));
   transition:none;}
 .mark-list {display:flex; flex-direction:column;}
+.mark-list .note-scroll {display:flex; overflow:hidden; padding:6px 10px;}
+.mark-list .note-scroll :deep(.room-notes) {flex:1; min-height:0; height:auto;}
 .drawer-head {display:flex;align-items:center;padding:10px 38px 10px 12px;border-bottom:1px solid var(--divider);min-height:40px;}
 .drawer-tabs {display:flex;gap:3px;padding:3px;margin:8px 8px 4px;border:1px solid var(--player-border,rgba(214,230,249,.16));border-radius:10px;background:var(--player-muted,rgba(12,20,30,.48));backdrop-filter:blur(16px);}
 .drawer-tabs button {flex:1;min-width:0;border-radius:6px;font-size:12px; min-height:28px;}

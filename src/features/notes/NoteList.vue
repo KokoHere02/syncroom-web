@@ -11,6 +11,7 @@ import NoteFrame from './NoteFrame.vue'
 import ConfirmDialog from '../../components/ui/ConfirmDialog.vue'
 import { notes, uuid, writeNote, timecode, type Anchor, type Note, type Option } from './api'
 import { message } from '../media/api'
+import './noteTheme.css'
 const props = defineProps<{ actor?: string; workspace?: boolean; roomShareRevision?:number; flushNote?:(id:string)=>Promise<boolean>; removeDraftFrame?: (id:string) => boolean; publishAnchor?: (n:Note) => Anchor | undefined; publish?: (anchor:Anchor,text:string,command:string,mark:string) => Promise<void>; roomId?: string; currentVersion?: string; revision?: number; canJump?: (anchor: Anchor) => boolean; portalTarget?:HTMLElement }>()
 const emit = defineEmits<{ edit:[note:Note]; changed:[id:string]; jump: [anchor: Anchor]; count: [total: number]; create: [] }>()
 const PersonalPlayer = defineAsyncComponent(() => import('../media/RoomPlayer.vue'))
@@ -154,7 +155,7 @@ watch([query,room,asset,scope,version,cursor,() => props.revision,retry],(_,__,c
 },{immediate:true})
 </script>
 <template>
-  <section aria-label="笔记列表" :class="{records:roomId, 'workspace-list':workspace}">
+  <section aria-label="笔记列表" class="note-theme-scope" :class="{records:roomId, 'workspace-list':workspace}">
     <header v-if="roomId" class="library-head">
       <div><strong>我的笔记</strong><small>私人记录，仅自己可见</small></div>
     </header>
@@ -243,6 +244,7 @@ watch([query,room,asset,scope,version,cursor,() => props.revision,retry],(_,__,c
       :room-id="roomId"
       :revision="shareRevision+(roomShareRevision??0)"
       :start-expanded="workspace && showingShares"
+      :embedded="!!roomId || workspace"
     />
     <AppButton v-if="!showingShares && next" variant="plain" @click="cursor=next">加载更多</AppButton>
   </section>
@@ -439,13 +441,7 @@ small,.excerpt { color:var(--text-muted); } small { overflow-wrap:anywhere; font
   font-size: 10px;
   line-height: 1.6;
 }
-.workspace-list :deep(.share-shelf) {
-  margin-top: 14px;
-  border: 0;
-  border-top: 1px solid var(--divider);
-  border-radius: 0;
-  background: transparent;
-}
+.workspace-list :deep(.share-shelf.embedded) { margin-top: 10px; }
 @media (max-width: 760px) {
   .workspace-filters {
     display: grid;

@@ -9,6 +9,7 @@ import { message } from '../media/api'
 import { RoomError } from '../rooms/api'
 import { note, timecode, uuid, writeNote, type Anchor, type Mutation, type Note } from './api'
 import { activeDrafts, loadDraft, persistDraft, type Draft } from './drafts'
+import './noteTheme.css'
 
 const props = defineProps<{ actor: string; context: string; initial?: Note; editing?: boolean; active?: boolean; quick?: boolean; snapshotFrame?: () => Promise<string>; portalTarget?: HTMLElement; capture?: () => { anchor: Anchor; title: string } | undefined }>()
 const emit = defineEmits<{ saved: [id: string, title: string]; deleted: []; finished: [] }>()
@@ -298,13 +299,13 @@ onMounted(async () => {
 onUnmounted(() => { life.abort(); clearTimeout(timer); activeDrafts.delete(key); window.removeEventListener('beforeunload',warn) })
 </script>
 <template>
-  <section class="note-editor" :class="{compact:!!props.capture,quick}" :aria-label="quick ? '快捷私人笔记' : '私人笔记编辑'">
+  <section class="note-editor note-theme-scope" :class="{compact:!!props.capture,quick}" :aria-label="quick ? '快捷私人笔记' : '私人笔记编辑'">
     <div v-if="quick" class="quick-row"><span class="time-chip">{{ displayAnchor ? '@ '+annotationTimecode(displayAnchor.position_ms) : '随手记' }}</span>
       <input ref="quickField" v-model="draft.body" :disabled="locked" aria-label="随手记正文" placeholder="随手记，Enter 保存…" @input="change" @keydown.enter="enterNote">
       <span v-if="status" class="quick-status" role="status" :title="status">{{ status.includes('已保存') ? '已存' : status }}</span>
       <AppButton variant="bare" :disabled="locked || busy" @click="finishNote">保存 ↵</AppButton>
     </div>
-    <header v-else><span class="privacy"><svg v-if="props.capture" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="2"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/></svg>仅自己可见<span v-if="portalTarget?.matches(':fullscreen,.theater')"> · 全屏同步</span></span><span role="status" :class="{synced:status.includes('已保存')}">{{ status }}</span></header>
+    <header v-else><span class="privacy"><svg v-if="props.capture" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="2"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/></svg>仅自己可见</span><span role="status" :class="{synced:status.includes('已保存')}">{{ status }}</span></header>
     <div v-if="!quick" class="compose-fields">
       <div v-if="props.capture" class="note-meta"><AppButton variant="bare" class="time-chip" :aria-pressed="!draft.global" :title="draft.global ? '绑定当前秒数' : '改为全局随笔'" :disabled="locked || busy || !!draft.pending" @click="toggleBinding">{{ draft.global ? '全局随笔' : displayAnchor ? '@ ' + annotationTimecode(displayAnchor.position_ms) : '绑定当前秒数' }}</AppButton><small>{{ draft.mediaTitle || preview?.title }}</small></div>
       <p v-else-if="draft.anchor" class="anchor">{{ draft.mediaTitle }} · {{ timecode(draft.anchor.position_ms) }}</p>
