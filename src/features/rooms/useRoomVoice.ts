@@ -1,9 +1,11 @@
-import { computed, onUnmounted, ref, watch, type Ref } from 'vue'
-import type { LocalAudioTrack, RemoteTrack, Room } from 'livekit-client'
-import { record, message } from '../media/api'
-import { request, RoomError, type Snapshot } from './api'
+import { computed, onMounted, onUnmounted, ref, watch, type Ref } from 'vue'
+import type { LocalAudioTrack, RemoteTrack } from 'livekit-client'
+import { message } from '../media/api'
+import { RoomError, type Snapshot } from './api'
+import type { useRoomCall } from './useRoomCall'
 
 type DeviceOption = { value:string; label:string }
+
 function deviceError(cause:unknown) {
   if (cause instanceof Error) {
     if (cause.name === 'NotAllowedError') return '麦克风权限被拒绝，可在浏览器的网站设置中允许使用。'
@@ -13,41 +15,64 @@ function deviceError(cause:unknown) {
   return '无法启用所选设备，请检查系统设置后重试。'
 }
 
-export function useRoomVoice(id:string, snapshot:Ref<Snapshot | undefined>, actor:()=>string | undefined) {
-  const phase = ref<'idle'|'joining'|'joined'|'reconnecting'>('idle')
-  const notice = ref('')
+function options(items:MediaDeviceInfo[], fallback:string) {
+  const seen = new Set<string>()
+  const result:DeviceOption[] = [{ value:'default', label:'系统默认 · '+fallback }]
+  for (const item of items) {
+    if (item.deviceId === 'default') continue
+    if (!item.deviceId || seen.has(item.deviceId)) continue
+    seen.add(item.deviceId)
+    const index = result.length
+    result.push({
+      value:item.deviceId,
+      label:(index === 0 ? '系统默认 · ' : '') + (item.label || fallback+' '+(index+1)),
+    })
+  }
+  return result
+}
+
+export function useRoomVoice(
+  _id:string,
+  snapshot:Ref<Snapshot | undefined>,
+  actor:()=>string | undefined,
+  call:ReturnType<typeof useRoomCall>,
+) {
+  const {phase, notice, takeover, preparing, blockedAudio, supportsOutput} = call
   const microphoneOn = ref(false)
   const capturing = ref(false)
   const switching = ref(false)
-  const blockedAudio = ref(false)
-  const rtcAllowed = ref(false)
-  const supportsOutput = ref(false)
+  const permissionDelayed = ref(false)
   const input = ref('default')
   const output = ref('default')
   const inputs = ref<DeviceOption[]>([])
   const outputs = ref<DeviceOption[]>([])
-  const takeover = ref('')
   const member = computed(() => snapshot.value?.voice?.members[actor() ?? ''])
-  const canSpeak = computed(() => phase.value==='joined' && !!member.value?.allowed
-    && !!snapshot.value?.voice?.permission_synced && rtcAllowed.value)
-  let rtc:Room | undefined
-  let mic:LocalAudioTrack | undefined
+  const canSpeak = computed(() => phase.value === 'joined' && !!member.value?.allowed
+    && !!snapshot.value?.voice?.permission_synced && call.allowsSource('microphone'))
+
   let sdk:typeof import('livekit-client') | undefined
-  let generation = 0
-  let capture = 0
-  let operation = ''
-  let session = ''
-  let epoch = 0
-  let disposed = false
+  let mic:LocalAudioTrack | undefined
   let actualInput = ''
-  let retry:ReturnType<typeof setTimeout> | undefined
+  let capture = 0
+  let permissionTimer:ReturnType<typeof setTimeout> | undefined
+  let previousAllowed = false
+  let disposed = false
+  let unsubscribeLocal: (() => boolean) | undefined
   const audio = new Map<string,{track:RemoteTrack; element:HTMLMediaElement}>()
-  const path = '/rooms/'+id+'/voice/'
+
+  function clearPermissionDelay() {
+    clearTimeout(permissionTimer)
+    permissionDelayed.value = false
+  }
 
   function detach(sid:string) {
     const entry = audio.get(sid)
-    if (entry) { entry.track.detach(entry.element); entry.element.remove(); audio.delete(sid) }
+    if (!entry) return
+    entry.track.detach(entry.element)
+    entry.element.remove()
+    audio.delete(sid)
   }
+
   function stopMic() {
     ++capture
     const track = mic
@@ -55,183 +80,205 @@ export function useRoomVoice(id:string, snapshot:Ref<Snapshot | undefined>, acto
     actualInput = ''
     microphoneOn.value = false
     capturing.value = false
-    if (track) {
-      track.stop()
-      void rtc?.localParticipant.unpublishTrack(track).catch(() => undefined)
+    if (!track) return
+    const unpublished = call.getRoom()?.localParticipant.unpublishTrack(track).catch(() => undefined)
+    track.stop()
+    void unpublished
+  }
+
+  function syncRemoteAudio(entries:ReturnType<typeof useRoomCall>['remoteTracks']['value']) {
+    const wanted = new Map(entries.filter(item => item.source === 'microphone').map(item => [item.sid,item]))
+    for (const sid of [...audio.keys()]) {
+      if (!wanted.has(sid)) detach(sid)
+    }
+    for (const [sid, item] of wanted) {
+      if (audio.has(sid)) continue
+      const element = item.track.attach()
+      element.hidden = true
+      document.body.append(element)
+      audio.set(sid,{track:item.track,element})
+      void element.play().catch(() => call.markAudioBlocked())
     }
   }
-  function release() {
-    ++generation
-    clearTimeout(retry)
-    navigator.mediaDevices?.removeEventListener('devicechange', devicesChanged)
-    stopMic()
-    const old = rtc
-    rtc = undefined
-    if (old) {old.removeAllListeners(); void old.disconnect().catch(() => undefined)}
-    for (const sid of audio.keys()) detach(sid)
-    rtcAllowed.value = false
-    blockedAudio.value = false
-  }
-  async function endSession(sid:string) {
-    if (!sid) return
-    try { await request(path+'leave',new AbortController().signal,{voice_session_id:sid}) }
-    catch { if (!disposed && phase.value==='idle') notice.value='本机已退出语音，服务端正在核对连接。' }
-  }
-  function leave() {
-    const old = session
-    operation = ''; session = ''; epoch = 0; takeover.value = ''
-    release(); phase.value = 'idle'
-    void endSession(old)
-  }
+
   async function listDevices(checkLoss = false) {
-    const current = rtc
-    if (!sdk || !current) return
+    if (!sdk) {
+      try { sdk = await import('livekit-client') }
+      catch { return }
+    }
     try {
-      const toOptions = (items:MediaDeviceInfo[],name:string) => [
-        {value:'default',label:'系统默认'+name},
-        ...items.filter(d=>d.deviceId && d.deviceId!=='default').map((d,i)=>({value:d.deviceId,label:d.label || name+' '+(i+1)})),
-      ]
       const ins = await sdk.Room.getLocalDevices('audioinput',false)
-      if (rtc!==current) return
-      inputs.value = toOptions(ins,'麦克风')
-      if (checkLoss && actualInput && !ins.some(d=>d.deviceId===actualInput)) {
-        stopMic(); input.value='default'; notice.value='麦克风已断开，请选择设备后重新开麦。'
+      inputs.value = options(ins,'麦克风')
+      if (checkLoss && actualInput && !ins.some(device => device.deviceId === actualInput)) {
+        stopMic()
+        input.value = inputs.value[0]?.value ?? ''
+        notice.value = '麦克风已断开，请选择设备后重新开麦。'
+      } else if (!mic && !inputs.value.some(device => device.value === input.value)) {
+        input.value = inputs.value[0]?.value ?? ''
       }
       if (supportsOutput.value) {
         const outs = await sdk.Room.getLocalDevices('audiooutput',false)
-        if (rtc===current) outputs.value = toOptions(outs,'扬声器')
+        outputs.value = options(outs,'扬声器')
+        if (!outputs.value.some(device => device.value === output.value)) {
+          output.value = outputs.value[0]?.value ?? ''
+          call.setAudioOutputDevice(output.value)
+        }
       }
-    } catch { /* Listening remains available when the browser hides device information. */ }
+    } catch {
+      // Device labels may stay unavailable until the browser grants a capture permission.
+    }
   }
-  function devicesChanged() { void listDevices(true) }
-  async function selectDevice(kind:'audioinput'|'audiooutput',value:string) {
-    const current = rtc
-    if (!current || capturing.value || switching.value) return
-    if (kind==='audioinput' && !mic) {input.value=value;return}
+
+  function devicesChanged() {
+    void listDevices(true)
+  }
+
+  async function selectDevice(kind:'audioinput'|'audiooutput', value:string) {
+    const room = call.getRoom()
+    if (!room || capturing.value || switching.value) return
+    if (kind === 'audioinput' && !mic) {
+      input.value = value
+      return
+    }
     const track = mic
-    switching.value=true
+    switching.value = true
     try {
-      if (!await current.switchActiveDevice(kind,value,true)) throw new Error()
-      if (rtc!==current || kind==='audioinput' && track!==mic) return
-      if (kind==='audioinput') {
-        actualInput=mic?.mediaStreamTrack.getSettings().deviceId ?? ''
-        if (value!=='default' && actualInput!==value) throw new Error()
-        input.value=value
-      } else output.value=value
-    } catch(cause) { if (rtc===current) {if (kind==='audioinput') stopMic(); notice.value=deviceError(cause)} }
-    finally {switching.value=false}
+      if (!await room.switchActiveDevice(kind,value,true)) throw new Error()
+      if (kind === 'audioinput' && track !== mic) return
+      if (kind === 'audioinput') {
+        actualInput = mic?.mediaStreamTrack.getSettings().deviceId ?? ''
+        if (value !== 'default' && actualInput !== value) throw new Error()
+        input.value = value
+      } else {
+        output.value = value
+        call.setAudioOutputDevice(value)
+      }
+    } catch (cause) {
+      if (kind === 'audioinput') stopMic()
+      notice.value = deviceError(cause)
+    } finally {
+      switching.value = false
+    }
   }
+
   async function toggleMic() {
-    if (mic || capturing.value) {stopMic();return}
-    if (!canSpeak.value || !sdk || !rtc) return
-    const current=rtc, ticket=++capture
-    capturing.value=true; notice.value=''
+    if (mic || capturing.value) {
+      stopMic()
+      return
+    }
+    if (!canSpeak.value || !phase.value) return
+    const ticket = ++capture
+    capturing.value = true
+    notice.value = ''
+    let raw:MediaStreamTrack | undefined
     let track:LocalAudioTrack | undefined
     try {
-      const constraints:MediaTrackConstraints={echoCancellation:true,noiseSuppression:true}
-      if (input.value!=='default') constraints.deviceId={exact:input.value}
-      const stream=await navigator.mediaDevices.getUserMedia({audio:constraints})
-      const raw=stream.getAudioTracks()[0]
+      const constraints:MediaTrackConstraints = {echoCancellation:true,noiseSuppression:true}
+      if (input.value && input.value !== 'default') constraints.deviceId = {exact:input.value}
+      const stream = await navigator.mediaDevices.getUserMedia({audio:constraints})
+      raw = stream.getAudioTracks()[0]
       if (!raw) throw new DOMException('没有音频输入','NotFoundError')
-      // App-owned capture prevents the SDK from opening another microphone on device loss.
-      track=new sdk.LocalAudioTrack(raw,constraints,true)
-      if (ticket!==capture || rtc!==current || !canSpeak.value) {track.stop();return}
-      mic=track
-      actualInput=track.mediaStreamTrack.getSettings().deviceId ?? ''
-      track.once(sdk.TrackEvent.Ended,()=>{if (mic===track) {stopMic();notice.value='麦克风已断开，请重新选择。'}})
-      await current.localParticipant.publishTrack(track,{source:sdk.Track.Source.Microphone})
-      if (ticket!==capture || rtc!==current || !canSpeak.value) {
-        track.stop();await current.localParticipant.unpublishTrack(track);return
-      }
-      microphoneOn.value=true
-      void listDevices()
-    } catch(cause) {
-      track?.stop()
-      if (ticket===capture) {stopMic();notice.value=deviceError(cause)}
-    } finally {if (ticket===capture) capturing.value=false}
-  }
-  async function listen() {
-    const current=rtc
-    try {await current?.startAudio();if(current===rtc && current) blockedAudio.value=!current.canPlaybackAudio}
-    catch {if(current===rtc) notice.value='请再次点击收听，并检查系统播放设备。'}
-  }
-  async function connect(replace = '', resume = false) {
-    release()
-    const ticket=generation, op=operation
-    phase.value=resume?'reconnecting':'joining'
-    try {
-      sdk=await import('livekit-client')
-      if (ticket!==generation) return
-      const data=await request(path+'join',new AbortController().signal,{command_id:op,replace_session:replace})
-      if (!record(data) || typeof data.voice_session_id!=='string' || typeof data.voice_epoch!=='number') throw new Error('语音凭证格式有误')
-      if (ticket!==generation) {if(operation!==op) void endSession(data.voice_session_id);return}
-      session=data.voice_session_id;epoch=data.voice_epoch
-      if (data.pending===true) {
-        phase.value='reconnecting'
-        retry=setTimeout(()=>{if(operation===op) void connect('',true)},1500)
+      if (ticket !== capture || !canSpeak.value) {
+        raw.stop()
         return
       }
-      if (typeof data.url!=='string' || typeof data.token!=='string') throw new Error('语音凭证格式有误')
-      const current=new sdk.Room()
-      rtc=current
-      output.value='default'
-      const events=sdk.RoomEvent
-      const updatePermission=() => {
-        rtcAllowed.value=!!current.localParticipant.permissions?.canPublish
-        if (!rtcAllowed.value) stopMic()
+      sdk ??= await import('livekit-client')
+      track = new sdk.LocalAudioTrack(raw,constraints,true)
+      raw = undefined
+      const room = call.getRoom()
+      if (!room || ticket !== capture || !canSpeak.value) {
+        track.stop()
+        return
       }
-      current.on(events.ParticipantPermissionsChanged,updatePermission)
-      current.on(events.TrackSubscribed,(track,publication)=>{
-        if (track.kind!=='audio' || rtc!==current || audio.has(publication.trackSid)) return
-        const element=track.attach()
-        element.hidden=true;document.body.append(element)
-        audio.set(publication.trackSid,{track,element})
-        void element.play().catch(()=>{if(rtc===current) blockedAudio.value=true})
+      mic = track
+      actualInput = track.mediaStreamTrack.getSettings().deviceId ?? ''
+      track.once(sdk.TrackEvent.Ended,() => {
+        if (mic === track) {
+          stopMic()
+          notice.value = '麦克风已断开，请重新选择。'
+        }
       })
-      current.on(events.TrackUnsubscribed,(_,p)=>detach(p.trackSid))
-      current.on(events.AudioPlaybackStatusChanged,()=>{blockedAudio.value=!current.canPlaybackAudio})
-      current.on(events.Reconnecting,()=>{stopMic();phase.value='reconnecting'})
-      current.on(events.Reconnected,()=>{phase.value='joined';updatePermission()})
-      current.on(events.Disconnected,()=>{
-        if (rtc!==current) return
-        release();phase.value='reconnecting'
-        retry=setTimeout(()=>{if(operation===op) void connect('',true)},800)
-      })
-      current.on(events.LocalTrackUnpublished,p=>{if (mic && p.track===mic) stopMic()})
-      await current.connect(data.url,data.token)
-      if (ticket!==generation) {await current.disconnect();return}
-      phase.value='joined';updatePermission();blockedAudio.value=!current.canPlaybackAudio
-      supportsOutput.value=sdk.supportsAudioOutputSelection()
-      navigator.mediaDevices?.addEventListener('devicechange', devicesChanged)
+      await room.localParticipant.publishTrack(track,{source:sdk.Track.Source.Microphone})
+      if (ticket !== capture || !canSpeak.value) {
+        if (mic === track) stopMic()
+        else track.stop()
+        return
+      }
+      microphoneOn.value = true
+      input.value = actualInput || input.value
       void listDevices()
-    } catch(cause) {
-      if (ticket!==generation) return
-      release();phase.value='idle';notice.value=cause instanceof RoomError ? message(cause) : '语音连接失败，请检查网络和媒体服务后重试。'
-      if (cause instanceof RoomError && cause.code==='VOICE_IN_USE') takeover.value=snapshot.value?.voice?.self_session ?? ''
-      if (cause instanceof RoomError && cause.code==='VOICE_CHANGED') {session='';operation='';epoch=0}
-      if (session && resume && !(cause instanceof RoomError && cause.status<500)) {
-        phase.value='reconnecting';retry=setTimeout(()=>{if(operation===op) void connect('',true)},3000)
-      } else if(session) leave()
+    } catch (cause) {
+      raw?.stop()
+      track?.stop()
+      if (ticket === capture) {
+        stopMic()
+        notice.value = cause instanceof RoomError ? message(cause) : deviceError(cause)
+      }
+    } finally {
+      if (ticket === capture) capturing.value = false
     }
   }
-  function join(replace='') {
-    if (phase.value!=='idle') return
-    if (!window.isSecureContext || !navigator.mediaDevices) {notice.value='请通过 HTTPS 或本机地址使用房间语音。';return}
-    if (!operation || replace) operation=crypto.randomUUID()
-    notice.value='';takeover.value=''
-    void connect(replace)
+
+  function recheck() {
+    pendingPermission()
+    call.reconnect()
   }
-  watch(canSpeak,allowed=>{if(!allowed) stopMic()},{flush:'sync'})
-  watch(()=>snapshot.value,room=>{
-    if (!room?.voice || room.status!=='active') {if(operation) leave();return}
-    if (!session || !operation || room.voice.epoch<epoch) return
-    if (room.voice.self_session && room.voice.self_session!==session) {
-      leave();notice.value='语音已切换到另一终端。';return
+
+  function pendingPermission() {
+    permissionDelayed.value = false
+  }
+
+  function join(replace = '') {
+    call.join(replace)
+  }
+
+  function leave() {
+    call.leave()
+  }
+
+  watch(call.remoteTracks, entries => syncRemoteAudio(entries), {immediate:true})
+  watch(canSpeak, allowed => {if (!allowed) stopMic()}, {flush:'sync'})
+  watch(() => phase.value, value => {
+    if (value !== 'joined') stopMic()
+    if (value === 'joined') void listDevices()
+  }, {flush:'sync'})
+  watch([phase,canSpeak,() => member.value?.allowed],() => {
+    clearTimeout(permissionTimer)
+    if (!(phase.value === 'joined' && member.value?.allowed && !canSpeak.value)) {
+      permissionDelayed.value = false
+      return
     }
-    if (room.voice.epoch>epoch && room.voice.self_session===session) {
-      epoch=room.voice.epoch;notice.value='房间语音权限已更新，正在重新加入。';void connect('',true)
+    if (permissionDelayed.value) return
+    permissionTimer = setTimeout(() => {
+      if (phase.value === 'joined' && member.value?.allowed && !canSpeak.value) permissionDelayed.value = true
+    },8000)
+  },{flush:'post'})
+  watch(() => member.value?.allowed,allowed => {
+    const next = !!allowed
+    if (previousAllowed && !next && phase.value !== 'idle' && phase.value !== 'joining') {
+      notice.value = '发言权已收回，可继续旁听。'
     }
+    previousAllowed = next
+  },{flush:'sync'})
+
+  onMounted(() => {
+    navigator.mediaDevices?.addEventListener('devicechange',devicesChanged)
+    unsubscribeLocal = call.onLocalUnpublished(track => {
+      if (track === mic) stopMic()
+    })
   })
-  onUnmounted(()=>{disposed=true;leave()})
-  return {phase,notice,canSpeak,microphoneOn,capturing,switching,blockedAudio,supportsOutput,input,output,inputs,outputs,member,takeover,join,leave,listen,toggleMic,selectDevice}
+  onUnmounted(() => {
+    disposed = true
+    navigator.mediaDevices?.removeEventListener('devicechange',devicesChanged)
+    unsubscribeLocal?.()
+    clearPermissionDelay()
+    stopMic()
+    for (const sid of [...audio.keys()]) detach(sid)
+  })
+
+  return {
+    phase, notice, takeover, canSpeak, microphoneOn, capturing, switching, blockedAudio,
+    supportsOutput, preparing, permissionDelayed, input, output, inputs, outputs, member,
+    join, leave, listen:call.listen, toggleMic, selectDevice, recheck, disposed,
+  }
 }

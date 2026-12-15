@@ -11,23 +11,87 @@ export const capabilities = [
   { key: 'play_pause', label: '播放与暂停' }, { key: 'seek', label: '拖动进度' },
   { key: 'rate', label: '修改倍速' }, { key: 'annotate', label: '画面批注' },
 ] as const
-export const roomCapabilities = [...capabilities,{key:'publish_audio',label:'语音发言'}] as const
-interface VoiceMember { connected:boolean; allowed:boolean; applied:boolean; microphone_on:boolean }
+export const roomCapabilities = [
+  ...capabilities,
+  { key: 'publish_audio', label: '语音发言' },
+  { key: 'publish_video', label: '摄像头' },
+  { key: 'publish_screen', label: '屏幕共享' },
+] as const
+export interface VoiceMember {
+  connected:boolean
+  allowed:boolean
+  applied:boolean
+  microphone_on:boolean
+  camera_on?:boolean
+  camera_track_sid?:string
+  screen_sharing?:boolean
+  session_id?:string
+}
+export interface VoiceScreenShare {
+  share_id:string
+  revision:number
+  share_revision?:number
+  state:'starting'|'live'|'stopping'|'suspended'|'ended'
+  sharer_id:string
+  track_sid?:string
+  started_at_ms?:number
+  end_reason?:string
+}
 export interface VoiceSnapshot {
   enabled:boolean
   epoch:number
   closing:boolean
   can_join:boolean
   can_publish:boolean
+  can_publish_video?:boolean
+  can_publish_screen?:boolean
+  media_revision?:number
   permission_synced:boolean
   self_session?:string
+  screen_share?:VoiceScreenShare
   members:Record<string,VoiceMember>
+}
+function isScreenShare(v:unknown):v is VoiceScreenShare {
+  return record(v) && fields(v,['share_id','state','sharer_id'],['revision'])
+    && ['starting','live','stopping','suspended','ended'].includes(String(v.state))
+    && (v.share_revision===undefined || Number.isSafeInteger(v.share_revision) && v.share_revision===v.revision)
+    && (v.track_sid===undefined || typeof v.track_sid==='string')
+    && (v.started_at_ms===undefined || Number.isSafeInteger(v.started_at_ms))
+    && (v.end_reason===undefined || typeof v.end_reason==='string')
+}
+export type MediaCapability = 'publish_audio'|'publish_video'|'publish_screen'
+export interface ScreenShareStartCommand {
+  type:'screen_share.start'
+  expected_share_revision:number
+}
+export interface ScreenShareStopCommand {
+  type:'screen_share.stop'
+  share_id:string
+  expected_share_revision:number
+}
+export type ScreenShareCommand = ScreenShareStartCommand|ScreenShareStopCommand
+export interface ScreenShareChangedEvent {
+  type:'screen_share.changed'
+  seq:number
+  payload:VoiceScreenShare
+}
+export function isScreenShareChangedEvent(v:unknown):v is ScreenShareChangedEvent {
+  return record(v) && v.type==='screen_share.changed' && Number.isSafeInteger(v.seq)
+    && isScreenShare(v.payload)
 }
 function isVoice(v:unknown):v is VoiceSnapshot {
   return record(v) && ['enabled','closing','can_join','can_publish','permission_synced'].every(k=>typeof v[k]==='boolean')
     && Number.isSafeInteger(v.epoch)
     && (v.self_session===undefined || typeof v.self_session==='string') && record(v.members)
-    && Object.values(v.members).every(m=>record(m) && ['connected','allowed','applied','microphone_on'].every(k=>typeof m[k]==='boolean'))
+    && (v.can_publish_video===undefined || typeof v.can_publish_video==='boolean')
+    && (v.can_publish_screen===undefined || typeof v.can_publish_screen==='boolean')
+    && (v.media_revision===undefined || Number.isSafeInteger(v.media_revision))
+    && (v.screen_share===undefined || isScreenShare(v.screen_share))
+    && Object.values(v.members).every(m=>record(m) && ['connected','allowed','applied','microphone_on'].every(k=>typeof m[k]==='boolean')
+      && (m.camera_on===undefined || typeof m.camera_on==='boolean')
+      && (m.screen_sharing===undefined || typeof m.screen_sharing==='boolean')
+      && (m.camera_track_sid===undefined || typeof m.camera_track_sid==='string')
+      && (m.session_id===undefined || typeof m.session_id==='string'))
 }
 export interface Grant { grant_seq: number; expires_at_ms?: number }
 export interface Member {
@@ -92,7 +156,16 @@ export interface Snapshot extends Settings {
   banned?: Member[]
   self: { membership_version: number; grants: Record<string, Grant>; role: string; can_watch: boolean; capabilities: Record<string, boolean>; reason: string }
 }
-export interface Ack { type: 'ack'; command_id: string; room_id: string; seq: number; settings_version: number; invite_id?: string }
+export interface Ack {
+  type:'ack'
+  command_id:string
+  room_id:string
+  seq:number
+  settings_version:number
+  invite_id?:string
+  share_id?:string
+  share_revision?:number
+}
 export interface Invite { invite_id: string; token?: string; expires_at_ms: number; used_count: number; max_uses: number; status: string; revoked: boolean }
 export interface Summary { id: string; name: string; status: string; owner_id: string; member_count: number; ended_at_ms?: number }
 function fields(v: Record<string, unknown>, strings: string[], numbers: string[] = []) {
@@ -116,6 +189,8 @@ export function isSnapshot(v: unknown): v is Snapshot {
 }
 export function isAck(v: unknown): v is Ack {
   return record(v) && v.type === 'ack' && fields(v,['command_id','room_id'],['seq','settings_version']) && (v.invite_id === undefined || typeof v.invite_id === 'string')
+    && (v.share_id===undefined || typeof v.share_id==='string')
+    && (v.share_revision===undefined || Number.isSafeInteger(v.share_revision))
 }
 export interface Change {
   seq: number; actor_name: string; target_name: string; action: string; capability?: string

@@ -4,15 +4,31 @@ import { useAccountStore } from '../auth/account'
 import { message, record } from '../media/api'
 import { useRoomAnnotations } from './useRoomAnnotations'
 import { usePeerPlayback } from './usePeerPlayback'
+import { useRoomCall } from './useRoomCall'
+import { useRoomScreen } from './useRoomScreen'
+import { useRoomVideo } from './useRoomVideo'
 import { useRoomVoice } from './useRoomVoice'
 import { useRoomChat } from './useRoomChat'
-import { commandAttempt, isAck, isSnapshot, request, RoomError, type Ack, type Snapshot } from './api'
+import {
+  commandAttempt,
+  isAck,
+  isScreenShareChangedEvent,
+  isSnapshot,
+  request,
+  RoomError,
+  type Ack,
+  type Snapshot,
+} from './api'
 
 export function useRoomSession(id: string) {
   const account = useAccountStore()
   const router = useRouter()
   const snapshot = ref<Snapshot>()
-  const voice = useRoomVoice(id,snapshot,()=>account.user?.id)
+  const call = useRoomCall(id,snapshot,()=>account.user?.id)
+  const voice = useRoomVoice(id,snapshot,()=>account.user?.id,call)
+  const video = useRoomVideo(snapshot,()=>account.user?.id,call)
+  const screen = useRoomScreen(snapshot,()=>account.user?.id,call,(command, allowed) =>
+    send(command.type,command,undefined,{waitForIdle:true,allowed}))
   const connection = ref('正在连接')
   const error = ref('')
   const managementSeq = ref(0)
@@ -104,6 +120,7 @@ export function useRoomSession(id: string) {
   }
   let delay = 600
   let pending: { id: string; resolve: (ack: Ack) => void; reject: (err: Error) => void } | undefined
+  const pendingWaiters = new Set<() => void>()
   function schedule() {
     if (life.signal.aborted || terminal || snapshot.value?.status === 'ended') return
     connection.value = '正在重连'
@@ -152,6 +169,11 @@ export function useRoomSession(id: string) {
           if (frame.type === 'annotation.pointer' || frame.type === 'annotation.preview' || frame.type === 'annotation.cancel') { annotations.receive(frame); return }
           if (typeof frame.type === 'string' && (frame.type.startsWith('member.') || frame.type === 'room.owner.transfer')) annotations.previews.value = []
           if (chat.receipt(frame)) return
+          if (frame.type === 'screen_share.changed') {
+            if (!isScreenShareChangedEvent(frame)) throw new Error('屏幕共享事件格式有误')
+            screen.acceptEvent(frame)
+            return
+          }
           annotations.event(frame)
           chat.event(frame)
           if(frame.type==='note.shares.changed')shareRevision.value++
@@ -188,7 +210,23 @@ export function useRoomSession(id: string) {
       else schedule()
     }
   }
-  async function send(type: string, payload: object = {}, commandId?: string) {
+  function waitForPending() {
+    return new Promise<void>(resolve => pendingWaiters.add(resolve))
+  }
+  async function send(
+    type: string,
+    payload: object = {},
+    commandId?: string,
+    options?: { waitForIdle?: boolean; allowed?: () => boolean },
+  ) {
+    if (options?.waitForIdle) {
+      while (pending) {
+        if (options.allowed && !options.allowed()) throw new DOMException('屏幕共享操作已取消','AbortError')
+        if (socket?.readyState !== WebSocket.OPEN) throw new Error('请等待房间重新连接')
+        await waitForPending()
+      }
+      if (options.allowed && !options.allowed()) throw new DOMException('屏幕共享操作已取消','AbortError')
+    }
     if (pending || socket?.readyState !== WebSocket.OPEN) throw new Error('请等待房间重新连接')
     const ws = socket
     const command = commandId ? {...payload,type,command_id:commandId} : attempt.prepare(id,{...payload,type})
@@ -201,7 +239,7 @@ export function useRoomSession(id: string) {
         ws.send(JSON.stringify(command))
       })
     } catch (cause) {
-      if ((type.startsWith('annotation.') || type.startsWith('playback.') || ['room.media.change','room.end','member.leave','room.owner.transfer','member.chat.mute','member.chat.unmute','capability.request.create','capability.request.cancel','capability.request.decide','chat.question.set_status'].includes(type)) && !life.signal.aborted
+      if ((type.startsWith('annotation.') || type.startsWith('playback.') || type.startsWith('screen_share.') || ['room.media.change','room.end','member.leave','room.owner.transfer','member.chat.mute','member.chat.unmute','member.capability.grant','member.capability.revoke','capability.request.create','capability.request.cancel','capability.request.decide','chat.question.set_status'].includes(type)) && !life.signal.aborted
         && !(cause instanceof RoomError && cause.status < 500)) {
         try {
           const receipt = await request('/rooms/' + id + '/commands/' + command.command_id, life.signal)
@@ -210,7 +248,12 @@ export function useRoomSession(id: string) {
       }
       if (type.startsWith('playback.')) attempt.clear()
       throw cause
-    } finally { clearTimeout(timer); pending = undefined }
+    } finally {
+      clearTimeout(timer)
+      pending = undefined
+      for (const wake of pendingWaiters) wake()
+      pendingWaiters.clear()
+    }
   }
   // Keep the latest unsent seek within each consecutive group of drags.
   type Intent = { kind: string; payload: object; ws: WebSocket; epoch: number; resolve: (seq?: number) => void; reject: (cause: unknown) => void }
@@ -255,5 +298,5 @@ export function useRoomSession(id: string) {
     socket?.close()
     socket = undefined
   })
-  return {snapshot,connection,error,voice,peer,send,control,clock,chat,managementSeq,shareRevision,annotations}
+  return {snapshot,connection,error,call,voice,video,screen,peer,send,control,clock,chat,managementSeq,shareRevision,annotations}
 }
