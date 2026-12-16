@@ -7,7 +7,7 @@ import { shares, readShare, sharedText, type Share } from './sharing'
 import { timecode } from './api'
 
 const Player = defineAsyncComponent(() => import('../media/RoomPlayer.vue'))
-const props = defineProps<{ roomId?: string; revision?: number; startExpanded?: boolean; embedded?: boolean }>()
+const props = defineProps<{ roomId?: string; revision?: number; startExpanded?: boolean; embedded?: boolean; workspaceMode?: boolean }>()
 
 const expanded = ref(!!props.startExpanded)
 const list = ref<Share[]>([])
@@ -188,7 +188,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <section class="share-shelf" :class="{ open: expanded, embedded: props.embedded }">
+  <section class="share-shelf" :class="{ open: expanded, embedded: props.embedded, 'workspace-mode': props.workspaceMode }">
     <header class="share-head">
       <AppButton
         variant="bare"
@@ -352,6 +352,21 @@ onUnmounted(() => {
   background:color-mix(in srgb,var(--surface) 68%,transparent);
 }
 .share-shelf.embedded { padding-top:6px; border-top:1px solid var(--divider); }
+.share-shelf.workspace-mode { padding-top:0; border-top:0; }
+.share-shelf.workspace-mode .share-head { padding: 0 2px 2px; }
+.share-shelf.workspace-mode .share-body { padding: 10px 0 0; border-top: 1px solid color-mix(in srgb, var(--divider) 66%, transparent); }
+.share-shelf.workspace-mode .share-body ul { gap: 9px; }
+.share-shelf.workspace-mode .share-item {
+  padding: 11px 12px;
+  border: 1px solid color-mix(in srgb, var(--divider) 72%, transparent);
+  border-radius: 13px;
+  background: var(--surface);
+}
+.share-shelf.workspace-mode .share-detail {
+  padding: 15px 16px;
+  border-radius: 14px;
+  background: var(--surface);
+}
 .share-head { display:flex; align-items:center; gap:2px; min-width:0; }
 .share-toggle {
   flex:1;

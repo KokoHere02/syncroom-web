@@ -1,17 +1,20 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue'
+import { nextTick, ref, useTemplateRef, watch } from 'vue'
 import AppButton from '../../components/ui/AppButton.vue'
 import { useAccountStore } from '../auth/account'
 import { draftContexts } from '../notes/drafts'
 import NoteEditor from '../notes/NoteEditor.vue'
 import NoteList from '../notes/NoteList.vue'
 
+withDefaults(defineProps<{ showCreate?: boolean }>(), { showCreate: true })
+
 const account = useAccountStore()
 const revision = ref(0)
 const context = ref('personal')
 const composerOpen = ref(false)
 const recovered = ref<{ context: string; label: string }[]>([])
-const editor = ref<InstanceType<typeof NoteEditor>>()
+const editor = useTemplateRef<InstanceType<typeof NoteEditor>>('editor')
+const composerEl = useTemplateRef<HTMLElement>('composerEl')
 
 async function flushNote(id: string) {
   return editor.value?.recordId === id ? editor.value.flushEdit() : true
@@ -20,8 +23,12 @@ async function flushNote(id: string) {
 async function openComposer() {
   composerOpen.value = true
   await nextTick()
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  composerEl.value?.scrollIntoView({ block: 'nearest', behavior: reduceMotion ? 'auto' : 'smooth' })
   editor.value?.focusEditor()
 }
+
+defineExpose({ openComposer })
 
 watch(
   [() => account.user?.id, revision],
@@ -44,6 +51,7 @@ watch(
       v-if="account.user"
       :key="account.user.id"
       workspace
+      :show-create="showCreate"
       :actor="account.user.id"
       :flush-note="flushNote"
       :revision="revision"
@@ -51,7 +59,12 @@ watch(
     />
 
     <Transition name="composer">
-      <section v-if="composerOpen" class="notes-composer" aria-labelledby="workspace-notes-editor-title">
+      <section
+        v-if="composerOpen"
+        ref="composerEl"
+        class="notes-composer"
+        aria-labelledby="workspace-notes-editor-title"
+      >
         <header class="composer-heading">
           <div>
             <h2 id="workspace-notes-editor-title">写私人笔记</h2>
@@ -105,46 +118,60 @@ watch(
   min-width: 0;
   color: var(--text);
 }
+
 .notes-composer {
-  margin-top: 22px;
-  padding-top: 18px;
-  border-top: 1px solid var(--divider);
+  margin-top: 16px;
+  padding: 18px 20px 20px;
+  border: 1px solid var(--ws-border, var(--divider));
+  border-radius: 16px;
+  background: var(--ws-card, var(--surface));
+  box-shadow: var(--ws-shadow, none);
+  scroll-margin-top: 80px;
 }
+
 .composer-heading {
   display: flex;
   align-items: flex-start;
   flex-wrap: wrap;
-  gap: 9px 14px;
+  gap: 10px 14px;
 }
+
 .composer-heading > div {
   flex: 1 1 260px;
   min-width: 0;
 }
+
 .composer-heading h2 {
   margin: 0;
-  font-size: 12px;
-  line-height: 1.5;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 680;
+  line-height: 1.45;
 }
+
 .composer-heading p {
-  margin: 2px 0 0;
+  margin: 3px 0 0;
   color: var(--text-muted);
-  font-size: 9px;
+  font-size: 12px;
   line-height: 1.6;
 }
+
 .privacy-mark {
   display: inline-flex;
   flex: none;
   align-items: center;
   gap: 4px;
   min-height: 24px;
-  padding: 1px 7px;
-  border: 1px solid color-mix(in srgb, var(--ink) 42%, var(--divider));
+  padding: 2px 9px;
+  border: 1px solid color-mix(in srgb, var(--ink) 30%, var(--ws-border, var(--divider)));
   border-radius: 999px;
   color: var(--ink);
-  background: color-mix(in srgb, var(--published-bg) 58%, transparent);
-  font-size: 9px;
+  background: color-mix(in srgb, var(--published-bg) 74%, transparent);
+  font-size: 10.5px;
+  font-weight: 550;
   white-space: nowrap;
 }
+
 .privacy-mark svg {
   width: 11px;
   height: 11px;
@@ -154,60 +181,80 @@ watch(
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+
 .close-composer {
-  min-height: 26px;
-  padding: 2px 7px;
-  border-radius: 5px;
-  font-size: 9px;
+  min-height: 30px;
+  padding: 3px 11px;
+  font-size: 11.5px;
 }
+
 .draft-recovery {
   display: grid;
-  gap: 7px;
-  padding: 12px 0;
-  margin-top: 12px;
-  border-top: 1px solid var(--divider);
-  border-bottom: 1px solid var(--divider);
+  gap: 8px;
+  padding: 12px 14px;
+  margin-top: 14px;
+  border: 1px solid var(--ws-border, var(--divider));
+  border-radius: 12px;
+  background: var(--ws-card-soft, transparent);
 }
+
 .draft-recovery-heading {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 12px;
 }
-.draft-recovery-heading strong { font-size: 10px; }
+
+.draft-recovery-heading strong {
+  color: var(--text);
+  font-size: 12px;
+}
+
 .draft-recovery-heading span {
   flex: none;
   color: var(--text-muted);
-  font: 600 9px/1.4 Consolas, monospace;
+  font: 600 10.5px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
+
 .draft-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: 6px;
 }
+
 .draft-link {
   justify-content: flex-start;
   max-width: 100%;
-  min-height: 28px;
-  padding: 3px 7px;
-  border-radius: 5px;
-  font-size: 9px;
-  font-weight: 500;
+  min-height: 30px;
+  padding: 3px 10px;
+  font-size: 11.5px;
+  font-weight: 550;
   text-align: start;
   overflow-wrap: anywhere;
 }
-.composer-enter-active,
-.composer-leave-active {
-  transition: opacity 140ms ease;
+
+.composer-enter-active {
+  transition: opacity 220ms var(--ease), transform 260ms cubic-bezier(.16, 1, .3, 1);
 }
+
+.composer-leave-active {
+  transition: opacity 140ms ease, transform 140ms ease;
+}
+
 .composer-enter-from,
-.composer-leave-to { opacity: 0; }
+.composer-leave-to {
+  opacity: 0;
+  transform: translateY(6px);
+}
+
 @media (max-width: 520px) {
-  .composer-heading { gap: 7px; }
+  .notes-composer { padding: 15px; }
+  .composer-heading { gap: 8px; }
   .privacy-mark { margin-left: auto; }
   .draft-actions { display: grid; }
   .draft-link { width: 100%; }
 }
+
 @media (prefers-reduced-motion: reduce) {
   .composer-enter-active,
   .composer-leave-active { transition: none; }

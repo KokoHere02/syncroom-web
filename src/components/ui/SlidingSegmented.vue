@@ -1,0 +1,157 @@
+<script setup lang="ts">
+import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+
+export interface SegmentOption {
+  value: string
+  label: string
+}
+
+const props = defineProps<{
+  modelValue: string
+  options: readonly SegmentOption[]
+  label: string
+}>()
+const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
+
+const root = ref<HTMLElement | null>(null)
+const buttons = ref<HTMLElement[]>([])
+const ready = ref(false)
+const thumbStyle = ref<Record<string, string>>({ opacity: '0' })
+let observer: ResizeObserver | undefined
+
+function measure() {
+  const index = props.options.findIndex(option => option.value === props.modelValue)
+  const button = buttons.value[index]
+  if (!button) return
+  thumbStyle.value = {
+    width: `${button.offsetWidth}px`,
+    height: `${button.offsetHeight}px`,
+    transform: `translate3d(${button.offsetLeft}px, ${button.offsetTop}px, 0)`,
+    opacity: '1',
+  }
+}
+
+function select(value: string) {
+  if (value !== props.modelValue) emit('update:modelValue', value)
+}
+
+function handleKeydown(event: KeyboardEvent, index: number) {
+  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+  event.preventDefault()
+  let targetIndex = index
+  if (event.key === 'ArrowLeft') targetIndex = (index - 1 + props.options.length) % props.options.length
+  if (event.key === 'ArrowRight') targetIndex = (index + 1) % props.options.length
+  if (event.key === 'Home') targetIndex = 0
+  if (event.key === 'End') targetIndex = props.options.length - 1
+  select(props.options[targetIndex].value)
+  void nextTick(() => buttons.value[targetIndex]?.focus())
+}
+
+watch(() => props.modelValue, async () => {
+  await nextTick()
+  measure()
+}, { flush: 'post' })
+watch(() => props.options, async () => {
+  await nextTick()
+  measure()
+}, { deep: true, flush: 'post' })
+
+onMounted(() => {
+  requestAnimationFrame(() => {
+    measure()
+    ready.value = true
+  })
+  observer = new ResizeObserver(measure)
+  if (root.value) observer.observe(root.value)
+  window.addEventListener('resize', measure)
+})
+onUnmounted(() => {
+  observer?.disconnect()
+  window.removeEventListener('resize', measure)
+})
+</script>
+
+<template>
+  <div ref="root" class="sliding-segments" role="tablist" :aria-label="label">
+    <span class="segment-thumb" :class="{ 'is-ready': ready }" :style="thumbStyle" aria-hidden="true"></span>
+    <button
+      v-for="(option, index) in options"
+      :key="option.value"
+      ref="buttons"
+      type="button"
+      role="tab"
+      class="segment-button"
+      :class="{ 'is-selected': modelValue === option.value }"
+      :aria-selected="modelValue === option.value"
+      :tabindex="modelValue === option.value ? 0 : -1"
+      @click="select(option.value)"
+      @keydown="handleKeydown($event, index)"
+    >
+      {{ option.label }}
+    </button>
+  </div>
+</template>
+
+<style scoped>
+.sliding-segments {
+  position: relative;
+  display: inline-grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  isolation: isolate;
+  padding: 3px;
+  border: 1px solid color-mix(in srgb, var(--divider) 74%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--selection) 62%, transparent);
+}
+.segment-thumb {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  border: 1px solid color-mix(in srgb, var(--divider) 72%, transparent);
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow:
+    0 1px 2px light-dark(rgb(15 23 42 / .05), rgb(0 0 0 / .24)),
+    0 6px 14px -10px light-dark(rgb(15 23 42 / .32), rgb(0 0 0 / .72));
+  opacity: 0;
+  pointer-events: none;
+}
+.segment-thumb.is-ready {
+  transition:
+    transform 300ms cubic-bezier(.22, 1.25, .36, 1),
+    width 300ms cubic-bezier(.22, 1.25, .36, 1),
+    height 300ms cubic-bezier(.22, 1.25, .36, 1),
+    opacity 160ms ease;
+}
+.segment-button {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  padding: 0 14px;
+  border-radius: 999px;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 1;
+  white-space: nowrap;
+  transition: color 180ms ease, transform 140ms var(--ease);
+}
+.segment-button.is-selected { color: var(--text); font-weight: 650; }
+.segment-button:active { transform: scale(.97); }
+@media (hover: hover) {
+  .segment-button:not(.is-selected):hover { color: var(--text); }
+}
+@media (pointer: coarse) {
+  .segment-button { min-height: 38px; padding-inline: 15px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .segment-thumb.is-ready,
+  .segment-button { transition: none; }
+}
+</style>
