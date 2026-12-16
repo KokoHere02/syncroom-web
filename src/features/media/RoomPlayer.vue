@@ -2,7 +2,7 @@
 import Artplayer from 'artplayer'
 import { usePreferences } from '../personal/preferences'
 import { useStudyPlayback } from '../personal/useStudyPlayback'
-import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch, watchEffect } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, useSlots, watch, watchEffect } from 'vue'
 import NoteEditor from '../notes/NoteEditor.vue'
 import type { Anchor } from '../notes/api'
 import { captureFrame } from '../notes/frame'
@@ -17,7 +17,7 @@ import { mediaPost, MediaError, message, record, signedUrl, type Video } from '.
 // Renewal and retry are owned here so the player cannot reconnect with an expired URL.
 Artplayer.RECONNECT_TIME_MAX = 0
 
-const props = defineProps<{ studySource?: 'review'; peerUrl?: string; video: Pick<Video,'title'|'version_id'>; review?: boolean; roomId?: string; personalRoom?: string; noteActor?:string; captureNote?: () => {anchor:Anchor;title:string} | undefined; initialMs?: number; marks?: ReadonlyMap<string,Mark>; chatCloseSignal?:number
+const props = defineProps<{ studySource?: 'review'; peerUrl?: string; video: Pick<Video,'title'|'version_id'>; review?: boolean; roomId?: string; personalRoom?: string; noteActor?:string; captureNote?: () => {anchor:Anchor;title:string} | undefined; initialMs?: number; marks?: ReadonlyMap<string,Mark>; chatCloseSignal?:number; screening?:boolean
   sync?: { room: Snapshot; live: boolean; clock: {offset:number;rtt:number}; control:(kind:string,payload?:object)=>Promise<number | undefined> } }>()
 const emit = defineEmits<{
   close: []; notesChanged: []; chatHost: [host: HTMLElement | undefined]; openChat: [];
@@ -31,15 +31,22 @@ const clean = ref(false)
 const theater = ref(false)
 const viewer = ref<HTMLElement>()
 const controls = ref<HTMLElement>()
+const callSlot = ref<HTMLElement>()
 const nativeFull = ref(false)
 const chatTrigger = ref<InstanceType<typeof AppButton>>()
+const slots = useSlots()
 const full = computed(() => theater.value || nativeFull.value)
 const immersive = computed(() => full.value && !!props.sync)
+const hasCall = computed(() => Boolean(slots.call))
 const chatVisible = ref(false)
 const idle = ref(true)
 const holding = ref(false)
 const ratio = ref(16 / 9)
 const controlsHeight = ref(0)
+const callHeight = ref(0)
+const stageBottomClearance = computed(() => full.value
+  ? controlsHeight.value + (hasCall.value ? callHeight.value + 66 : 58)
+  : 0)
 let timeout: number | undefined
 function hideActivity() {
   window.clearTimeout(timeout)
@@ -125,6 +132,14 @@ watchEffect(cleanup => {
   if (!controls.value || !props.roomId) return
   const observer = new ResizeObserver(entries => { controlsHeight.value = entries[0].target.getBoundingClientRect().height })
   observer.observe(controls.value)
+  cleanup(() => observer.disconnect())
+})
+watchEffect(cleanup => {
+  if (!callSlot.value || !props.roomId) return
+  const measure = () => { callHeight.value = callSlot.value?.getBoundingClientRect().height ?? 0 }
+  const observer = new ResizeObserver(measure)
+  observer.observe(callSlot.value)
+  measure()
   cleanup(() => observer.disconnect())
 })
 const error = ref('')
@@ -255,14 +270,15 @@ onUnmounted(() => {
 onUnmounted(() => { lifetime.abort(); clearTimeout(renewal); player?.destroy(); player = undefined })
 </script>
 <template>
-  <section ref="viewer" class="viewer" :class="{ embedded: roomId, clean, theater, immersive, idle, 'chat-open':chatVisible, playing:sync?.room.playback?.playing }"
-    :style="{'--media-ratio':ratio,'--controls-height':controlsHeight+'px'}" aria-label="视频播放"
+  <section ref="viewer" class="viewer" :class="{ embedded: roomId, clean, theater, immersive, idle, screening:!!screening, 'chat-open':chatVisible, playing:sync?.room.playback?.playing }"
+    :style="{'--media-ratio':ratio,'--controls-height':controlsHeight+'px','--call-dock-height':callHeight+'px','--stage-bottom-clearance':stageBottomClearance+'px'}" aria-label="视频播放"
     @pointermove="mouseActivity" @pointerdown.capture="e=>{if(immersive && !idle){holding=true;activity()}}" @focusin="activity">
     <header v-if="!roomId"><h2>{{ video.title }}</h2><AppButton variant="plain" @click="$emit('close')">关闭播放器</AppButton></header>
     <div v-if="roomId" class="ambient-wash"><AmbientBackdrop :media="element"/></div>
     <p v-if="studyFeedback" role="status">{{ studyFeedback }}</p>
     <p v-if="preferences.status.startsWith('仅本次')" role="status">{{ preferences.status }} <AppButton variant="plain" @click="preferences.retry">重试保存</AppButton></p>
     <div class="player-picture">
+      <slot name="stage" :full="full"/>
       <div ref="stage" class="media-stage">
       <div ref="host" class="screen" :inert="!!sync"></div>
       <slot name="annotations" :media="element" :host="host" :actions-host="annotationActionHost" />
@@ -294,11 +310,13 @@ onUnmounted(() => { lifetime.abort(); clearTimeout(renewal); player?.destroy(); 
     <PlaybackControls :menu-host="viewer" :media="element" :picture="stage" :marks="marks" :playback="sync.room.playback" :live="sync.live" :clock="sync.clock"
       :capabilities="sync.room.self.capabilities" :role="sync.room.self.role" :archived="sync.room.status === 'ended'" :seq="sync.room.last_seq" :source-host="sourceHost" :control="sync.control">
       <slot name="picker" :menu-host="viewer" />
+      <template #call><slot v-if="!full" name="call" :full="full"/></template>
       <template #fullscreen>
         <RoomFullscreenButton v-model:theater="theater" :host="host" />
       </template>
     </PlaybackControls>
     </div>
+    <div v-if="full && hasCall" ref="callSlot" class="call-slot"><slot name="call" :full="true" :menu-host="viewer"/></div>
     <RoomFullscreenButton v-if="roomId && !sync" v-model:theater="theater" :host="host" />
     <Transition name="chat-panel">
       <aside v-if="full && chatVisible" id="room-fullscreen-chat" class="fullscreen-chat" data-hold-controls aria-label="全屏讨论">
@@ -313,11 +331,11 @@ onUnmounted(() => { lifetime.abort(); clearTimeout(renewal); player?.destroy(); 
 </template>
 <style scoped>
 .viewer { margin: 24px 0; }
-.viewer.embedded {margin:0;position:relative;overflow:clip;background:var(--canvas);color-scheme:dark;}
+.viewer.embedded {margin:0;position:relative;overflow:clip;background:var(--canvas);color-scheme:dark;container:room-viewer / inline-size;}
 .ambient-wash {position:absolute;inset:0;overflow:clip;pointer-events:none;}
-.viewer.theater,.viewer:fullscreen { position:fixed; inset:0; height:100dvh; z-index:10; background:var(--page-bg); display:flex;flex-direction:column;overflow:clip;overscroll-behavior:contain; }
+.viewer.theater,.viewer:fullscreen { position:fixed; inset:0; height:100dvh; z-index:10; background:var(--page-bg); display:flex;flex-direction:column;overflow:clip;overscroll-behavior:contain;container:room-viewer / inline-size; }
 .player-picture {position:relative;isolation:isolate;min-height:0;}
-.embedded .player-picture {aspect-ratio:16/9;container-type:size;overflow:clip;color-scheme:dark;--drawer-space:min(356px,70cqw);}
+.embedded .player-picture {aspect-ratio:16/9;container-type:size;overflow:clip;color-scheme:dark;--drawer-space:min(356px,70cqw);--screen-dock:clamp(220px,30cqw,360px);--screen-dock-height:calc(var(--screen-dock) * 0.5625);}
 .media-stage {position:relative;}
 .embedded .media-stage {position:absolute;inset:0;margin-inline:auto;width:100%;container-type:size;transform:translateX(0);
   transition:width 380ms var(--panel-ease),transform 380ms var(--panel-ease);}
@@ -337,7 +355,7 @@ onUnmounted(() => { lifetime.abort(); clearTimeout(renewal); player?.destroy(); 
 .viewer:is(:fullscreen,.theater) .screen {aspect-ratio:auto;border-radius:0;}
 .viewer:is(:fullscreen,.theater) > :not(.player-picture) {flex:none;}
 .viewer:is(:fullscreen,.theater) {color-scheme:dark;color:var(--text);background:var(--player-panel-bottom,#182230);}
-.viewer:is(:fullscreen,.theater) .player-picture {container-type:size;overflow:hidden;}
+.viewer:is(:fullscreen,.theater) .player-picture {container-type:size;overflow:hidden;--screen-dock:clamp(220px,30cqw,360px);--screen-dock-height:calc(var(--screen-dock) * 0.5625);}
 .viewer.embedded .screen {
   aspect-ratio:auto;border-radius:0;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);border:0;
   width:min(100%,calc(100cqh * var(--media-ratio)));height:min(100%,calc(100cqw / var(--media-ratio)));
@@ -352,7 +370,7 @@ onUnmounted(() => { lifetime.abort(); clearTimeout(renewal); player?.destroy(); 
 }
 .embedded .bottom-controls {
   color-scheme:dark;background:transparent;border:0;box-shadow:none;backdrop-filter:none;
-  --surface:rgba(3,12,20,.78);--input-bg:rgba(3,12,20,.70);--selection:rgba(20,38,56,.78);--divider:rgba(198,224,246,.16);--glass:rgba(3,12,20,.72);
+  --surface:rgba(3,12,20,.62);--input-bg:rgba(3,12,20,.62);--selection:rgba(20,38,56,.62);--divider:rgba(198,224,246,.16);--glass:rgba(3,12,20,.62);
 }
 .embedded .bottom-controls :deep(.transport) {border:0;background:transparent;}
 .embedded .bottom-controls :deep(.tools),
@@ -361,23 +379,58 @@ onUnmounted(() => { lifetime.abort(); clearTimeout(renewal); player?.destroy(); 
 .embedded .bottom-controls :deep(.icon),
 .embedded .bottom-controls :deep(.fullscreen-button),
 .embedded .bottom-controls :deep(.diagnosis button),
-.embedded .bottom-controls :deep(.options button),
+.embedded .bottom-controls :deep(.options > button),
 .embedded .bottom-controls :deep(.trigger) {
-  border-color:transparent;border-radius:999px;background:rgba(3,12,20,.78);
-  box-shadow:0 7px 22px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.10);
-  backdrop-filter:blur(16px);transition:background-color 160ms,box-shadow 160ms,color 160ms;
+  position:relative;isolation:isolate;border-color:transparent;border-radius:999px;
+  background:var(--media-control-bg);box-shadow:var(--media-control-shadow);
+  backdrop-filter:blur(16px) saturate(125%);transition:box-shadow 160ms,color 160ms;
+}
+.embedded .bottom-controls :deep(.volume-control) {
+  position:relative;isolation:isolate;border-color:transparent;
+  background:var(--media-control-bg);box-shadow:var(--media-control-shadow);
+  backdrop-filter:blur(16px) saturate(125%);
+  transition:width 260ms var(--ease),box-shadow 160ms,color 160ms;
 }
 .embedded .bottom-controls :deep(.time) {
   display:inline-flex;align-items:center;min-height:34px;padding:0 12px;border-radius:999px;
-  background:rgba(3,12,20,.78);box-shadow:0 7px 22px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.10);
-  backdrop-filter:blur(16px);
+  background:var(--media-control-bg);box-shadow:var(--media-control-shadow);color:rgba(244,247,251,.8);
+  backdrop-filter:blur(16px) saturate(125%);
 }
+.embedded .bottom-controls :deep(.time b) {color:#fff;}
 .embedded .bottom-controls :deep(.icon:is(:hover,:focus-visible)),
 .embedded .bottom-controls :deep(.fullscreen-button:is(:hover,:focus-visible)),
 .embedded .bottom-controls :deep(.diagnosis button:is(:hover,:focus-visible)),
-.embedded .bottom-controls :deep(.options button:is(:hover,:focus-visible)),
+.embedded .bottom-controls :deep(.options > button:is(:hover,:focus-visible)),
 .embedded .bottom-controls :deep(.trigger:is(:hover,:focus-visible,[data-state=open])) {
-  background:rgba(17,35,53,.88);box-shadow:0 8px 26px rgba(0,0,0,.48),inset 0 1px 0 rgba(255,255,255,.14);
+  background:var(--media-control-hover-bg);box-shadow:var(--media-control-hover-shadow);
+}
+.embedded .bottom-controls :deep(.volume-control:is(:hover,:focus-within,.open)) {
+  background:var(--media-control-hover-bg);box-shadow:var(--media-control-hover-shadow);
+}
+@media(hover:hover) and (prefers-reduced-motion:no-preference){
+  .embedded .bottom-controls :deep(.icon::before),
+  .embedded .bottom-controls :deep(.fullscreen-button::before),
+  .embedded .bottom-controls :deep(.diagnosis button::before),
+  .embedded .bottom-controls :deep(.options > button::before),
+  .embedded .bottom-controls :deep(.trigger::before),
+  .embedded .bottom-controls :deep(.volume-control::before),
+  .dock-action::before,
+  .annotation-action-slot :deep(.annotation-dock-trigger::before) {
+    content:'';position:absolute;inset:0;z-index:-1;border-radius:inherit;pointer-events:none;opacity:0;
+    background:linear-gradient(110deg,transparent 32%,rgba(255,255,255,.34) 50%,transparent 68%) no-repeat;
+    background-size:250% 100%;background-position:150% 0;
+  }
+  .embedded .bottom-controls :deep(.icon:enabled:hover::before),
+  .embedded .bottom-controls :deep(.fullscreen-button:enabled:hover::before),
+  .embedded .bottom-controls :deep(.diagnosis button:enabled:hover::before),
+  .embedded .bottom-controls :deep(.options > button:enabled:hover::before),
+  .embedded .bottom-controls :deep(.trigger:enabled:hover::before),
+  .embedded .bottom-controls :deep(.volume-control:hover::before),
+  .dock-action:enabled:hover::before,
+  .annotation-action-slot :deep(.annotation-dock-trigger:enabled:hover::before) {
+    opacity:1;animation:media-sheen 620ms var(--ease);
+  }
+  @keyframes media-sheen {from{background-position:150% 0;}to{background-position:-50% 0;}}
 }
 .embedded .player-picture::after {content:'';position:absolute;inset:auto 0 0;height:min(22%,120px);pointer-events:none;background:linear-gradient(to top,var(--player-scrim) 0%,rgba(8,12,18,.16) 55%,transparent 100%);}
 .embedded .media-stage {z-index:0;}
@@ -421,11 +474,15 @@ onUnmounted(() => { lifetime.abort(); clearTimeout(renewal); player?.destroy(); 
 }
 @media(max-width:620px){
   .immersive .bottom-controls {padding-inline:6px;}
+  .embedded .bottom-controls :deep(.reading) {gap:2px;}
 }
 @media(prefers-reduced-motion:reduce){
   .immersive .bottom-controls,.immersive :deep(.diagnosis),.immersive :deep(.permission-note),
   .viewer.embedded:not(.immersive) .bottom-controls {transition:none;}
   .immersive.idle .bottom-controls,.viewer.embedded:not(.immersive).idle .bottom-controls {transform:none;}
+  .embedded .bottom-controls :deep(.volume-control),
+  .embedded .bottom-controls :deep(.volume-slider),
+  .embedded .bottom-controls :deep(.volume-control.open .volume-slider) {transition:none;}
 }
 .viewer :deep(.review-menu) {
   z-index:30;color-scheme:dark;color:var(--text);background:linear-gradient(145deg,rgba(46,55,68,.88),rgba(17,23,34,.90));
@@ -445,13 +502,13 @@ onUnmounted(() => { lifetime.abort(); clearTimeout(renewal); player?.destroy(); 
 .restore-controls {position:absolute;z-index:6;right:8px;top:8px;}
 .video-action-dock {position:absolute;z-index:5;right:10px;bottom:12px;display:flex;align-items:center;gap:6px;padding:3px;border:0;border-radius:0;background:transparent;box-shadow:none;backdrop-filter:none;color-scheme:dark;color:#f4f7fb;transition:opacity 180ms var(--panel-ease),transform 220ms var(--panel-ease),visibility 180ms;}
 .immersive .video-action-dock {bottom:calc(var(--controls-height) + 10px);}
-.dock-action {display:grid;place-items:center;width:34px;min-height:34px;padding:0;border-radius:50%;color:inherit;background:rgba(3,11,18,.78);box-shadow:0 6px 20px rgba(0,0,0,.48),inset 0 1px 0 rgba(255,255,255,.10);backdrop-filter:blur(14px);transition:background-color 150ms,color 150ms,transform 150ms;}
+.dock-action {position:relative;isolation:isolate;display:grid;place-items:center;width:34px;min-height:34px;padding:0;border-radius:50%;color:inherit;background:var(--media-control-bg);box-shadow:var(--media-control-shadow);backdrop-filter:blur(16px) saturate(125%);transition:color 150ms,transform 150ms,box-shadow 160ms;}
 .dock-action svg,.annotation-action-slot :deep(svg) {width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;}
-.dock-action:is(:hover,:focus-visible),[aria-pressed=true].dock-action {background:rgb(255 255 255 / .12);color:#fff;}
+.dock-action:is(:hover,:focus-visible),[aria-pressed=true].dock-action {background:var(--media-control-hover-bg);color:#fff;box-shadow:var(--media-control-hover-shadow);}
 .dock-action:active {transform:scale(.94);}
 .annotation-action-slot {display:contents;}
-.annotation-action-slot :deep(.annotation-dock-trigger) {display:grid;place-items:center;width:34px;min-height:34px;padding:0;border:0;border-radius:50%;background:rgba(3,11,18,.78);color:inherit;box-shadow:0 6px 20px rgba(0,0,0,.48),inset 0 1px 0 rgba(255,255,255,.10);backdrop-filter:blur(14px);}
-.annotation-action-slot :deep(.annotation-dock-trigger:is(:hover,:focus-visible)),.annotation-action-slot :deep(.annotation-dock-trigger[aria-expanded=true]) {background:rgb(255 255 255 / .12);color:#fff;}
+.annotation-action-slot :deep(.annotation-dock-trigger) {position:relative;isolation:isolate;display:grid;place-items:center;width:34px;min-height:34px;padding:0;border:0;border-radius:50%;background:var(--media-control-bg);color:inherit;box-shadow:var(--media-control-shadow);backdrop-filter:blur(16px) saturate(125%);}
+.annotation-action-slot :deep(.annotation-dock-trigger:is(:hover,:focus-visible)),.annotation-action-slot :deep(.annotation-dock-trigger[aria-expanded=true]) {background:var(--media-control-hover-bg);color:#fff;box-shadow:var(--media-control-hover-shadow);}
 .viewer.idle .video-action-dock {opacity:0;visibility:hidden;transform:translateY(5px);pointer-events:none;}
 .viewer.clean .video-action-dock {display:none;}
 .fullscreen-chat {position:absolute;z-index:5;inset:0 0 0 auto;display:grid;grid-template-rows:auto minmax(0,1fr);width:var(--chat-space);min-height:0;overflow:hidden;border:0;border-left:1px solid var(--player-border);border-radius:0;background:radial-gradient(120% 44% at 18% 0%,rgba(172,204,239,.15),transparent 58%),linear-gradient(160deg,var(--player-panel-top),var(--player-panel-bottom));box-shadow:-18px 0 44px rgba(0,0,0,.24),inset 1px 0 0 rgba(255,255,255,.08);backdrop-filter:blur(34px) saturate(142%);color-scheme:dark;transform-origin:right center;will-change:transform,opacity;
@@ -472,7 +529,7 @@ onUnmounted(() => { lifetime.abort(); clearTimeout(renewal); player?.destroy(); 
   .viewer.immersive.chat-open .bottom-controls {right:var(--chat-space);}
   .viewer.immersive:has(> .mark-list.is-open) .player-picture {width:calc(100% - var(--side-panel-space));}
   .viewer.immersive:has(> .mark-list.is-open) .bottom-controls {right:var(--side-panel-space);}
-  .viewer.embedded:not(.immersive):has(> .mark-list.is-open) .media-stage {
+  .viewer.embedded:not(.immersive):not(.screening):has(> .mark-list.is-open) .media-stage {
     width:calc(100% - var(--side-panel-space));
     transform:translateX(calc(-.5 * var(--side-panel-space)));
   }
@@ -529,4 +586,89 @@ button { flex:none; }
 .quick-note-enter-active,.quick-note-leave-active {transition:opacity .26s var(--panel-ease),translate .32s var(--panel-ease);}
 .quick-note-enter-from,.quick-note-leave-to {opacity:0;translate:0 12px;}
 @media(prefers-reduced-motion:reduce){.quick-note-enter-active,.quick-note-leave-active {transition:none;}}
+
+.viewer.embedded.screening:not(.clean) .player-picture .media-stage,
+.viewer.screening:is(:fullscreen,.theater) .player-picture .media-stage {
+  position:absolute;
+  inset:48px auto auto 10px;
+  margin:0;
+  width:clamp(112px,38cqw,210px);
+  height:auto;
+  aspect-ratio:16/9;
+  transform:none;
+  z-index:2;
+  overflow:hidden;
+  border:1px solid rgba(214,230,249,.24);
+  border-radius:12px;
+  background:#07101a;
+  box-shadow:0 16px 36px -18px rgba(0,0,0,.82),inset 0 1px 0 rgba(255,255,255,.1);
+}
+@container (min-width:720px) {
+  .viewer.embedded.screening:not(.clean) .player-picture .media-stage,
+  .viewer.screening:is(:fullscreen,.theater) .player-picture .media-stage {
+    inset:46px 10px auto auto;
+    width:var(--screen-dock,280px);
+  }
+  .viewer.screening .player-picture :deep(.workspace-head) { top:6px; }
+}
+@container (max-width:719.98px) {
+  .viewer.screening .player-picture :deep(.workspace-head) { top:46px; }
+}
+.viewer.embedded.screening:not(.immersive) .stage-title { display:none; }
+.viewer.immersive.screening .stage-title { max-width:none; }
+.viewer.immersive.screening .stage-title strong { display:none; }
+
+.viewer.immersive .call-slot {
+  position:absolute;
+  z-index:4;
+  right:max(12px,env(safe-area-inset-right));
+  bottom:calc(var(--controls-height) + 10px);
+  width:min(360px,calc(100% - 24px));
+  max-height:calc(100% - var(--controls-height) - 24px);
+  overflow:auto;
+  overscroll-behavior:contain;
+  color-scheme:dark;
+  --surface:rgba(3,12,20,.82);
+  --input-bg:rgba(3,12,20,.7);
+  --selection:rgba(20,38,56,.78);
+  --divider:rgba(198,224,246,.16);
+  --glass:rgba(3,12,20,.72);
+  transition:opacity 220ms ease-out,transform 320ms var(--panel-ease),visibility 220ms;
+}
+.viewer.immersive .call-slot :deep(.call-bar) {
+  margin:0;
+  padding:8px;
+  border-color:rgba(198,224,246,.16);
+  border-radius:14px;
+  background:var(--media-control-panel-bg);
+  box-shadow:0 18px 44px -16px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.22);
+  backdrop-filter:blur(24px) saturate(138%);
+}
+.viewer.immersive.idle .call-slot { opacity:0; visibility:hidden; transform:translateY(8px); pointer-events:none; }
+.viewer.clean .call-slot { opacity:0; visibility:hidden; pointer-events:none; }
+.viewer.immersive:has(.call-slot) .video-action-dock {
+  bottom:calc(var(--controls-height) + var(--call-dock-height,0px) + 18px);
+}
+@media(min-width:721px){
+  .viewer.immersive.chat-open .call-slot {
+    right:calc(var(--chat-space) + 12px);
+    width:min(360px,calc(100% - var(--chat-space) - 24px));
+  }
+  .viewer.immersive:has(> .mark-list.is-open) .call-slot {
+    right:calc(var(--side-panel-space) + 12px);
+    width:min(360px,calc(100% - var(--side-panel-space) - 24px));
+  }
+}
+@media(max-width:620px){
+  .viewer.immersive.chat-open .call-slot,
+  .viewer.immersive:has(> .mark-list.is-open) .call-slot {
+    opacity:0;
+    visibility:hidden;
+    pointer-events:none;
+  }
+}
+@media(prefers-reduced-motion:reduce) {
+  .viewer.immersive .call-slot { transition:none; }
+  .viewer.immersive.idle .call-slot { transform:none; }
+}
 </style>

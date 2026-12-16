@@ -4,10 +4,13 @@ import type { LocalVideoTrack, RemoteVideoTrack } from 'livekit-client'
 import AppButton from '../../components/ui/AppButton.vue'
 import type { useRoomScreen } from './useRoomScreen'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   screen:ReturnType<typeof useRoomScreen>
   owner:boolean
-}>()
+  fill?:boolean
+  allowFullscreen?:boolean
+  playerFullscreen?:boolean
+}>(), { fill:false, allowFullscreen:true, playerFullscreen:false })
 const stage = ref<HTMLElement>()
 const video = ref<HTMLVideoElement>()
 const blocked = ref(false)
@@ -85,7 +88,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <section ref="stage" class="screen-stage" aria-label="屏幕共享画面" aria-live="polite">
+  <section ref="stage" class="screen-stage" :class="{ fill, 'player-fullscreen':playerFullscreen }" aria-label="屏幕共享画面" aria-live="polite">
     <video v-if="screen.track.value" ref="video" autoplay playsinline muted :class="{ hidden:muted || screen.reconnecting.value }"/>
     <button v-if="blocked && screen.track.value && !unavailable" type="button" class="play-surface" @click="play">
       <span>点击播放共享画面</span>
@@ -101,7 +104,7 @@ onUnmounted(() => {
     <header>
       <span><i aria-hidden="true"/>屏幕共享 · {{ screen.sharerName.value }}</span>
       <div class="stage-actions">
-        <AppButton v-if="canFullscreen" variant="bare" @click="toggleFullscreen">{{ fullscreen ? '退出全屏' : '全屏' }}</AppButton>
+        <AppButton v-if="allowFullscreen && canFullscreen" variant="bare" @click="toggleFullscreen">{{ fullscreen ? '退出全屏' : '全屏' }}</AppButton>
         <AppButton v-if="owner && !screen.isSelf.value" variant="bare" :disabled="screen.stopRemoteBusy.value" @click="screen.stopRemote()">{{ screen.stopRemoteBusy.value ? '正在结束…' : '结束共享' }}</AppButton>
       </div>
     </header>
@@ -111,12 +114,14 @@ onUnmounted(() => {
 
 <style scoped>
 .screen-stage { position:relative; min-width:0; aspect-ratio:16/9; overflow:hidden; border:1px solid rgba(205,229,250,.2); border-radius:15px; background:#07101a; color:#f3f8fd; box-shadow:0 20px 44px -30px #000,inset 0 1px 0 rgba(255,255,255,.08); }
+.screen-stage.fill { position:absolute; inset:0; width:auto; height:auto; margin:0; aspect-ratio:auto; border:0; border-radius:0; box-shadow:none; pointer-events:auto; }
 video { display:block; width:100%; height:100%; object-fit:contain; background:#07101a; }
 video.hidden { visibility:hidden; }
 header { position:absolute; z-index:3; inset:0 0 auto; display:flex; align-items:center; justify-content:space-between; gap:10px; min-height:42px; padding:7px 10px; background:linear-gradient(rgba(4,11,18,.78),transparent); font-size:12px; }
 header span { display:flex; align-items:center; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 header i { display:inline-block; flex:none; width:7px; height:7px; margin-right:7px; border-radius:50%; background:#8ae4d2; box-shadow:0 0 0 3px rgba(138,228,210,.14); }
 header :deep(button) { flex:none; color:#fff; background:rgba(3,12,20,.62); }
+.screen-stage.fill.player-fullscreen > header { padding-left:48px; }
 .stage-actions { display:flex; flex:none; align-items:center; gap:5px; }
 .screen-wait { position:absolute; z-index:1; inset:0; display:grid; place-content:center; justify-items:center; gap:8px; background:radial-gradient(circle at 50% 36%,rgba(81,132,181,.26),transparent 46%),linear-gradient(145deg,#142536,#07101a); }
 .screen-muted { background:radial-gradient(circle at 50% 36%,rgba(81,132,181,.2),transparent 46%),rgba(7,16,26,.92); }

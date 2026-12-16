@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { usePreferences } from '../personal/preferences'
-import { computed, ref, watch } from 'vue'
-import { PopoverRoot, PopoverTrigger, PopoverPortal, PopoverContent } from 'reka-ui'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { annotationTimecode } from './annotationGeometry'
 import type { Drawing, Mark } from './useRoomAnnotations'
 import AppSelect from '../../components/ui/AppSelect.vue'
@@ -41,7 +40,13 @@ watch(() => props.marks, () => {previewTime.value=undefined})
 const diagnostic = ref(false)
 const error = ref('')
 const bar = ref<HTMLElement>()
+const volumeControl = ref<HTMLElement>()
 const volumePercent = ref(100)
+const volumeOpen = ref(false)
+const volumeHovered = ref(false)
+const volumeFocused = ref(false)
+const volumeExpanded = computed(() => !!props.media && (volumeOpen.value || volumeHovered.value || volumeFocused.value))
+const volumeStyle = computed(() => ({ '--volume': volumePercent.value + '%' }))
 const preferences = usePreferences()
 const running = computed(() => props.playback.playing && !atEnd.value)
 const status = computed(() => props.archived ? '已归档' : state.value)
@@ -109,6 +114,47 @@ function changeVolume(event: Event) {
   applyVolume(props.media, input.valueAsNumber)
   preferences.change({ volume_percent:volumePercent.value })
 }
+function onVolumeEnter(event: PointerEvent) {
+  if (event.pointerType === 'mouse' && props.media) volumeHovered.value = true
+}
+function onVolumeLeave(event: PointerEvent) {
+  if (event.pointerType === 'mouse') volumeHovered.value = false
+}
+function onVolumeFocusIn() {
+  if (props.media) volumeFocused.value = true
+}
+function onVolumeFocusOut(event: FocusEvent) {
+  const next = event.relatedTarget
+  if (!(next instanceof Node) || !volumeControl.value?.contains(next)) volumeFocused.value = false
+}
+function collapseVolume(force = false) {
+  volumeOpen.value = false
+  if (!force) return
+  volumeHovered.value = false
+  volumeFocused.value = false
+  if (volumeControl.value?.contains(document.activeElement) && document.activeElement instanceof HTMLElement) {
+    document.activeElement.blur()
+  }
+}
+function toggleVolume() {
+  if (volumeOpen.value) {
+    collapseVolume(!volumeHovered.value)
+    return
+  }
+  volumeOpen.value = true
+}
+function onVolumeKeydown(event: KeyboardEvent) {
+  if (event.key !== 'Escape' || !volumeExpanded.value) return
+  event.preventDefault()
+  event.stopPropagation()
+  collapseVolume(true)
+}
+function onDocumentPointerDown(event: PointerEvent) {
+  if (!volumeExpanded.value) return
+  const target = event.target
+  if (target instanceof Node && volumeControl.value?.contains(target)) return
+  collapseVolume(true)
+}
 watch(() => props.media, (media, _, onCleanup) => {
   if (!media) return
 
@@ -118,6 +164,8 @@ watch(() => props.media, (media, _, onCleanup) => {
   onCleanup(() => media.removeEventListener('volumechange', syncVolume))
 }, {immediate:true})
 watch(() => allowed('seek'), canSeek => { if (!canSeek) {draft.value=undefined; pendingSeek.value=undefined} })
+onMounted(() => document.addEventListener('pointerdown', onDocumentPointerDown))
+onUnmounted(() => document.removeEventListener('pointerdown', onDocumentPointerDown))
 </script>
 <template>
   <div ref="bar" tabindex="0" class="transport" aria-label="房间播放控制" @keydown="shortcut">
@@ -151,6 +199,16 @@ watch(() => allowed('seek'), canSeek => { if (!canSeek) {draft.value=undefined; 
         <AppButton variant="bare" class="icon" :aria-label="running?'暂停':'播放'" :disabled="!allowed('play_pause')" :title="reason('play_pause') || (running?'暂停':'播放')" @click="toggle">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="running?'M6 4h4v16H6zm8 0h4v16h-4z':'M6 3.5 21 12 6 20.5z'" fill="currentColor"/></svg>
         </AppButton>
+        <div ref="volumeControl" class="volume-control" :class="{ open: volumeExpanded }" role="group" aria-label="本页音量"
+          @pointerenter="onVolumeEnter" @pointerleave="onVolumeLeave" @focusin="onVolumeFocusIn" @focusout="onVolumeFocusOut" @keydown="onVolumeKeydown">
+          <AppButton variant="bare" class="volume-button" aria-label="音量" :title="'本页音量 '+volumePercent+'%'" :aria-expanded="volumeExpanded" :disabled="!media" @click="toggleVolume">
+            <svg v-if="volumePercent" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.2 7.6h2.9L9.4 4.8v10.4L6.1 12.4H3.2z"/><path d="M12.3 7.4a3.7 3.7 0 0 1 0 5.2M14.8 5a7 7 0 0 1 0 10"/></svg>
+            <svg v-else viewBox="0 0 20 20" aria-hidden="true"><path d="M3.2 7.6h2.9L9.4 4.8v10.4L6.1 12.4H3.2z"/><path d="m12.6 8 4 4m0-4-4 4"/></svg>
+          </AppButton>
+          <div class="volume-slider">
+            <input class="volume-range" :style="volumeStyle" :value="volumePercent" @input="changeVolume" aria-label="个人音量" :aria-valuetext="volumePercent+'%'" type="range" min="0" max="100" step="5" :disabled="!media" />
+          </div>
+        </div>
         <span class="time"><b>{{ time(position) }}</b> / {{ time(playback.duration_ms) }}</span>
     <div class="diagnosis">
       <AppButton variant="bare" :aria-expanded="diagnostic" :title="status+' · 同步诊断'" aria-label="同步诊断" @click="diagnostic=!diagnostic"><span class="sync-label">{{ status }} </span>ⓘ</AppButton>
@@ -167,11 +225,7 @@ watch(() => allowed('seek'), canSeek => { if (!canSeek) {draft.value=undefined; 
     </div>
       </div>
       <div class="options">
-        <PopoverRoot><PopoverTrigger class="bare-control icon" aria-label="音量" :title="'本页音量 '+volumePercent+'%'" :disabled="!media">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z" fill="currentColor"/><path :d="volumePercent?'M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14':'m16 9 6 6m0-6-6 6'" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
-        </PopoverTrigger><PopoverPortal :to="menuHost || 'body'" :disabled="!menuHost"><PopoverContent class="room-volume-menu review-menu" side="top" :side-offset="5" aria-label="本机音量">
-          <label class="volume-field">本页音量 <input :value="volumePercent" @input="changeVolume" aria-label="个人音量" :aria-valuetext="volumePercent+'%'" type="range" min="0" max="100" step="5" /><span>{{ volumePercent }}%</span></label>
-        </PopoverContent></PopoverPortal></PopoverRoot>
+        <slot name="call"/>
         <slot/>
         <AppSelect compact dense :menu-host="menuHost" label="房间倍速" :value="String(playback.rate)" :disabled="!allowed('rate')" :title="reason('rate') || '播放倍速'" :options="speeds" @select="v=>submit('rate',{rate:Number(v)})"/>
         <slot name="fullscreen" />
@@ -219,14 +273,59 @@ dt { color:var(--text-muted); } dd { margin:0; text-align:end; overflow-wrap:any
 .timeline:has(.scrubber:disabled) .seek-rail {opacity:.65;}
 .scrubber:disabled { opacity:.65; cursor:default; }
 .tools,.reading,.options { display:flex; align-items:center; }
-.tools { flex-wrap:wrap; gap:4px; }.reading { gap:8px; }.options { margin-left:auto; gap:4px; }
+.tools { flex-wrap:wrap; gap:4px; min-width:0; }.reading { gap:8px; min-width:0; flex-wrap:wrap; row-gap:2px; }.options { margin-left:auto; gap:4px; flex-wrap:wrap; justify-content:flex-end; min-width:0; }
 .icon { display:grid; place-items:center; width:34px; min-height:34px; padding:0; }
 .icon svg { width:17px; height:17px; }
 .time { color:var(--text-muted); font:13px/1.4 Consolas,monospace; white-space:nowrap; }.time b { font-weight:500; color:var(--text); }
-:global(.room-volume-menu) { z-index:20; padding:8px 12px; border:1px solid var(--divider); border-radius:10px; background:var(--surface); color:var(--text); box-shadow:0 8px 24px #0003; font-size:13px; }
-.volume-field { display:flex; align-items:center; gap:8px; }.volume-field input { width:96px; }
-.volume-field span { min-width:4ch; text-align:end; font-variant-numeric:tabular-nums; }
+.volume-control { position:relative; isolation:isolate; display:inline-flex; align-items:center; flex:none; width:34px; height:34px; min-height:34px; border:1px solid transparent; border-radius:999px; color:var(--text); transition:width 260ms var(--ease),background-color 160ms,color 160ms; }
+.volume-control.open { width:130px; }
+.volume-button { display:grid; place-items:center; flex:none; width:34px; min-height:34px; padding:0; border-radius:50%; color:inherit; }
+.volume-button svg { display:block; width:18px; height:18px; flex:none; fill:none; stroke:currentColor; stroke-width:1.65; stroke-linecap:round; stroke-linejoin:round; pointer-events:none; }
+.volume-slider { display:flex; align-items:center; flex:none; width:0; height:100%; overflow:hidden; opacity:0; visibility:hidden; transition:width 260ms var(--ease),opacity 120ms ease,visibility 0s linear 260ms; }
+.volume-control.open .volume-slider { width:96px; opacity:1; visibility:visible; transition:width 260ms var(--ease),opacity 180ms ease 50ms,visibility 0s; }
+.volume-range { appearance:none; width:84px; height:22px; margin:0 6px; background:transparent; color:inherit; cursor:pointer; }
+.volume-range:disabled { cursor:default; opacity:.55; }
+.volume-range::-webkit-slider-runnable-track { height:3px; border-radius:999px; background:linear-gradient(to right,currentColor 0,currentColor var(--volume,100%),rgba(255,255,255,.28) var(--volume,100%),rgba(255,255,255,.28) 100%); }
+.volume-range::-webkit-slider-thumb { appearance:none; width:12px; height:12px; margin-top:-4.5px; border:0; border-radius:50%; background:#fff; box-shadow:0 1px 4px rgba(0,0,0,.45); }
+.volume-range::-moz-range-track { height:3px; border-radius:999px; background:rgba(255,255,255,.28); }
+.volume-range::-moz-range-progress { height:3px; border-radius:999px; background:currentColor; }
+.volume-range::-moz-range-thumb { width:12px; height:12px; border:0; border-radius:50%; background:#fff; box-shadow:0 1px 4px rgba(0,0,0,.45); }
 .transport small { color:var(--text-muted); }
-@media(max-width:620px){ .sync-label{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;} .diagnosis button{padding-inline:5px;} .reading {gap:2px;} .time {font-size:11px;} .options {gap:2px;} }
-@media(pointer:coarse){ .icon,.diagnosis button {min-height:44px;} .scrubber {height:26px;} }
+@media(max-width:620px){ .sync-label{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;} .diagnosis button{padding-inline:5px;} .reading {gap:2px;} .time {font-size:11px;} .options {flex:1 1 100%; gap:2px;} }
+@media(max-width:520px){
+  .options > * {order:4;}
+  .options::after {content:'';order:2;flex:0 0 100%;height:0;}
+  .options > :slotted(.call-bar),.options > :slotted(.fullscreen-button) {order:1;}
+}
+@media(pointer:coarse){
+  .icon,.diagnosis button {min-height:44px;}
+  .volume-control {width:44px;height:44px;min-height:44px;}
+  .volume-control.open {width:140px;}
+  .volume-button {width:44px;min-height:44px;}
+  .scrubber {height:26px;}
+}
+@media(max-width:360px){
+  .volume-control.open {width:118px;}
+  .volume-control.open .volume-slider {width:84px;}
+  .volume-range {width:72px;}
+}
+@media(max-width:360px) and (pointer:coarse){
+  .volume-control.open {width:128px;}
+}
+@media(prefers-reduced-motion:reduce){
+  .volume-control,.volume-slider,.volume-control.open .volume-slider {transition:none;}
+}
+@container room-viewer (max-width:760px){
+  .tools { align-items:flex-start; align-content:flex-start; min-height:74px; }
+  .reading { flex-wrap:nowrap; }
+  .options { flex:1 1 100%; margin-left:0; }
+}
+@container room-viewer (max-width:480px){
+  .reading { flex-wrap:wrap; }
+}
+@media(hover:hover){
+  @container room-viewer (max-width:345px){
+    .tools { min-height:150px; }
+  }
+}
 </style>

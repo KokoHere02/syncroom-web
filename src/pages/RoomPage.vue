@@ -14,9 +14,9 @@ import RoomDeparture from '../features/rooms/RoomDeparture.vue'
 import RoomChat from '../features/rooms/RoomChat.vue'
 import type { ChatAnchor } from '../features/rooms/useRoomChat'
 import RoomCallBar from '../features/rooms/RoomCallBar.vue'
+import RoomCallStatus from '../features/rooms/RoomCallStatus.vue'
 import RoomInfoPopover from '../features/rooms/RoomInfoPopover.vue'
 import RoomMediaStage from '../features/rooms/RoomMediaStage.vue'
-import CameraStrip from '../features/rooms/CameraStrip.vue'
 import MemberActions from '../features/rooms/MemberActions.vue'
 import PermissionHistory from '../features/rooms/PermissionHistory.vue'
 import RoomInvites from '../features/rooms/RoomInvites.vue'
@@ -71,6 +71,11 @@ const id = String(route.params.id)
 const RoomAnnotationTools = defineAsyncComponent(() => import('../features/rooms/RoomAnnotationTools.vue'))
 const { snapshot,connection,error,peer,send,control,clock,chat,managementSeq,shareRevision,annotations,voice,video,screen } = useRoomSession(id)
 const cameras = video.cameras
+const hasShare = computed(() => !!screen.share.value)
+const canShowPlayer = computed(() => {
+  const room = snapshot.value
+  return !!(room?.self.can_watch && room.media_version_id && (!room.peer_source || peer.url.value))
+})
 watch(error, reason => {
   if (reason) toast.push({ tone: 'error', title: '无法进入房间', message: reason, timeout: 8000 })
 })
@@ -291,25 +296,35 @@ async function confirm() {
           <RoomDeparture :room="snapshot" :live="live" :send="send" />
         </div>
       </header>
-      <RoomCallBar v-if="account.user && snapshot.status==='active'" :voice="voice" :video="video" :screen="screen" :room="snapshot" :actor="account.user.id" :live="live" :send="send"/>
       <div ref="desk" class="columns" :class="{ 'annotation-open': annotationPanelOpen }" :style="{ '--watch-width': watchWidth + '%' }">
         <div class="watch-pane">
           <ArchivePlayer v-if="snapshot.status==='ended' && account.user" ref="archive" @notes-changed="notesRevision++" @open-chat="tab='chat'" :note-count="noteCount" :room="snapshot" :actor="account.user.id" @reference="reference" @notes-host="notesHost=$event" @notes-visible="notesDrawerOpen=$event" @chat-host="chatHost=$event"/>
-          <RoomMediaStage v-else :screen="screen" :owner="owner">
-            <RoomPlayer ref="player" :note-actor="account.user?.id" :capture-note="capture" :chat-close-signal="chatCloseSignal" @notes-changed="notesRevision++" @chat-host="chatHost=$event" @open-chat="tab='chat'" @chat-will-open="annotationCloseForSidePanel" @note-will-open="annotationCloseForSidePanel" v-if="snapshot.self.can_watch && snapshot.media_version_id && (!snapshot.peer_source || peer.url.value)" :peer-url="peer.url.value || undefined" :key="snapshot.media_version_id + '/' + snapshot.media_epoch + peer.url.value" :room-id="id" :marks="annotations.shown.value ? annotations.marks.value : undefined" :sync="{room:snapshot,live,clock,control}" :video="{ title:snapshot.title,version_id:snapshot.media_version_id }">
+          <template v-else>
+            <RoomPlayer v-if="canShowPlayer" ref="player" :note-actor="account.user?.id" :capture-note="capture" :chat-close-signal="chatCloseSignal" @notes-changed="notesRevision++" @chat-host="chatHost=$event" @open-chat="tab='chat'" @chat-will-open="annotationCloseForSidePanel" @note-will-open="annotationCloseForSidePanel" :screening="hasShare" :peer-url="peer.url.value || undefined" :key="snapshot.media_version_id + '/' + snapshot.media_epoch + (peer.url.value ?? '')" :room-id="id" :marks="annotations.shown.value ? annotations.marks.value : undefined" :sync="{room:snapshot,live,clock,control}" :video="{ title:snapshot.title,version_id:snapshot.media_version_id ?? '' }">
+              <template #stage="{ full }"><RoomMediaStage :screen="screen" :owner="owner" :cameras="cameras" embedded :fullscreen="full"/></template>
               <template #annotations="{media,host,actionsHost}"><RoomAnnotationTools v-if="account.user" :session="annotations" :note-count="noteCount" :room="snapshot" :actor="account.user.id" :media="media" :host="host" :action-host="actionsHost" :close-signal="annotationCloseSignal" :live="live" :send="send" :locate="locate" @reference="markNote" @notes-host="notesHost=$event" @notes-visible="notesDrawerOpen=$event" @panel-change="annotationPanelChanged" @panel-will-open="annotationWillOpen"/></template>
               <template #picker="{menuHost}"><RoomMediaPicker :change-peer="changePeer" :menu-host="menuHost" v-if="owner && snapshot.status === 'active' && snapshot.media_epoch" :room="snapshot" :live="live" :send="send" /></template>
+              <template #call="{ full, menuHost }"><RoomCallBar v-if="account.user && snapshot.status==='active'" :voice="voice" :video="video" :screen="screen" :room="snapshot" :actor="account.user.id" :live="live" :send="send" :show-status="full" :menu-host="menuHost"/></template>
             </RoomPlayer>
-            <div v-else-if="snapshot.peer_source" class="unavailable peer-wait"><strong role="status">{{ peer.status.value }}</strong>
-              <label v-if="owner && !peer.file.value">恢复供片 · 选择原 MP4 文件<input type="file" accept=".mp4,video/mp4" :disabled="peer.checking.value || !live" @change="restoreFile" /></label>
-              <AppButton v-if="live && !peer.checking.value" variant="plain" @click="peer.retry">重试直连</AppButton>
+            <div v-else class="room-stage-fallback" :class="{ sharing:hasShare }">
+              <RoomMediaStage :screen="screen" :owner="owner" :cameras="cameras"/>
+              <div v-if="snapshot.peer_source" class="unavailable peer-wait"><strong role="status">{{ peer.status.value }}</strong>
+                <label v-if="owner && !peer.file.value">恢复供片 · 选择原 MP4 文件<input type="file" accept=".mp4,video/mp4" :disabled="peer.checking.value || !live" @change="restoreFile" /></label>
+                <AppButton v-if="live && !peer.checking.value" variant="plain" @click="peer.retry">重试直连</AppButton>
+              </div>
+              <div v-else class="unavailable"><strong>当前片源不可观看</strong><p>请联系片源所有者获取观看权，观看授权后可查看画面批注。</p></div>
+              <div v-if="account.user && snapshot.status==='active'" class="room-call-overlay">
+                <RoomCallBar :voice="voice" :video="video" :screen="screen" :room="snapshot" :actor="account.user.id" :live="live" :send="send"/>
+              </div>
             </div>
-            <div v-else class="unavailable"><strong>当前片源不可观看</strong><p>请联系片源所有者获取观看权，观看授权后可查看画面批注。</p></div>
-          </RoomMediaStage>
-          <CameraStrip :cameras="cameras"/>
+          </template>
         </div>
         <div class="watch-meta">
-            <div class="film-caption"><small>{{ snapshot.status==='ended' ? '结束时片源' : '当前片源' }}</small><h2>{{ snapshot.title || '片源不可用' }}</h2></div>
+            <div class="film-caption">
+              <small>{{ snapshot.status==='ended' ? '结束时片源' : '当前片源' }}</small>
+              <h2>{{ snapshot.title || '片源不可用' }}</h2>
+              <RoomCallStatus v-if="account.user && snapshot.status==='active'" :voice="voice" :video="video" :screen="screen" :room="snapshot" :live="live"/>
+            </div>
             <p v-if="snapshot.peer_source && peer.url.value" role="status">{{ peer.status.value }}<template v-if="owner && peer.file.value"> · {{ peer.viewers.value }} 位观众 · 预计上行 {{ (peer.viewers.value * snapshot.peer_source.size_bytes * 0.008 / snapshot.peer_source.duration_ms).toFixed(1) }} Mbps<span v-if="peer.relayBytes.value"> · 中继已发送约 {{ (peer.relayBytes.value / 1e6).toFixed(1) }} MB</span></template></p>
             <RoomMediaPicker :change-peer="changePeer" v-if="(!snapshot.playback || (snapshot.peer_source && !peer.url.value)) && owner && snapshot.status === 'active' && snapshot.media_epoch" :room="snapshot" :live="live" :send="send" />
             <RoomEpisodes v-if="owner && live && snapshot.media_version_id && snapshot.media_epoch && snapshot.status==='active' && typeof route.query.collection==='string'" :collection="route.query.collection" :asset="snapshot.asset_id" :version="snapshot.media_version_id" :epoch="snapshot.media_epoch" :change="changeEpisode"/><div class="meta-tools"><ReportButton compact kind="room" :id="id"/><RoomInfoPopover :id="id" :status="snapshot.status" :member-count="snapshot.members.length" :capacity="snapshot.capacity"/></div>
@@ -449,6 +464,7 @@ aside nav button { font-size:14px; }
 .actions svg { width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:1.7; }
 .film-caption { min-width:0; }
 .film-caption h2 { margin:1px 0; font-size:clamp(18px,1.6vw,25px); color:var(--text); overflow-wrap:anywhere; }
+.film-caption :deep(.call-status) { margin-top:4px; }
 
 .member-panel { display:grid; align-content:start; gap:11px; }
 .member-panel-head { display:flex; align-items:baseline; justify-content:space-between; gap:8px 12px; flex-wrap:wrap; padding-top:4px; }
@@ -572,5 +588,41 @@ aside nav button { font-size:14px; }
 .peer-wait { padding:12px; gap:12px; text-align:center; }
 .peer-wait input { display:block; max-width:100%; margin:6px auto; }
 .unavailable { aspect-ratio:16/9; background:var(--input-bg); display:grid; align-content:center; justify-items:center; border-radius:16px; border:1px solid var(--divider); }
+.room-stage-fallback {
+  position:relative;
+  aspect-ratio:16/9;
+  container-type:size;
+  --screen-dock:clamp(220px,30cqw,360px);
+  --screen-dock-height:calc(var(--screen-dock) * 0.5625);
+  overflow:hidden;
+  border:1px solid var(--divider);
+  border-radius:16px;
+  background:var(--input-bg);
+}
+.room-stage-fallback > .unavailable { position:absolute; inset:0; z-index:0; aspect-ratio:auto; border:0; border-radius:0; }
+.room-stage-fallback.sharing :deep(.stage-screen) { z-index:1; }
+.room-call-overlay {
+  position:absolute;
+  z-index:5;
+  left:max(10px,env(safe-area-inset-left));
+  bottom:10px;
+  max-width:calc(100% - 20px);
+  padding:4px;
+  border:1px solid rgba(255,255,255,.18);
+  border-radius:999px;
+  background:var(--media-control-panel-bg);
+  box-shadow:0 12px 30px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.22);
+  backdrop-filter:blur(18px) saturate(125%);
+}
+@container (min-width:720px) {
+  .room-stage-fallback.sharing > .unavailable {
+    inset:46px 10px auto auto;
+    z-index:2;
+    width:var(--screen-dock);
+    height:var(--screen-dock-height);
+    border:1px solid rgba(214,230,249,.24);
+    border-radius:12px;
+  }
+}
 @media(max-width:1023px){ .columns { display:block; }.divider{display:none}.room-sidebar{contain:none;height:clamp(280px,64dvh,520px);padding:0;margin-top:10px}.room-head{gap:8px}.room-head .row{gap:8px}.room-entry-error{margin-top:28px;padding:22px 18px;border-radius:18px}.entry-error-actions{align-items:stretch}.entry-error-actions > *{flex:1 1 100%;justify-content:center} }
 </style>
