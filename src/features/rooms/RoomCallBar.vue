@@ -4,7 +4,9 @@ import AppButton from '../../components/ui/AppButton.vue'
 import AppPopover from '../../components/ui/AppPopover.vue'
 import AppSelect from '../../components/ui/AppSelect.vue'
 import { message } from '../media/api'
+import RoomCallStatus from './RoomCallStatus.vue'
 import type { Ack, Snapshot } from './api'
+import { useRoomCallStatus } from './useRoomCallStatus'
 import type { useRoomScreen } from './useRoomScreen'
 import type { useRoomVideo } from './useRoomVideo'
 import type { useRoomVoice } from './useRoomVoice'
@@ -17,10 +19,12 @@ const props = defineProps<{
   actor:string
   live:boolean
   send:(type:string,payload:object)=>Promise<Ack>
+  menuHost?:HTMLElement
+  showStatus?:boolean
 }>()
 const {
   phase, notice:voiceNotice, takeover, canSpeak, microphoneOn, capturing, switching,
-  blockedAudio, supportsOutput, preparing, permissionDelayed, input, output, inputs, outputs,
+  blockedAudio, supportsOutput, permissionDelayed, input, output, inputs, outputs,
 } = props.voice
 const {
   state:videoState, notice:videoNotice, cameraOn, cameraAllowed, switching:videoSwitching,
@@ -37,6 +41,7 @@ const narrow = ref(false)
 const requestBusy = ref('')
 let mediaQuery:MediaQueryList | undefined
 const owner = computed(() => props.room.self.role === 'owner')
+const { joined, blockReason } = useRoomCallStatus(props)
 
 const pending = computed(() => {
   const items = props.room.capability_requests?.filter(request =>
@@ -48,40 +53,17 @@ const rejected = computed(() => new Set(
     .filter(request => request.user_id === props.actor && request.state === 'rejected')
     .map(request => request.capability),
 ))
-const secure = window.isSecureContext && !!navigator.mediaDevices
-const blockReason = computed(() => {
-  if (!secure) return '请通过 HTTPS 或本机地址使用通话媒体。'
-  if (!props.live) return '等待房间重新连接。'
-  if (!props.room.voice?.enabled) return '房间媒体尚未启用。'
-  if (props.room.voice.closing) return '上一轮媒体连接正在关闭，请稍候。'
-  if (!props.room.voice.can_join) return '当前房间暂不可加入通话。'
-  return ''
-})
-const joined = computed(() => phase.value === 'joined')
-const statusText = computed(() => {
-  if (screenState.value === 'requesting') return '正在选择屏幕'
-  if (videoState.value === 'requesting') return '正在打开摄像头'
-  if (preparing.value) return '正在准备通话'
-  if (phase.value === 'joining') return '正在加入通话'
-  if (phase.value === 'reconnecting') return '通话重连中'
-  if (phase.value === 'idle') return '尚未加入通话'
-  if (screenState.value === 'starting') return props.screen.permissionReady.value ? '正在发布共享' : '共享权限同步中'
-  if (screenState.value === 'live') return '屏幕共享中'
-  if (screenState.value === 'stopping') return '正在停止共享'
-  if (videoSwitching.value) return '正在切换摄像头'
-  if (screenStopRemoteBusy.value) return '正在结束共享'
-  if (screenLease.value && screenLease.value.state === 'suspended' || props.screen.remoteInterrupted.value) return '共享连接中断'
-  if (screenLease.value && !share.value) return '正在确认共享状态'
-  if (videoState.value === 'starting') return props.video.permissionReady.value ? '正在发布摄像头' : '摄像头权限同步中'
-  if (cameraOn.value) return microphoneOn.value ? '摄像头与麦克风已开' : '摄像头已开'
-  if (microphoneOn.value) return '麦克风已开'
-  return '已加入 · 旁听中'
-})
 const shareByOther = computed(() => !!share.value && !screenIsSelf.value)
-const notices = computed(() => [...new Set([screenNotice.value,videoNotice.value,voiceNotice.value].filter(Boolean))])
 const cameraPending = computed(() => pending.value.has('publish_video'))
 const screenPending = computed(() => pending.value.has('publish_screen'))
 const audioPending = computed(() => pending.value.has('publish_audio'))
+const joinLabel = computed(() => !props.room.voice?.enabled ? '语音未启用' : takeover.value ? '切换到本机' : '加入通话')
+const screenActive = computed(() => screenState.value === 'live' || !!share.value)
+const micLoading = computed(() => capturing.value || switching.value)
+const cameraLoading = computed(() => videoState.value === 'requesting' || videoState.value === 'starting'
+  || videoState.value === 'stopping' || videoSwitching.value)
+const screenLoading = computed(() => screenState.value === 'requesting' || screenState.value === 'starting'
+  || screenState.value === 'stopping' || screenStopRemoteBusy.value)
 const cameraSyncing = computed(() => cameraAllowed.value && joined.value && !props.video.permissionReady.value
   && (videoState.value === 'off' || videoState.value === 'error'))
 const cameraLabel = computed(() => {
@@ -263,24 +245,33 @@ onUnmounted(() => mediaQuery?.removeEventListener('change',updateNarrow))
 </script>
 
 <template>
-  <section class="call-bar" :class="{ live:joined }" aria-label="房间通话与媒体">
+  <section class="call-bar" :class="{ live:joined, floating:showStatus }" aria-label="房间通话与媒体">
+    <RoomCallStatus v-if="showStatus" :voice="voice" :video="video" :screen="screen" :room="room" :live="live"/>
     <div class="call-main">
-      <span class="call-state" role="status"><i :class="{ live:joined }" aria-hidden="true"/>{{ statusText }}</span>
-      <AppButton v-if="phase==='idle'" variant="plain" class="join" :disabled="!!blockReason" @click="voice.join(takeover)">{{ !room.voice?.enabled ? '语音未启用' : takeover ? '切换到本机' : '加入通话' }}</AppButton>
-      <AppButton v-if="blockedAudio" variant="allow" @click="voice.listen()">点此收听</AppButton>
-      <AppButton v-if="joined" variant="plain" class="media-button" :disabled="micDisabled" :aria-pressed="microphoneOn" :aria-label="micLabel" @click="micAction">
-        <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="7" y="2.5" width="6" height="10" rx="3"/><path d="M4.5 9.5a5.5 5.5 0 0 0 11 0M10 15v3m-3 0h6"/></svg>{{ micLabel }}
+      <AppButton v-if="phase==='idle'" variant="plain" class="call-button join" :disabled="!!blockReason" :aria-label="joinLabel" :title="blockReason || joinLabel" @click="voice.join(takeover)">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M18.3 14.1v2.5a1.67 1.67 0 0 1-1.82 1.67 16.49 16.49 0 0 1-7.19-2.56 16.49 16.49 0 0 1-5-5A16.49 16.49 0 0 1 1.73 3.48 1.67 1.67 0 0 1 3.4 1.67h2.5a1.67 1.67 0 0 1 1.67 1.43 10.7 10.7 0 0 0 .58 2.34 1.67 1.67 0 0 1-.38 1.76L6.73 8.27a13.33 13.33 0 0 0 5 5l1.06-1.06a1.67 1.67 0 0 1 1.76-.38 10.7 10.7 0 0 0 2.34.58 1.67 1.67 0 0 1 1.43 1.68Z"/></svg>
+        <span>{{ joinLabel }}</span>
       </AppButton>
-      <AppButton variant="plain" class="media-button" :disabled="cameraDisabled" :aria-pressed="cameraOn" :aria-label="cameraLabel" @click="cameraAction">
-        <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="5" width="11" height="10" rx="2"/><path d="m13 8 5-2v8l-5-2"/></svg>{{ cameraLabel }}
+      <AppButton v-if="blockedAudio" variant="allow" class="call-button listen" aria-label="点此收听" title="点此收听" @click="voice.listen()">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.2 7.6h2.9L9.4 4.8v10.4L6.1 12.4H3.2zM12.3 7.4a3.7 3.7 0 0 1 0 5.2M14.8 5a7 7 0 0 1 0 10"/></svg>
+        <span>点此收听</span>
       </AppButton>
-      <AppButton variant="plain" class="media-button" :disabled="screenDisabled" :aria-pressed="screenState==='live'" :aria-label="screenLabel" @click="screenAction">
-        <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="3" width="16" height="11" rx="2"/><path d="M7 17h6m-3-3v3m-4-9 3 3 4-4"/></svg>{{ screenLabel }}
+      <AppButton v-if="joined" variant="plain" class="call-button media-button" :class="{ pending:audioPending, 'is-loading':micLoading }" :disabled="micDisabled" :aria-pressed="microphoneOn" :aria-label="micLabel" :title="micLabel" @click="micAction">
+        <svg v-if="microphoneOn" viewBox="0 0 20 20" aria-hidden="true"><rect x="8" y="2.5" width="4" height="8" rx="2"/><path d="M5 9.5a5 5 0 0 0 10 0M10 14.5V17m-2.5 0h5"/></svg>
+        <svg v-else viewBox="0 0 20 20" aria-hidden="true"><path d="M8 8v1a2 2 0 0 1-1.1 1.8M8 4.5a2 2 0 0 1 4 0V9a2 2 0 0 1-2.6 1.9M5 9.5a5 5 0 0 0 7.4 4.4M15 9.5a5 5 0 0 1-.4 2M10 14.5V17m-2.5 0h5M3 3l14 14"/></svg>
       </AppButton>
-      <AppPopover v-if="phase!=='idle'" v-model:open="settingsOpen" label="通话与设备设置" side="bottom" :align="narrow ? 'end' : 'start'">
+      <AppButton variant="plain" class="call-button media-button" :class="{ pending:cameraPending, 'is-loading':cameraLoading }" :disabled="cameraDisabled" :aria-pressed="cameraOn" :aria-label="cameraLabel" :title="cameraLabel" @click="cameraAction">
+        <svg v-if="cameraOn" viewBox="0 0 20 20" aria-hidden="true"><rect x="2.2" y="5.2" width="10.6" height="9.6" rx="2"/><path d="m12.8 8.6 5-2.6v8l-5-2.6"/></svg>
+        <svg v-else viewBox="0 0 20 20" aria-hidden="true"><path d="M7.3 5.2h3.5a2 2 0 0 1 2 2v3.4m0 2.2a2 2 0 0 1-2 2H4.2a2 2 0 0 1-2-2V7.2a2 2 0 0 1 1.5-1.94M12.8 8.6l5-2.6v8l-5-2.6M3 3l14 14"/></svg>
+      </AppButton>
+      <AppButton variant="plain" class="call-button media-button" :class="{ pending:screenPending, 'is-loading':screenLoading }" :disabled="screenDisabled" :aria-pressed="screenActive" :aria-label="screenLabel" :title="screenLabel" @click="screenAction">
+        <svg v-if="screenActive" viewBox="0 0 20 20" aria-hidden="true"><rect x="2.2" y="3.4" width="15.6" height="10.2" rx="2"/><path d="M7 16.6h6M10 13.6v3m0-5V8m-2 2 2-2 2 2"/></svg>
+        <svg v-else viewBox="0 0 20 20" aria-hidden="true"><path d="M4.2 3.4h11.6a2 2 0 0 1 2 2v6.2a2 2 0 0 1-2 2h-3.3M10 13.6v3m-3 0h6M3 3l14 14"/></svg>
+      </AppButton>
+      <AppPopover v-if="phase!=='idle'" v-model:open="settingsOpen" label="通话与设备设置" side="top" align="end" :menu-host="menuHost">
         <template #trigger>
-          <AppButton variant="bare" class="settings-trigger" aria-haspopup="dialog">
-            设备设置<i class="settings-chevron" aria-hidden="true"/>
+          <AppButton variant="bare" class="call-button icon-button settings-trigger" aria-haspopup="dialog" aria-label="通话与设备设置" title="设备设置">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5.5h2.7m3.6 0H17M3 10h5.2m4.6 0H17M3 14.5h.7m3.6 0H17"/><circle cx="7.5" cy="5.5" r="1.8"/><circle cx="10.5" cy="10" r="1.8"/><circle cx="5.5" cy="14.5" r="1.8"/></svg>
           </AppButton>
         </template>
         <div class="settings" role="group" aria-label="通话设备">
@@ -300,46 +291,62 @@ onUnmounted(() => mediaQuery?.removeEventListener('change',updateNarrow))
           <AppButton variant="bare" class="leave-button" @click="leaveCall">退出通话</AppButton>
         </div>
       </AppPopover>
-      <AppButton v-if="phase!=='idle' && !narrow" variant="bare" class="leave-quick" @click="leaveCall">退出通话</AppButton>
+      <AppButton v-if="phase!=='idle' && !narrow" variant="bare" class="call-button icon-button leave-quick" aria-label="退出通话" title="退出通话" @click="leaveCall">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M18.3 14.1v2.5a1.67 1.67 0 0 1-1.82 1.67 16.49 16.49 0 0 1-7.19-2.56 16.49 16.49 0 0 1-5-5A16.49 16.49 0 0 1 1.73 3.48 1.67 1.67 0 0 1 3.4 1.67h2.5a1.67 1.67 0 0 1 1.67 1.43 10.7 10.7 0 0 0 .58 2.34 1.67 1.67 0 0 1-.38 1.76L6.73 8.27a13.33 13.33 0 0 0 5 5l1.06-1.06a1.67 1.67 0 0 1 1.76-.38 10.7 10.7 0 0 0 2.34.58 1.67 1.67 0 0 1 1.43 1.68Z"/><path d="M3 3l14 14"/></svg>
+      </AppButton>
     </div>
-    <small v-if="blockReason" class="block-reason" role="status">{{ blockReason }}</small>
-    <small v-if="!screenSupported && room.voice?.enabled" class="block-reason">当前浏览器不支持屏幕共享。</small>
-    <p v-for="item in notices" :key="item" class="notice" role="status">{{ item }}</p>
-    <small v-if="room.voice?.closing" class="block-reason">正在关闭上一轮媒体连接</small>
   </section>
 </template>
 
 <style scoped>
-.call-bar { display:flex; flex-wrap:wrap; align-items:center; gap:7px 10px; margin-block:8px 14px; padding:8px; border:1px solid var(--divider); border-radius:14px; background:color-mix(in srgb,var(--surface) 78%,transparent); box-shadow:inset 0 1px 0 var(--button-highlight); }
-.call-main { display:flex; align-items:center; flex-wrap:wrap; gap:7px; min-width:0; width:100%; }
-.call-state { display:inline-flex; align-items:center; gap:7px; margin-inline-end:2px; color:var(--text); font-size:13px; white-space:nowrap; }
-.call-state i { width:7px; height:7px; border-radius:50%; background:var(--text-muted); }
-.call-state i.live { background:var(--allow-text); box-shadow:0 0 0 3px color-mix(in srgb,var(--allow-text) 12%,transparent); }
-.media-button { display:inline-flex; align-items:center; gap:6px; min-height:34px; color:var(--text-muted); }
-.media-button[aria-pressed=true] { color:var(--allow-text); background:var(--allow-bottom); border-color:var(--allow-edge); }
-.media-button svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
-.join { min-height:36px; }
-.settings-trigger { display:inline-flex; align-items:center; gap:6px; min-height:34px; padding:4px 8px; color:var(--text-muted); }
-.settings-chevron { width:7px; height:7px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:translateY(-2px) rotate(45deg); transition:transform 180ms var(--ease); }
-.settings-trigger[data-state=open] .settings-chevron { transform:translateY(2px) rotate(225deg); }
+.call-bar { display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px; min-width:0; margin:0; color-scheme:dark; }
+.call-bar.floating { flex-direction:column; align-items:stretch; gap:8px; }
+.call-main { display:flex; align-items:center; gap:3px; min-width:0; }
+.call-bar.floating .call-main { flex-wrap:wrap; gap:5px; }
+.call-bar .call-button { position:relative; isolation:isolate; display:inline-flex; align-items:center; justify-content:center; flex:none; width:34px; min-height:34px; padding:0; border:1px solid transparent; border-radius:999px; color:#f4f7fb; background:var(--media-control-bg); box-shadow:var(--media-control-shadow); backdrop-filter:blur(16px) saturate(125%); font-size:12px; font-weight:600; line-height:1.35; transition:color 150ms,transform 150ms,box-shadow 160ms; }
+.call-bar .call-button svg { display:block; width:18px; height:18px; flex:none; fill:none; stroke:currentColor; stroke-width:1.65; stroke-linecap:round; stroke-linejoin:round; pointer-events:none; }
+.call-bar .call-button.join { width:auto; padding:0 12px 0 10px; gap:6px; }
+.call-bar .call-button.listen { width:auto; padding:0 11px 0 9px; gap:6px; }
+.call-bar .call-button.media-button[aria-pressed=true] { color:var(--allow-text); border-color:var(--allow-edge); background:color-mix(in srgb,var(--allow-bottom) 88%,#06121d); }
+.call-bar .call-button.leave-quick { color:var(--danger-text); }
+.call-bar .call-button:disabled { color:rgba(244,247,251,.56); border-color:rgba(255,255,255,.10); background:var(--media-control-disabled-bg); box-shadow:none; }
+.call-bar .call-button.pending::after { content:''; position:absolute; top:4px; right:4px; width:5px; height:5px; border-radius:50%; background:var(--caution-text); box-shadow:0 0 0 1px rgba(3,12,20,.9); }
+.call-bar .call-button[data-state=open] { color:#fff; background:var(--media-control-hover-bg); }
+.call-bar .call-button:not([aria-pressed=true]):is(:hover,:focus-visible):enabled { background:var(--media-control-hover-bg); color:#fff; }
+.call-bar .call-button:active:enabled { transform:scale(.94); }
 .settings { display:grid; gap:12px; min-width:min(248px,calc(100vw - 50px)); }
 .settings label { display:grid; gap:6px; color:var(--text-muted); font-size:12px; }
 .settings :deep(.select-control) { width:100%; }
 .device-note { margin:0; color:var(--text-muted); font-size:12px; line-height:1.5; overflow-wrap:anywhere; }
 .leave-button { justify-self:start; color:var(--danger-text); }
-.leave-quick { min-height:34px; padding:4px 9px; color:var(--danger-text); }
-.block-reason { flex-basis:100%; color:var(--text-muted); font-size:12px; line-height:1.5; }
-.notice { flex-basis:100%; margin:0; color:var(--link); font-size:12px; line-height:1.5; }
-@media(hover:hover) { .settings-trigger:hover { color:var(--text); } }
-@media(pointer:coarse) { .media-button,.settings-trigger,.leave-button,.leave-quick { min-height:44px; } }
-@media(max-width:760px) {
-  .call-bar { align-items:flex-start; }
-  .call-main { gap:6px; }
-  .call-state { flex-basis:100%; }
-  .media-button { flex:1 1 calc(33.33% - 6px); justify-content:center; padding-inline:6px; font-size:12px; }
+@media(hover:hover) {
+  .call-bar .call-button:enabled:hover { box-shadow:var(--media-control-hover-shadow); }
+  .call-bar .call-button.media-button[aria-pressed=true]:enabled:hover { background:color-mix(in srgb,var(--allow-bottom) 94%,#10241f); color:var(--allow-text); }
 }
-@media(max-width:430px) {
-  .media-button { flex-basis:calc(50% - 6px); }
-  .settings-trigger { flex:1; justify-content:center; }
+@media(pointer:coarse) {
+  .call-bar .call-button { width:44px; min-height:44px; }
+  .call-bar .call-button.join,.call-bar .call-button.listen { width:auto; }
+  .leave-button { min-height:44px; }
+}
+@media(max-width:340px) {
+  .call-bar .call-button.join { gap:4px; padding-inline:6px; }
+  .call-bar .call-button.join svg { width:16px; height:16px; }
+}
+@media(prefers-reduced-motion:reduce) {
+  .call-bar .call-button { transition:none; }
+  .call-bar .call-button:active:enabled { transform:none; }
+}
+@media(prefers-reduced-motion:no-preference) {
+  .call-bar .call-button.is-loading svg { animation:call-loading 900ms ease-in-out infinite alternate; }
+  @keyframes call-loading { from { opacity:.45; } to { opacity:1; } }
+}
+@media(hover:hover) and (prefers-reduced-motion:no-preference) {
+  .call-bar .call-button::before {
+    content:''; position:absolute; inset:0; z-index:-1; border-radius:inherit; pointer-events:none; opacity:0;
+    background:linear-gradient(110deg,transparent 32%,rgba(255,255,255,.34) 50%,transparent 68%) no-repeat;
+    background-size:250% 100%; background-position:150% 0;
+  }
+  .call-bar .call-button:enabled:hover::before { opacity:1; animation:call-sheen 620ms var(--ease); }
+  @keyframes call-sheen { from { background-position:150% 0; } to { background-position:-50% 0; } }
 }
 </style>
