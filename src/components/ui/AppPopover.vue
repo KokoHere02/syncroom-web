@@ -8,6 +8,7 @@ withDefaults(defineProps<{
   align?: 'start' | 'center' | 'end'
   modal?: boolean
   menuHost?: HTMLElement
+  contentClass?: string
 }>(), { side: 'bottom', align: 'start', modal: false })
 
 function keepSelectOpen(event: Event) {
@@ -20,7 +21,7 @@ function keepSelectOpen(event: Event) {
   <PopoverRoot v-model:open="open" :modal="modal">
     <PopoverTrigger as-child><slot name="trigger" /></PopoverTrigger>
     <PopoverPortal :to="menuHost || 'body'">
-      <PopoverContent class="app-popover" :aria-label="label" :side="side" :align="align" :side-offset="7"
+      <PopoverContent :class="['app-popover', contentClass]" :aria-label="label" :side="side" :align="align" :side-offset="7"
         :collision-padding="10" @interact-outside="keepSelectOpen">
         <slot />
       </PopoverContent>
