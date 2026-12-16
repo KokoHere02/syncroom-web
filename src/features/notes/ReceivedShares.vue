@@ -329,12 +329,12 @@ onUnmounted(() => {
   display:grid;
   min-width:0;
   color-scheme:light;
-  --surface:light-dark(#fff,#1c2635);
-  --selection:light-dark(#e6effa,#293c55);
-  --divider:light-dark(#cbd4e0,rgba(170,187,210,.19));
-  --text:light-dark(#142332,#eef4fb);
-  --text-muted:light-dark(#53657b,#a9b6c9);
-  --link:light-dark(#225c9c,#96c5ff);
+  --surface:light-dark(#fff,#191b1e);
+  --selection:light-dark(#e6effa,#292c31);
+  --divider:light-dark(#cbd4e0,rgba(190,196,205,.16));
+  --text:light-dark(#142332,#f0f2f5);
+  --text-muted:light-dark(#53657b,#a1a8b3);
+  --link:light-dark(#225c9c,#9dc6ff);
   --error:light-dark(#9b2828,#ffaaa9);
   --allow-top:light-dark(#ebfaf5,#284a42);
   --allow-edge:light-dark(#94c5b4,#487165);

@@ -237,9 +237,9 @@ onUnmounted(() => window.clearTimeout(resultTimer))
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--caution-edge) 50%, var(--divider));
   border-radius: 14px;
-  --surface: light-dark(#fff, #1c2635);
-  --input-bg: light-dark(#fff, #0e131d);
-  --divider: light-dark(#cbd4e0, rgba(170, 187, 210, .19));
+  --surface: light-dark(#fff, #191b1e);
+  --input-bg: light-dark(#fff, #0d0e10);
+  --divider: light-dark(#cbd4e0, rgba(190, 196, 205, .16));
   background:
     linear-gradient(135deg, color-mix(in srgb, var(--surface) 88%, var(--caution-top)), color-mix(in srgb, var(--surface) 94%, transparent));
   box-shadow: inset 0 1px 0 var(--button-highlight), 0 10px 26px -24px var(--button-shadow);

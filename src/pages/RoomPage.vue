@@ -419,10 +419,10 @@ async function confirm() {
   min-height:0;
   height:100%;
   color-scheme:light;
-  --surface:light-dark(#fff,#1c2635);
-  --input-bg:light-dark(#fff,#0e131d);
-  --divider:light-dark(#cbd4e0,rgba(170,187,210,.19));
-  --page-bg:light-dark(#f8fafc,#111722);
+  --surface:light-dark(#fff,#191b1e);
+  --input-bg:light-dark(#fff,#0d0e10);
+  --divider:light-dark(#cbd4e0,rgba(190,196,205,.16));
+  --page-bg:light-dark(#f8fafc,#111213);
 }
 :global(:root[data-theme="dark"]) .room-notes { color-scheme:dark; }
 :global(:root[data-theme="light"]) .room-notes { color-scheme:light; }
