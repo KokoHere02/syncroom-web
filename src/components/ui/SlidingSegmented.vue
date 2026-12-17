@@ -10,6 +10,7 @@ const props = defineProps<{
   modelValue: string
   options: readonly SegmentOption[]
   label: string
+  wrap?: boolean
 }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 
@@ -72,7 +73,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div ref="root" class="sliding-segments" role="tablist" :aria-label="label">
+  <div ref="root" class="sliding-segments" :class="{ 'is-wrap': wrap }" role="tablist" :aria-label="label">
     <span class="segment-thumb" :class="{ 'is-ready': ready }" :style="thumbStyle" aria-hidden="true"></span>
     <button
       v-for="(option, index) in options"
@@ -103,6 +104,16 @@ onUnmounted(() => {
   border: 1px solid color-mix(in srgb, var(--divider) 74%, transparent);
   border-radius: 999px;
   background: color-mix(in srgb, var(--selection) 62%, transparent);
+}
+.sliding-segments.is-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  width: fit-content;
+  max-width: 100%;
+  border-radius: 16px;
+}
+.sliding-segments.is-wrap .segment-button {
+  flex: 1 1 72px;
 }
 .segment-thumb {
   position: absolute;
