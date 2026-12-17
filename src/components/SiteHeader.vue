@@ -1,33 +1,18 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import { ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useAccountStore } from '../features/auth/account'
 import AppButton from './ui/AppButton.vue'
 import AccountIdentity from '../features/auth/AccountIdentity.vue'
+import { useTheme } from '../composables/useTheme'
 
 import { activeDrafts, clearDrafts, draftCount } from '../features/notes/drafts'
 const route = useRoute()
 const router = useRouter()
 const account = useAccountStore()
-const media = window.matchMedia('(prefers-color-scheme: dark)')
-const isDark = ref(media.matches)
+const { isDark, toggleTheme } = useTheme()
 const busy = ref(false)
 const error = ref('')
-
-function applyTheme() {
-  const preference = localStorage.getItem('syncroom-theme')
-  isDark.value = preference ? preference === 'dark' : media.matches
-  document.documentElement.dataset.theme = isDark.value ? 'dark' : 'light'
-}
-function switchTheme() {
-  localStorage.setItem('syncroom-theme', isDark.value ? 'light' : 'dark')
-  applyTheme()
-}
-onMounted(() => {
-  applyTheme()
-  media.addEventListener('change', applyTheme)
-})
-onUnmounted(() => media.removeEventListener('change', applyTheme))
 
 async function signOut() {
   if (busy.value) return
@@ -62,15 +47,14 @@ async function signOut() {
         </template>
       </nav>
       <div class="actions">
-        <AppButton class="theme" variant="bare" :aria-label="isDark ? '切换为浅色' : '切换为深色'" @click="switchTheme">
+        <AppButton class="theme" variant="bare" :aria-label="isDark ? '切换为浅色' : '切换为深色'" @click="toggleTheme">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
             <g v-if="isDark"><circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></g>
             <path v-else d="M20.5 14a8.6 8.6 0 0 1-10.6-11A9 9 0 1 0 20.5 14Z"/>
           </svg>
         </AppButton>
         <template v-if="account.user">
-          <RouterLink v-if="account.user.role === 'admin'" to="/admin/rooms">房间管理</RouterLink>
-          <RouterLink v-if="account.user.role !== 'user'" to="/admin/operations">运营后台</RouterLink>
+          <RouterLink v-if="account.user.role !== 'user'" to="/admin/overview">管理后台</RouterLink>
           <AccountIdentity
             :key="account.user.id"
             :id="account.user.id"

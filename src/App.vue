@@ -1,38 +1,67 @@
 <script setup lang="ts">
-import { RouterView, useRoute, useRouter } from 'vue-router'
 import { onMounted, onUnmounted } from 'vue'
-import { useAccountStore } from './features/auth/account'
-import SiteHeader from './components/SiteHeader.vue'
+import { RouterView, useRoute, useRouter } from 'vue-router'
 import ToastStack from './components/ui/ToastStack.vue'
+import { useTheme } from './composables/useTheme'
+import { useAccountStore } from './features/auth/account'
+
 const account = useAccountStore()
 const route = useRoute()
 const router = useRouter()
+let expiryTimer: ReturnType<typeof setTimeout> | undefined
+
+useTheme()
+
+function redirectExpiredSession() {
+  if (!route.meta.requiresAuth || account.user) return
+  if (route.meta.realm === 'admin') {
+    if (route.name === 'admin-login') return
+    if (route.name === 'admin-forbidden') {
+      void router.replace({ name: 'admin-login' })
+      return
+    }
+    void router.replace({ name: 'admin-login', query: { redirect: route.fullPath } })
+    return
+  }
+  if (route.name === 'login' || route.name === 'register') return
+  void router.replace({ name: 'login', query: { redirect: route.fullPath } })
+}
+
+function scheduleExpiredRedirect() {
+  if (expiryTimer !== undefined) clearTimeout(expiryTimer)
+  expiryTimer = setTimeout(() => {
+    expiryTimer = undefined
+    redirectExpiredSession()
+  }, 0)
+}
+
 async function checkSession() {
   if (document.hidden || !account.user) return
   try {
     await account.restore()
-    if (!account.user && route.meta.login) await router.replace({name:'login',query:{redirect:route.fullPath}})
-  } catch { /* A temporary connection failure leaves the current view available. */ }
+  } catch {
+    return
+  }
+  if (!account.user) scheduleExpiredRedirect()
 }
+
 function requireLogin() {
-  if (route.meta.login) void router.replace({name:'login',query:{redirect:route.fullPath}})
+  scheduleExpiredRedirect()
 }
+
 onMounted(() => {
-  document.addEventListener('visibilitychange',checkSession)
-  window.addEventListener('syncroom-session-expired',requireLogin)
+  document.addEventListener('visibilitychange', checkSession)
+  window.addEventListener('syncroom-session-expired', requireLogin)
 })
+
 onUnmounted(() => {
-  document.removeEventListener('visibilitychange',checkSession)
-  window.removeEventListener('syncroom-session-expired',requireLogin)
+  if (expiryTimer !== undefined) clearTimeout(expiryTimer)
+  document.removeEventListener('visibilitychange', checkSession)
+  window.removeEventListener('syncroom-session-expired', requireLogin)
 })
 </script>
 
 <template>
-  <SiteHeader />
-  <RouterView v-slot="{ Component, route }">
-    <Transition name="page" mode="out-in" appear>
-      <component :is="Component" :key="route.meta.workspace ? 'workspace:' + (account.user?.id || '') : route.meta.login ? (account.user?.id || '') + route.path : route.name === 'invite' || route.name === 'forgot-password' || route.name === 'reset-password' ? route.path : undefined" />
-    </Transition>
-  </RouterView>
+  <RouterView />
   <ToastStack />
 </template>
