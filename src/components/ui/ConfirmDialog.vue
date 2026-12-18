@@ -2,10 +2,10 @@
 import { DialogClose, DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
 import AppButton, { type ButtonVariant } from './AppButton.vue'
 import { watch } from 'vue'
-const props = defineProps<{ open: boolean; title: string; description: string; busy: boolean; confirmLabel?: string; disabled?: boolean; variant?: ButtonVariant; portalTarget?: HTMLElement; size?: 'default' | 'wide' }>()
+const props = defineProps<{ open: boolean; title: string; description: string; busy: boolean; confirmLabel?: string; disabled?: boolean; variant?: ButtonVariant; portalTarget?: HTMLElement; returnFocus?: HTMLElement | null; size?: 'default' | 'wide' }>()
 let trigger: HTMLElement | null = null
 watch(() => props.open, open => {
-  if (open) trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  if (open) trigger = props.returnFocus ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null)
 }, { flush: 'sync' })
 function restoreFocus(event: Event) {
   if (trigger?.isConnected) { event.preventDefault(); trigger.focus() }
