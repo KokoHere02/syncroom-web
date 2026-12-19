@@ -11,6 +11,8 @@ const props = defineProps<{
   options: readonly SegmentOption[]
   label: string
   wrap?: boolean
+  variant?: 'pill' | 'plain'
+  mode?: 'tabs' | 'toggle'
 }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 
@@ -73,18 +75,25 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div ref="root" class="sliding-segments" :class="{ 'is-wrap': wrap }" role="tablist" :aria-label="label">
+  <div
+    ref="root"
+    class="sliding-segments"
+    :class="{ 'is-wrap': wrap, 'is-plain': variant === 'plain' }"
+    :role="mode === 'toggle' ? 'group' : 'tablist'"
+    :aria-label="label"
+  >
     <span class="segment-thumb" :class="{ 'is-ready': ready }" :style="thumbStyle" aria-hidden="true"></span>
     <button
       v-for="(option, index) in options"
       :key="option.value"
       ref="buttons"
       type="button"
-      role="tab"
+      :role="mode === 'toggle' ? undefined : 'tab'"
       class="segment-button"
       :class="{ 'is-selected': modelValue === option.value }"
-      :aria-selected="modelValue === option.value"
-      :tabindex="modelValue === option.value ? 0 : -1"
+      :aria-selected="mode === 'toggle' ? undefined : modelValue === option.value"
+      :aria-pressed="mode === 'toggle' ? modelValue === option.value : undefined"
+      :tabindex="mode === 'toggle' || modelValue === option.value ? 0 : -1"
       @click="select(option.value)"
       @keydown="handleKeydown($event, index)"
     >
@@ -115,6 +124,19 @@ onUnmounted(() => {
 .sliding-segments.is-wrap .segment-button {
   flex: 1 1 72px;
 }
+.sliding-segments.is-plain {
+  gap: 2px;
+  padding: 2px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+}
+.sliding-segments.is-plain .segment-button {
+  min-height: 32px;
+  padding: 0 13px;
+  border-radius: 8px;
+  font-size: 13px;
+}
 .segment-thumb {
   position: absolute;
   top: 0;
@@ -131,10 +153,16 @@ onUnmounted(() => {
 }
 .segment-thumb.is-ready {
   transition:
-    transform 300ms cubic-bezier(.22, 1.25, .36, 1),
-    width 300ms cubic-bezier(.22, 1.25, .36, 1),
-    height 300ms cubic-bezier(.22, 1.25, .36, 1),
+    transform 260ms var(--ease),
+    width 260ms var(--ease),
+    height 260ms var(--ease),
     opacity 160ms ease;
+}
+.sliding-segments.is-plain .segment-thumb {
+  border-color: transparent;
+  border-radius: 8px;
+  background: var(--segment-active-bg, var(--selection));
+  box-shadow: var(--segment-active-shadow, none);
 }
 .segment-button {
   position: relative;
@@ -160,6 +188,7 @@ onUnmounted(() => {
 }
 @media (pointer: coarse) {
   .segment-button { min-height: 38px; padding-inline: 15px; }
+  .sliding-segments.is-plain .segment-button { min-height: 38px; padding-inline: 14px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .segment-thumb.is-ready,
