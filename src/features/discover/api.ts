@@ -44,9 +44,23 @@ export interface CatalogWorkDetail {
   recommendations: CatalogWork[]
 }
 
+export interface FacetOption {
+  value: string
+  count: number
+}
+
+export interface CatalogFacets {
+  genres: FacetOption[]
+  regions: FacetOption[]
+  years: FacetOption[]
+  statuses: FacetOption[]
+  total: number
+}
+
 interface WorkPage {
   items: CatalogWork[]
   more: boolean
+  facets: CatalogFacets
 }
 
 export interface HomeSection {
@@ -85,11 +99,26 @@ function isEpisode(value: unknown): value is CatalogEpisode {
     && ['episode_number', 'duration_ms'].every(key => typeof value[key] === 'number')
 }
 
+function isFacetOptions(value: unknown): value is FacetOption[] {
+  return Array.isArray(value) && value.every(option =>
+    isRecord(option) && typeof option.value === 'string' && typeof option.count === 'number')
+}
+
+function isFacets(value: unknown): value is CatalogFacets {
+  return isRecord(value)
+    && isFacetOptions(value.genres)
+    && isFacetOptions(value.regions)
+    && isFacetOptions(value.years)
+    && isFacetOptions(value.statuses)
+    && typeof value.total === 'number'
+}
+
 function readWorks(value: unknown): WorkPage {
-  if (!isRecord(value) || !Array.isArray(value.items) || !value.items.every(isWork) || typeof value.more !== 'boolean') {
+  if (!isRecord(value) || !Array.isArray(value.items) || !value.items.every(isWork) ||
+    typeof value.more !== 'boolean' || !isFacets(value.facets)) {
     throw new Error('无法读取作品数据')
   }
-  return { items: value.items, more: value.more }
+  return { items: value.items, more: value.more, facets: value.facets }
 }
 
 function emptyWork(): CatalogWork {
