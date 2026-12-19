@@ -85,6 +85,15 @@ const NAVIGATION_GROUPS: readonly NavigationGroup[] = [
         ],
       },
       {
+        label: '目录同步',
+        to: '/admin/catalog/sync',
+        paths: [
+          'M12 3v18',
+          'M5 12h14',
+          'M8 8.5 12 4.5l4 4',
+        ],
+      },
+      {
         label: '合集编排',
         to: '/admin/catalog/collections',
         paths: [

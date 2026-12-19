@@ -800,6 +800,50 @@ export async function fetchOverview(days: 7 | 30, signal: AbortSignal): Promise<
   return parseOverview(value)
 }
 
+export interface CatalogSyncJob {
+  id: string
+  provider: 'tmdb' | 'anilist'
+  workType: string
+  status: 'running' | 'success' | 'failed'
+  pagesDone: number
+  worksUpserted: number
+  errorMessage: string
+  startedAtMs: number
+  finishedAtMs: number
+}
+
+function parseCatalogSyncJob(value: unknown): CatalogSyncJob {
+  const row = requireRecord(value, '同步任务')
+  const provider = requiredString(row, 'provider')
+  const status = requiredString(row, 'status')
+  if (provider !== 'tmdb' && provider !== 'anilist') invalid('同步任务来源')
+  if (status !== 'running' && status !== 'success' && status !== 'failed') invalid('同步任务状态')
+  return {
+    id: requiredString(row, 'id'),
+    provider,
+    workType: requiredString(row, 'work_type'),
+    status,
+    pagesDone: requiredSafeInteger(row, 'pages_done'),
+    worksUpserted: requiredSafeInteger(row, 'works_upserted'),
+    errorMessage: optionalString(row, 'error_message'),
+    startedAtMs: requiredSafeInteger(row, 'started_at_ms'),
+    finishedAtMs: optionalSafeInteger(row, ['finished_at_ms']) ?? 0,
+  }
+}
+
+export async function fetchCatalogSyncJobs(signal: AbortSignal): Promise<CatalogSyncJob[]> {
+  const value = await adminRequest('/admin/catalog-sync', 'GET', undefined, signal)
+  if (!Array.isArray(value)) invalid('同步任务')
+  return value.map(parseCatalogSyncJob)
+}
+
+export async function triggerCatalogSync(
+  input: { provider: 'tmdb' | 'anilist'; type?: 'movie' | 'tv' | 'anime'; pages: number },
+  signal?: AbortSignal,
+): Promise<unknown> {
+  return adminRequest('/admin/catalog-sync', 'POST', input, signal)
+}
+
 export async function fetchUsers(filters: AdminUserFilters, signal: AbortSignal): Promise<AdminCursorPage<AdminUser>> {
   const query = queryString({
     q: filters.q?.trim(),

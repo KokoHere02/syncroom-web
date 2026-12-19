@@ -117,6 +117,12 @@ export const adminRoutes: RouteRecordRaw[] = [
         meta: adminMeta('合集编排'),
       },
       {
+        path: 'catalog/sync',
+        name: 'admin-catalog-sync',
+        component: () => import('../pages/admin/AdminCatalogSyncPage.vue'),
+        meta: adminMeta('目录同步'),
+      },
+      {
         path: 'catalog/collections/:id',
         name: 'admin-collection-editor',
         component: () => import('../pages/admin/AdminCollectionEditorPage.vue'),
