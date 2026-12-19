@@ -124,6 +124,7 @@ export function roleLabel(role: string): string {
     user: '普通用户',
     operator: '运营人员',
     admin: '平台管理员',
+    system: '系统操作',
   }
   return labels[role] ?? (role || '未知角色')
 }
@@ -224,6 +225,7 @@ export function auditResultTone(result: string): AdminTone {
 export function auditActionLabel(action: string): string {
   const normalized = action.toLowerCase()
   const exact: Record<string, string> = {
+    'admin.bootstrap': '初始化管理员',
     'user.disable': '停用用户',
     'user.restore': '恢复用户',
     'user.role': '调整角色',
