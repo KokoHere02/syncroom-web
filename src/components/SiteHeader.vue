@@ -41,6 +41,7 @@ async function signOut() {
         <b>同幕</b><span class="wordmark">Syncroom</span>
       </RouterLink>
       <nav aria-label="主导航">
+        <RouterLink to="/">首页</RouterLink>
         <RouterLink to="/library">片库</RouterLink>
         <template v-if="account.user">
           <RouterLink to="/me/rooms" :class="{ current: route.path.startsWith('/me') }">我的空间</RouterLink>
@@ -72,10 +73,10 @@ async function signOut() {
 
 <style scoped>
 .masthead { border-bottom: 1px solid var(--divider); }
-.bar { min-height: 64px; max-width: 1640px; margin: auto; padding: 0 clamp(16px, 3vw, 48px); display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.bar { min-height: 64px; max-width: 1480px; margin: auto; padding: 0 clamp(16px, 3vw, 48px); display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 nav { display:flex; align-items:center; gap:18px; margin-right: auto; margin-left: 18px; }
 nav a { padding:9px 0; color:var(--text-muted); font-size:14px; text-decoration:none; border-bottom:2px solid transparent; }
-nav a.router-link-active, nav a.current { color:var(--text); border-color:var(--link); font-weight:650; }
+nav a.router-link-exact-active, nav a.current { color:var(--text); border-color:var(--link); font-weight:650; }
 .brand, .actions { display: flex; align-items: center; gap: 9px; }
 .brand, .actions a { color: var(--text); text-decoration: none; }
 .brand b { font-size: 21px; }

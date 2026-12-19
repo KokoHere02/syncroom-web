@@ -26,7 +26,12 @@ export const clientRoutes: RouteRecordRaw[] = [
     component: ClientLayout,
     meta: clientMeta('同幕'),
     children: [
-      { path: '', redirect: '/library', meta: clientMeta('同幕') },
+      {
+        path: '',
+        name: 'home',
+        component: () => import('../pages/HomePage.vue'),
+        meta: clientMeta('同幕'),
+      },
       { path: 'me', redirect: '/me/rooms', meta: clientMeta('我的空间') },
       {
         path: 'collections/:id',
@@ -43,8 +48,14 @@ export const clientRoutes: RouteRecordRaw[] = [
       {
         path: 'library',
         name: 'library',
-        component: () => import('../pages/LibraryPage.vue'),
+        component: () => import('../pages/CatalogIndexPage.vue'),
         meta: clientMeta('片库'),
+      },
+      {
+        path: 'works/:id',
+        name: 'catalog-work',
+        component: () => import('../pages/CatalogWorkPage.vue'),
+        meta: clientMeta('作品资料'),
       },
       {
         path: 'videos/:id',
