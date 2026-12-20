@@ -5,11 +5,11 @@ import type { Note } from './api'
 
 export interface Share {
   id:string; title:string; scope:string; target:string; author:string; created_at_ms:number; position_ms:number
-  body?:string; media_title?:string; media_version_id?:string; source_room?:string
+  body?:string; media_title?:string; playback_resource_id?:string; source_room?:string
 }
 function isShare(v:unknown):v is Share {
   return record(v) && ['id','title','scope','target','author'].every(k=>typeof v[k]==='string')
-    && ['body','media_title','media_version_id','source_room'].every(k=>v[k]===undefined || typeof v[k]==='string')
+    && ['body','media_title','playback_resource_id','source_room'].every(k=>v[k]===undefined || typeof v[k]==='string')
     && Number.isSafeInteger(v.created_at_ms) && Number.isSafeInteger(v.position_ms)
 }
 export async function shares(note:string,room:string,cursor:string,signal:AbortSignal){

@@ -3,13 +3,13 @@ import { useAccountStore } from '../auth/account'
 import { message } from '../media/api'
 import { spaceRequest } from './api'
 
-interface Context { version_id:string; room_id:string; source:string }
+interface Context { playback_resource_id:string; room_id:string; source:string }
 // One instance follows a playback visit across signed URL renewals.
 export function useStudyPlayback(element:Ref<HTMLVideoElement | undefined>, context:()=>Context | undefined) {
   const account = useAccountStore()
   const feedback = ref('')
 
-  watch([()=>account.user?.id,()=>context()?.version_id], ([actor],_,cleanup) => {
+  watch([()=>account.user?.id,()=>context()?.playback_resource_id], ([actor],_,cleanup) => {
     const data = context()
     if (!actor || !data) return
     const id = crypto.randomUUID()

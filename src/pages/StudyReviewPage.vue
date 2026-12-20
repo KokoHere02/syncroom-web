@@ -23,7 +23,7 @@ watch([()=>route.params.id,retry],async (_,__,cleanup)=>{
 <template>
   <main class="personal narrow review-space"><RouterLink :to="{name:'study-history',query:route.query}">返回学习记录</RouterLink>
     <h1>继续复习</h1>
-    <RoomPlayer v-if="item?.version_id && !item.peer" :key="item.id" :video="{title:item.title,version_id:item.version_id}" :personal-room="item.room_id" study-source="review" :initial-ms="item.position_ms" @close="router.push({name:'study-history',query:route.query})"/>
+    <RoomPlayer v-if="item?.playback_resource_id && !item.peer" :key="item.id" :video="{title:item.title,playback_resource_id:item.playback_resource_id}" :personal-room="item.room_id" study-source="review" :initial-ms="item.position_ms" @close="router.push({name:'study-history',query:route.query})"/>
     <p v-else-if="error" role="alert">{{ error }} <button @click="retry++">重试</button></p>
     <p v-else-if="item">当前无法在此播放该版本。</p><p v-else role="status">正在读取…</p>
   </main>

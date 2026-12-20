@@ -290,7 +290,7 @@ function metaLine(video: Video) {
     </p>
 
     <section v-if="playing" ref="playerRegion" class="player-region" tabindex="-1">
-      <RoomPlayer :key="playing.version_id" :video="playing" @close="playing = null" />
+      <RoomPlayer :key="playing.playback_resource_id" :video="playing" @close="playing = null" />
     </section>
     <section v-if="editor" ref="formRegion" class="editor-region" tabindex="-1">
       <VideoEditor :key="editor.id" :video="editor" @saved="saved" @cancel="editor = null" />

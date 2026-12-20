@@ -8,7 +8,7 @@ const {data,error,loading,refresh} = useData(url, value => {
   if (!props.id) return { title:'',description:'',collections:rows(value).map(x=>({ id:str(x,'id'),title:str(x,'title'),description:str(x,'description') })),items:[] }
   const c=object(value)
   return {title:str(c,'title'),description:str(c,'description'),collections:[],items:rows(c.items).map(x=>({
-    number:num(x,'position'), id:x.version_id ? str(x,'asset_id') : '', title:x.version_id ? str(x,'title') : '', version:x.version_id ? str(x,'version_id') : '',
+    number:num(x,'position'), id:x.playback_resource_id ? str(x,'asset_id') : '', title:x.playback_resource_id ? str(x,'title') : '', resource:x.playback_resource_id ? str(x,'playback_resource_id') : '',
   }))}
 })
 const next = computed(() => {

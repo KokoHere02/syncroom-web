@@ -266,7 +266,7 @@ onUnmounted(() => {
                 </p>
                 <p v-if="noteBody(selected)" class="detail-body">{{ noteBody(selected) }}</p>
                 <AppButton
-                  v-if="selected.media_version_id && selected.position_ms >= 0"
+                  v-if="selected.playback_resource_id && selected.position_ms >= 0"
                   variant="plain"
                   class="review-button"
                   :aria-pressed="playing"
@@ -278,10 +278,10 @@ onUnmounted(() => {
                   </svg>
                   {{ playing ? '收起个人复习' : '个人复习 · ' + timecode(selected.position_ms) }}
                 </AppButton>
-                <div v-if="playing && selected.media_version_id" class="review-player">
+                <div v-if="playing && selected.playback_resource_id" class="review-player">
                   <Player
                     :key="selected.id"
-                    :video="{ title: selected.media_title ?? '', version_id: selected.media_version_id }"
+                    :video="{ title: selected.media_title ?? '', playback_resource_id: selected.playback_resource_id }"
                     :personal-room="selected.source_room"
                     :initial-ms="selected.position_ms"
                     @close="playing = false"

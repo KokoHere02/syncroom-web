@@ -3,7 +3,7 @@ import { commandAttempt, request } from '../rooms/api'
 
 export interface Anchor {
   room_id: string
-  media_version_id: string
+  playback_resource_id: string
   media_epoch: number
   position_ms: number
   annotation_id?: string
@@ -42,7 +42,7 @@ export function timecode(ms: number) {
   return (seconds >= 3600 ? Math.floor(seconds / 3600) + ':' : '') + pad(Math.floor(seconds / 60) % 60) + ':' + pad(seconds % 60)
 }
 export function isAnchor(v: unknown): v is Anchor {
-  return record(v) && typeof v.room_id === 'string' && typeof v.media_version_id === 'string'
+  return record(v) && typeof v.room_id === 'string' && typeof v.playback_resource_id === 'string'
     && Number.isSafeInteger(v.media_epoch) && Number.isSafeInteger(v.position_ms)
     && (v.annotation_id === undefined || typeof v.annotation_id === 'string')
 }

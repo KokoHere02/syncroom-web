@@ -31,7 +31,7 @@ export interface Item {
   title: string
   at_ms: number
   position_ms: number
-  version_id?: string
+  playback_resource_id?: string
   room_id?: string
   source?: string
   peer?: boolean
@@ -39,7 +39,7 @@ export interface Item {
 export function isItem(v: unknown): v is Item {
   return record(v) && typeof v.id === 'string' && typeof v.title === 'string'
     && Number.isSafeInteger(v.at_ms) && Number.isSafeInteger(v.position_ms)
-    && ['version_id','room_id','source'].every(k => v[k] === undefined || typeof v[k] === 'string')
+    && ['playback_resource_id','room_id','source'].every(k => v[k] === undefined || typeof v[k] === 'string')
     && (v.peer === undefined || typeof v.peer === 'boolean')
 }
 export function parsePage(v: unknown) {

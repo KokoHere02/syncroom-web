@@ -1,3 +1,5 @@
+import { isPlaybackResource, type PlaybackResource } from '../media/api'
+
 export type WorkType = 'movie' | 'tv' | 'anime'
 
 export interface CatalogWork {
@@ -35,6 +37,7 @@ export interface CatalogEpisode {
   duration_ms: number
   air_date: string
   still_url: string
+  playback_resources?: PlaybackResource[]
 }
 
 export interface CatalogWorkDetail {
@@ -42,6 +45,7 @@ export interface CatalogWorkDetail {
   seasons: CatalogSeason[]
   episodes: CatalogEpisode[]
   recommendations: CatalogWork[]
+  playback_resources: PlaybackResource[]
 }
 
 export interface FacetOption {
@@ -97,6 +101,7 @@ function isEpisode(value: unknown): value is CatalogEpisode {
   return isRecord(value)
     && ['id', 'season_id', 'title', 'overview', 'air_date', 'still_url'].every(key => typeof value[key] === 'string')
     && ['episode_number', 'duration_ms'].every(key => typeof value[key] === 'number')
+    && (value.playback_resources === undefined || (Array.isArray(value.playback_resources) && value.playback_resources.every(isPlaybackResource)))
 }
 
 function isFacetOptions(value: unknown): value is FacetOption[] {
@@ -142,13 +147,14 @@ function readHome(value: unknown): Home {
 
 function readDetail(value: unknown): CatalogWorkDetail {
   if (!isRecord(value) || !isWork(value.work)) throw new Error('无法读取作品详情')
-  const seasons = Array.isArray(value.seasons) && value.seasons.every(isSeason) ? value.seasons : []
-  const episodes = Array.isArray(value.episodes) && value.episodes.every(isEpisode) ? value.episodes : []
-  const recommendations = Array.isArray(value.recommendations) && value.recommendations.every(isWork) ? value.recommendations : []
-  if (!Array.isArray(value.seasons) || !Array.isArray(value.episodes) || !Array.isArray(value.recommendations)) {
+  if (!Array.isArray(value.seasons) || !value.seasons.every(isSeason)
+    || !Array.isArray(value.episodes) || !value.episodes.every(isEpisode)
+    || !Array.isArray(value.recommendations) || !value.recommendations.every(isWork)) {
     throw new Error('无法读取作品详情')
   }
-  return { work: value.work, seasons, episodes, recommendations }
+  const resources = value.playback_resources === undefined ? [] : value.playback_resources
+  if (!Array.isArray(resources) || !resources.every(isPlaybackResource)) throw new Error('无法读取作品详情')
+  return { work: value.work, seasons: value.seasons, episodes: value.episodes, recommendations: value.recommendations, playback_resources: resources }
 }
 
 export interface WorkFilter {

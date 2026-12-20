@@ -24,7 +24,7 @@ const props = defineProps<{
   publishAnchor?: (n: Note) => Anchor | undefined
   publish?: (anchor: Anchor, text: string, command: string, mark: string) => Promise<void>
   roomId?: string
-  currentVersion?: string
+  currentResource?: string
   revision?: number
   canJump?: (anchor: Anchor) => boolean
   portalTarget?: HTMLElement
@@ -142,7 +142,7 @@ const viewTabs = [
   { value: 'shared', label: '收到的分享' },
 ]
 const showingShares = computed(() => !!props.workspace && view.value === 'shared')
-const version = computed(() => props.roomId && scope.value === 'current' ? props.currentVersion : undefined)
+const resource = computed(() => props.roomId && scope.value === 'current' ? props.currentResource : undefined)
 const cursor = ref('')
 function updatedTime(timestamp: number) {
   const minutes = Math.floor((Date.now() - timestamp) / 60000)
@@ -161,8 +161,8 @@ const retry = ref(0)
 function choices(values: Option[], label: string) {
   return [{ value: 'all', label }, ...values.map(v => ({ value: v.id, label: v.label }))]
 }
-watch([query, room, asset, scope, version, () => props.revision], () => { cursor.value = '' }, { flush: 'sync' })
-watch([query, room, asset, scope, version, cursor, () => props.revision, retry], (_, __, cleanup) => {
+watch([query, room, asset, scope, resource, () => props.revision], () => { cursor.value = '' }, { flush: 'sync' })
+watch([query, room, asset, scope, resource, cursor, () => props.revision, retry], (_, __, cleanup) => {
   const ctrl = new AbortController()
   const before = cursor.value
   loading.value = true; error.value = ''; next.value = ''
@@ -175,7 +175,7 @@ watch([query, room, asset, scope, version, cursor, () => props.revision, retry],
       cursor: before,
     })
     if (props.roomId) filter.set('count_room_id', props.roomId)
-    if (version.value) filter.set('media_version_id', version.value)
+    if (resource.value) filter.set('playback_resource_id', resource.value)
     try {
       const page = await notes(filter, ctrl.signal)
       ctrl.signal.throwIfAborted()
@@ -255,7 +255,7 @@ watch([query, room, asset, scope, version, cursor, () => props.revision, retry],
         <input v-model="query" type="search" aria-label="搜索笔记" placeholder="搜索标题或正文">
       </label>
       <AppSelect v-if="!roomId" compact :value="room" :options="choices(rooms, '全部房间')" label="筛选房间" @select="room = $event" />
-      <AppSelect v-if="roomId && currentVersion" compact :value="scope" :menu-host="portalTarget" :options="[{ value: 'current', label: '当前视频' }, { value: 'all', label: '全部视频' }]" label="笔记范围" @select="scope = $event" />
+      <AppSelect v-if="roomId && currentResource" compact :value="scope" :menu-host="portalTarget" :options="[{ value: 'current', label: '当前视频' }, { value: 'all', label: '全部视频' }]" label="笔记范围" @select="scope = $event" />
       <AppSelect v-else compact :value="asset" :options="choices(assets, '全部视频')" label="筛选视频" @select="asset = $event" />
     </div>
 
@@ -344,7 +344,7 @@ watch([query, room, asset, scope, version, cursor, () => props.revision, retry],
       <PersonalPlayer
         v-if="reviewing?.anchor"
         :key="reviewing.id"
-        :video="{ title: reviewing.media_title, version_id: reviewing.anchor.media_version_id }"
+        :video="{ title: reviewing.media_title, playback_resource_id: reviewing.anchor.playback_resource_id }"
         :personal-room="reviewing.anchor.room_id"
         :initial-ms="reviewing.anchor.position_ms"
         @close="reviewing = undefined"

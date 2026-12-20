@@ -10,12 +10,13 @@ const Player = defineAsyncComponent(()=>import('../media/RoomPlayer.vue'))
 const props=defineProps<{ item:CatalogItem; review:boolean }>()
 const emit=defineEmits<{ changed:[] }>()
 const {data,error,loading,refresh}=useData(()=>'/media/'+props.item.id+'/versions',v=>rows(v).map(x=>({
-  version_id:str(x,'version_id'), number:num(x,'version_no'), stage:str(x,'lifecycle'), status:str(x,'status'), blocked:x.blocked===true,
+  version_id:str(x,'version_id'), playback_resource_id:str(x,'playback_resource_id'), number:num(x,'version_no'), stage:str(x,'lifecycle'), status:str(x,'status'), blocked:x.blocked===true,
   expected_size_bytes:num(x,'expected_size_bytes'),file_sha256:str(x,'file_sha256'),duration:num(x,'duration_ms'),created:num(x,'created_at_ms'),note:str(x,'review_note'),
 })))
 const open = computed(()=>data.value?.find(x=>['pending','candidate','rejected'].includes(x.stage)&&x.status!=='failed'))
 const {busy,feedback,run}=useMutation()
 const progress=ref(''),preview=ref(''),note=ref(''),action=ref(''),target=ref(''),file=ref<File>()
+const previewItem=computed(()=>data.value?.find(x=>x.version_id===preview.value))
 const controller=new AbortController()
 onBeforeUnmount(()=>controller.abort())
 const labels:Record<string,string>={active:'当前版',history:'历史版',candidate:'候选版',pending:'等待新版审核',rejected:'已退回',cancelled:'已取消',activate:'启用新版',submit:'提交新版审核',reject:'退回新版',publish:'发布新版',cancel:'取消候选版',block:'禁播此版本',ready:'可播放',uploading:'待完成上传',processing:'校验中',failed:'处理失败'}
@@ -53,7 +54,7 @@ function apply(){void run(async()=>{
       </template>
       <template v-if="review && v.stage==='pending'"><AppButton @click="ask(v.version_id,'publish')">发布新版</AppButton><AppButton variant="plain" @click="ask(v.version_id,'reject')">退回新版</AppButton></template>
     </div></li></ul>
-  <Player v-if="preview" :key="preview" :video="{title:item.title,version_id:preview}" :review="review" @close="preview=''"/>
+  <Player v-if="previewItem?.playback_resource_id" :key="previewItem.playback_resource_id" :video="{title:item.title,playback_resource_id:previewItem.playback_resource_id}" :review="review" @close="preview=''"/>
   <p v-if="feedback && !action" role="status">{{ feedback }}</p>
   <ConfirmDialog :open="!!action" :title="labels[action] || '版本操作'" :description="'对《'+item.title+'》的选定版本执行此操作。'" :busy="busy" :disabled="['submit','reject'].includes(action) && !note.trim()" @update:open="action=$event?action:''" @confirm="apply">
     <label>授权来源或处理说明<textarea v-model="note" maxlength="500"/></label><p v-if="feedback" role="status">{{ feedback }}</p>

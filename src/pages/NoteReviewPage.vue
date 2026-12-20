@@ -27,7 +27,7 @@ function saved(id:string,title:string) {
   <h1>{{ item?.title || '笔记复习' }}</h1><p v-if="failure" role="alert">{{ failure }} <AppButton @click="retry++">重试</AppButton></p>
   <p v-else-if="!item" role="status">正在读取笔记…</p>
   <template v-if="item"><p v-if="item.anchor">{{ item.room_name }} · {{ item.media_title }} · {{ timecode(item.anchor.position_ms) }}</p>
-    <RoomPlayer v-if="item.anchor" :key="item.id" :video="{title:item.media_title,version_id:item.anchor.media_version_id}" :personal-room="item.anchor.room_id" :initial-ms="item.anchor.position_ms" @close="router.push('/me/notes')"/>
+    <RoomPlayer v-if="item.anchor" :key="item.id" :video="{title:item.media_title,playback_resource_id:item.anchor.playback_resource_id}" :personal-room="item.anchor.room_id" :initial-ms="item.anchor.position_ms" @close="router.push('/me/notes')"/>
     <NoteEditor v-if="account.user" :key="item.id+account.user.id" :actor="account.user.id" :context="'note/'+item.id" :initial="item" @saved="saved" @deleted="router.replace('/me/notes')"/>
   </template></main></template>
 <style scoped>.review { max-width:1000px; margin:auto; padding:20px clamp(12px,3vw,40px); overflow-wrap:anywhere; }</style>

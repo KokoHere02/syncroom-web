@@ -9,7 +9,7 @@ import AppButton from '../components/ui/AppButton.vue'
 import CreateRoomDialog from '../features/rooms/CreateRoomDialog.vue'
 import { useAccountStore } from '../features/auth/account'
 import { message, publicationLabels } from '../features/media/api'
-import { actionLabels, detail, management, type CatalogItem, type Management } from '../features/media/library'
+import { actionLabels, detail, management, playbackResourceFromCatalog, type CatalogItem, type Management } from '../features/media/library'
 import { annotationTimecode } from '../features/rooms/annotationGeometry'
 import { timecode } from '../features/notes/api'
 import PublicationPanel from '../features/media/PublicationPanel.vue'
@@ -35,6 +35,7 @@ const copyFeedback = ref('')
 const copyFallback = ref('')
 const linkInput = ref<HTMLInputElement>()
 let playbackKey = 0
+const selectedResource = computed(() => item.value ? playbackResourceFromCatalog(item.value) : undefined)
 const loginLink = computed(() => ({ name: 'login', query: { redirect: route.fullPath } }))
 const coverUrl = computed(() => item.value?.has_cover && !coverFailed.value
   ? '/api/v1/media/' + encodeURIComponent(item.value.id) + '/cover' + (review.value ? '?review=1' : '')
@@ -172,7 +173,7 @@ function changed(action: string) {
           <div class="hero-actions">
             <ReportButton v-if="account.user && !review" kind="asset" :id="item.id" :version="item.version_id"/>
             <FavoriteButton v-if="account.user && !review && !isBlocked" :key="account.user.id" :id="item.id"/>
-            <CreateRoomDialog v-if="canCreate" ref="createRoom" :preselected="item">
+            <CreateRoomDialog v-if="canCreate" ref="createRoom" :preselected="selectedResource">
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7" r="3"/><path d="M3 20v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2m3-15a3 3 0 0 1 0 6m3 9v-2a4 4 0 0 0-3-4"/></svg>
               建房共学
             </CreateRoomDialog>
