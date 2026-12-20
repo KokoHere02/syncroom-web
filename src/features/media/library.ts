@@ -1,6 +1,25 @@
-import { isVideo, mediaPost, read, record, type Video } from './api'
+import { isVideo, mediaPost, read, record, type AvailablePlaybackResource, type Video } from './api'
 
 export interface CatalogItem extends Video { provider: string; rights_source?: string; created_at_ms?: number }
+export function playbackResourceFromCatalog(item: CatalogItem): AvailablePlaybackResource {
+  return {
+    id: item.playback_resource_id,
+    kind: 'upload',
+    title: item.title,
+    description: item.description,
+    duration_ms: item.duration_ms,
+    status: item.status,
+    visibility: item.publication_status === 'published' ? 'public' : 'private',
+    rights_status: '',
+    provider: item.provider || 'cos',
+    delivery: 'mp4',
+    revision: item.revision,
+    asset_id: item.id,
+    asset_revision: item.revision,
+    publication_status: item.publication_status,
+    has_cover: item.has_cover,
+  }
+}
 export interface Person { id: string; nickname: string }
 export interface MediaEvent { id: number; action: string; note: string; actor: string; at_ms: number }
 export interface RoomGrant { id: string; name: string }

@@ -12,6 +12,7 @@
   "dependencies": {
     "artplayer": "^5.4.0",
     "hash-wasm": "^4.13.0",
+    "hls.js": "^1.7.5",
     "konva": "^10.13.0",
     "livekit-client": "2.26.2",
     "pinia": "^3.0.4",

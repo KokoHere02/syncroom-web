@@ -64,7 +64,7 @@ watch([() => props.item, () => props.actorId, retry], async ([item, actorId], _,
     signal.throwIfAborted()
     rooms.value = page
     const results = await Promise.allSettled(page.items.slice(0, 4).map(async room => {
-      const annotations = await annotationPreview(room.id, item.version_id, signal)
+      const annotations = await annotationPreview(room.id, item.playback_resource_id, signal)
       return annotations.map(({ id, drawing }) => ({
         id: room.id + '/' + id, room: room.name, positionMs: drawing.at_ms, text: drawing.text || kindLabels[drawing.kind],
         isWarm: drawing.color === '#ffcf40',

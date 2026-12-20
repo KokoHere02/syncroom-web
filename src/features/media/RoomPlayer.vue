@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import Artplayer from 'artplayer'
+import Hls from 'hls.js'
 import { usePreferences } from '../personal/preferences'
 import { useStudyPlayback } from '../personal/useStudyPlayback'
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, useSlots, watch, watchEffect } from 'vue'
@@ -12,12 +13,15 @@ import PlaybackControls from '../rooms/PlaybackControls.vue'
 import type { Mark } from '../rooms/useRoomAnnotations'
 import type { Snapshot } from '../rooms/api'
 import AppButton from '../../components/ui/AppButton.vue'
-import { mediaPost, MediaError, message, record, signedUrl, type Video } from './api'
+import { MediaError, message, playbackSession, providerLabel } from './api'
 
 // Renewal and retry are owned here so the player cannot reconnect with an expired URL.
 Artplayer.RECONNECT_TIME_MAX = 0
 
-const props = defineProps<{ studySource?: 'review'; peerUrl?: string; video: Pick<Video,'title'|'version_id'>; review?: boolean; roomId?: string; personalRoom?: string; noteActor?:string; captureNote?: () => {anchor:Anchor;title:string} | undefined; initialMs?: number; marks?: ReadonlyMap<string,Mark>; chatCloseSignal?:number; screening?:boolean
+type PlayerOption = ConstructorParameters<typeof Artplayer>[0]
+interface PlayerVideo { title: string; playback_resource_id: string }
+
+const props = defineProps<{ studySource?: 'review'; peerUrl?: string; video: PlayerVideo; review?: boolean; roomId?: string; personalRoom?: string; noteActor?:string; captureNote?: () => {anchor:Anchor;title:string} | undefined; initialMs?: number; marks?: ReadonlyMap<string,Mark>; chatCloseSignal?:number; screening?:boolean
   sync?: { room: Snapshot; live: boolean; clock: {offset:number;rtt:number}; control:(kind:string,payload?:object)=>Promise<number | undefined> } }>()
 const emit = defineEmits<{
   close: []; notesChanged: []; chatHost: [host: HTMLElement | undefined]; openChat: [];
@@ -146,7 +150,7 @@ const error = ref('')
 const element = shallowRef<HTMLVideoElement>()
 const preferences = usePreferences()
 const studyFeedback = useStudyPlayback(element,() => props.review ? undefined : ({
-  version_id: props.video.version_id, room_id: props.roomId || props.personalRoom || '',
+  playback_resource_id: props.video.playback_resource_id, room_id: props.roomId || props.personalRoom || '',
   source: props.studySource ?? (props.sync ? 'live' : props.roomId ? 'archive' : props.personalRoom ? 'note' : 'video'),
 }))
 watch([element,() => preferences.settings.volume_percent,()=>preferences.ready], ([video,volume,ready]) => {
@@ -165,10 +169,55 @@ const sourceHost = ref('')
 const busy = ref(false)
 const lifetime = new AbortController()
 let player: Artplayer | undefined
+let hls: Hls | undefined
 let renewal: number | undefined
 let expires = 0
 let position = (props.initialMs ?? 0) / 1000
 let resumePlaying = false
+
+function destroyHls() {
+  hls?.destroy()
+  hls = undefined
+}
+function destroyPlayer() {
+  destroyHls()
+  player?.destroy()
+  player = undefined
+}
+async function requestSession(resourceID: string) {
+  if (props.review) return playbackSession(resourceID, { review: true }, lifetime.signal)
+  if (props.roomId) return playbackSession(resourceID, { room_id: props.roomId }, lifetime.signal)
+  if (props.personalRoom) {
+    try {
+      return await playbackSession(resourceID, {}, lifetime.signal)
+    } catch (cause) {
+      if (!(cause instanceof MediaError) || ![403,404,409].includes(cause.status)) throw cause
+      return playbackSession(resourceID, { personal: true, room_id: props.personalRoom }, lifetime.signal)
+    }
+  }
+  return playbackSession(resourceID, {}, lifetime.signal)
+}
+function attachHls(video: HTMLVideoElement, url: string, art: Artplayer) {
+  if (player !== art) return
+  if (!Hls.isSupported()) {
+    if (!video.canPlayType('application/vnd.apple.mpegurl')) {
+      error.value = '当前浏览器不支持 HLS 视频播放'
+      return
+    }
+    video.src = url
+    return
+  }
+  destroyHls()
+  const instance = new Hls()
+  hls = instance
+  instance.on(Hls.Events.ERROR, (_event, data) => {
+    if (player !== art || !data.fatal) return
+    if (!props.peerUrl && Date.now() >= expires) { void load(); return }
+    error.value = '视频流加载失败，请检查网络后重试'
+  })
+  instance.loadSource(url)
+  instance.attachMedia(video)
+}
 
 async function load() {
   if (busy.value || !host.value) return
@@ -179,29 +228,30 @@ async function load() {
     position = player.currentTime
     resumePlaying = player.playing
     element.value = undefined
-    player.destroy()
-    player = undefined
+    destroyPlayer()
   }
+  expires = 0
   try {
     let url = props.peerUrl
+    let delivery: 'mp4' | 'hls' = 'mp4'
+    let provider = ''
     if (!url) {
-      const context = props.roomId ? '?room_id=' + encodeURIComponent(props.roomId) : props.review ? '?review=1' : ''
-      const path = props.video.version_id + '/playback-url'
-      let data: unknown
-      try { data = await mediaPost(path + context, {}, lifetime.signal) }
-      catch (cause) {
-        if (!props.personalRoom || !(cause instanceof MediaError) || ![403,404,409].includes(cause.status)) throw cause
-        data = await mediaPost(path + '?personal=1&room_id=' + encodeURIComponent(props.personalRoom), {}, lifetime.signal)
-      }
-      url = signedUrl(data)
-      if (!record(data) || typeof data.expires_at_ms !== 'number') throw new Error('无法读取播放授权')
+      const session = await requestSession(props.video.playback_resource_id)
       lifetime.signal.throwIfAborted()
-      expires = data.expires_at_ms
+      url = session.url
+      delivery = session.delivery
+      provider = session.provider
+      expires = session.expires_at_ms
     }
-    sourceHost.value = props.peerUrl ? 'P2P' : new URL(url,location.href).hostname
-    const art = new Artplayer({ container: host.value, url, type: 'mp4', lang: 'zh-cn', fullscreen: !props.roomId, playbackRate: !props.sync, hotkey: !props.sync, mutex: !props.sync && !props.personalRoom,
+    sourceHost.value = props.peerUrl ? 'P2P' : providerLabel(provider)
+    const options: PlayerOption = { container: host.value, url, type: delivery, lang: 'zh-cn', fullscreen: !props.roomId, playbackRate: !props.sync, hotkey: !props.sync, mutex: !props.sync && !props.personalRoom,
       volume: preferences.settings.volume_percent/100,
-      moreVideoAttr: { preload: 'metadata', playsInline: true }, })
+      moreVideoAttr: { preload: 'metadata', playsInline: true }, }
+    if (delivery === 'hls') {
+      options.type = 'm3u8'
+      options.customType = { m3u8: (video, mediaURL, art) => attachHls(video, mediaURL, art) }
+    }
+    const art = new Artplayer(options)
     player = art
     if (props.roomId) {
       art.video.style.objectFit = 'contain'
@@ -230,6 +280,7 @@ async function load() {
     })
     if (!props.peerUrl) renewal = window.setTimeout(() => { void load() }, Math.max(1000, expires - Date.now() - 10000))
   } catch (cause) {
+    if (!props.peerUrl) sourceHost.value = ''
     if (!lifetime.signal.aborted) error.value = props.personalRoom && cause instanceof MediaError && [403,404,409].includes(cause.status) ? '当前无法播放此版本，仍可查看和编辑笔记。' : message(cause)
   } finally {
     busy.value = false
@@ -267,7 +318,7 @@ onUnmounted(() => {
   window.removeEventListener('pointercancel',releasePointer,true)
   window.removeEventListener('keydown',keyActivity,true)
 })
-onUnmounted(() => { lifetime.abort(); clearTimeout(renewal); player?.destroy(); player = undefined })
+onUnmounted(() => { lifetime.abort(); clearTimeout(renewal); destroyPlayer() })
 </script>
 <template>
   <section ref="viewer" class="viewer" :class="{ embedded: roomId, clean, theater, immersive, idle, screening:!!screening, 'chat-open':chatVisible, playing:sync?.room.playback?.playing }"
