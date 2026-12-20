@@ -733,6 +733,7 @@ export async function adminRequest(
   method: 'GET' | 'POST' | 'PATCH' = 'GET',
   body?: object,
   signal?: AbortSignal,
+  timeoutMs = 15000,
 ): Promise<unknown> {
   let response: Response
   try {
@@ -743,7 +744,7 @@ export async function adminRequest(
       headers.set('X-CSRF-Token', await csrfToken(signal))
       if (body) headers.set('Content-Type', 'application/json')
     }
-    const timeout = AbortSignal.timeout(15000)
+    const timeout = AbortSignal.timeout(Math.max(1000, timeoutMs))
     response = await fetch('/api/v1' + path, {
       method,
       headers,

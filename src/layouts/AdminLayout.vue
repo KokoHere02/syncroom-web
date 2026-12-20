@@ -58,6 +58,16 @@ const NAVIGATION_GROUPS: readonly NavigationGroup[] = [
         ],
       },
       {
+        label: '片源与线路',
+        to: '/admin/playback-cms',
+        paths: [
+          'M4 5h16v14H4z',
+          'M8 9h8',
+          'M8 13h5',
+          'M17.5 9v.01',
+        ],
+      },
+      {
         label: '举报受理',
         to: '/admin/reports',
         paths: [
