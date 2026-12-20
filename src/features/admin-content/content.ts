@@ -4,6 +4,7 @@ import { publicationLabels, type Publication } from '../media/api'
 export interface PendingVersion {
   assetId: string
   versionId: string
+  playbackResourceId: string
   title: string
   versionNo: number
   note: string
@@ -17,6 +18,7 @@ export interface PendingVersion {
 
 export interface AssetVersion {
   versionId: string
+  playbackResourceId: string
   versionNo: number
   lifecycle: string
   status: string
@@ -50,6 +52,7 @@ export async function pendingVersions(signal?: AbortSignal): Promise<PendingVers
   return rows(data).map((row) => ({
     assetId: str(row, 'id'),
     versionId: str(row, 'version_id'),
+    playbackResourceId: str(row, 'playback_resource_id'),
     title: str(row, 'title'),
     versionNo: integer(row.version_no),
     note: text(row.review_note),
@@ -66,6 +69,7 @@ export async function assetVersions(assetId: string, signal?: AbortSignal): Prom
   const data = await spaceRequest('/media/' + encodeURIComponent(assetId) + '/versions', 'GET', undefined, signal)
   return rows(data).map((row) => ({
     versionId: str(row, 'version_id'),
+    playbackResourceId: str(row, 'playback_resource_id'),
     versionNo: integer(row.version_no),
     lifecycle: text(row.lifecycle),
     status: text(row.status),

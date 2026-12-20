@@ -326,9 +326,9 @@ onUnmounted(() => activeController?.abort())
               <dt>媒体纪元</dt>
               <dd><span class="admin-mono">#{{ detail.mediaEpoch }}</span></dd>
             </div>
-            <div v-if="detail.mediaVersionId" class="admin-info-item is-wide">
-              <dt>媒体版本</dt>
-              <dd><code>{{ detail.mediaVersionId }}</code></dd>
+            <div v-if="detail.playbackResourceId" class="admin-info-item is-wide">
+              <dt>播放资源</dt>
+              <dd><code>{{ detail.playbackResourceId }}</code></dd>
             </div>
           </dl>
         </section>

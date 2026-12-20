@@ -54,6 +54,7 @@ export interface AdminQueueItem {
   id: string
   assetId: string
   versionId: string
+  playbackResourceId: string
   title: string
   submitter: string
   status: string
@@ -159,7 +160,7 @@ export interface AdminRoomSummary {
   operatorId: string
   operatorName: string
   mediaTitle: string
-  mediaVersionId: string
+  playbackResourceId: string
   joinPolicy: string
 }
 
@@ -506,6 +507,7 @@ export function parseOverview(value: unknown): AdminOverview {
       id,
       assetId,
       versionId,
+      playbackResourceId: optionalIdentifier(row, ['playback_resource_id']),
       title: requiredString(row, 'title'),
       submitter: optionalString(row, 'submitter') || optionalString(row, 'subtitle'),
       status: requiredString(row, 'status'),
@@ -592,9 +594,9 @@ function parseRoomBase(row: Record<string, unknown>, root?: Record<string, unkno
       [row.current_media, ...sources].filter(isRecord),
       ['media_title', 'current_media_title', 'asset_title', 'title'],
     ),
-    mediaVersionId: readNestedString(
+    playbackResourceId: readNestedString(
       [row.current_media, ...sources].filter(isRecord),
-      ['media_version_id', 'current_version_id', 'version_id'],
+      ['playback_resource_id'],
     ),
     joinPolicy: optionalString(row, 'join_policy'),
   }

@@ -148,7 +148,7 @@ watch([assetId, retry], async (_, __, cleanup) => {
 
       <section v-if="previewing" class="ax-panel">
         <RoomPlayer
-          :video="{ title: item.title, version_id: item.version_id }"
+          :video="{ title: item.title, playback_resource_id: item.playback_resource_id }"
           review
           @close="previewing = false"
         />

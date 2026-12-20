@@ -167,8 +167,8 @@ watch([assetId, versionId, retry], async (_, __, cleanup) => {
     <template v-else-if="item && info && selected">
       <section v-if="previewing" class="ax-panel">
         <RoomPlayer
-          :key="selected.versionId"
-          :video="{ title: item.title, version_id: selected.versionId }"
+          :key="selected.playbackResourceId || selected.versionId"
+          :video="{ title: item.title, playback_resource_id: selected.playbackResourceId }"
           review
           @close="previewing = false"
         />
@@ -200,6 +200,10 @@ watch([assetId, versionId, retry], async (_, __, cleanup) => {
             <div class="is-wide">
               <dt>版本编号</dt>
               <dd class="version-id">{{ selected.versionId }}</dd>
+            </div>
+            <div class="is-wide">
+              <dt>播放资源</dt>
+              <dd class="version-id">{{ selected.playbackResourceId || '—' }}</dd>
             </div>
             <div class="is-wide">
               <dt>文件校验值</dt>
