@@ -42,8 +42,8 @@ function isMark(value: unknown): value is Mark {
     && Number.isSafeInteger(value.revision) && (value.drawing === undefined || isDrawing(value.drawing))
 }
 
-export async function annotationPreview(id: string, version: string, signal: AbortSignal) {
-  const params = new URLSearchParams({ media_version_id: version, mode: 'baseline' })
+export async function annotationPreview(id: string, resource: string, signal: AbortSignal) {
+  const params = new URLSearchParams({ playback_resource_id: resource, mode: 'baseline' })
   const data = await request('/rooms/' + encodeURIComponent(id) + '/annotations?' + params, signal)
   if (!record(data) || !Array.isArray(data.items) || !data.items.every(isMark)) throw new Error('无法读取房间批注')
   return data.items.flatMap(mark => mark.drawing ? [{ id: mark.annotation_id, drawing: mark.drawing }] : [])
@@ -60,25 +60,25 @@ export function useRoomAnnotations(id: string, room: Ref<Snapshot | undefined>, 
   const loading = ref(false)
   const key = computed(() => {
     const s = room.value
-    return s?.self.can_watch && s.media_version_id ? [id,s.media_version_id,s.media_epoch,s.self.membership_version].join('/') : ''
+    return s?.self.can_watch && s.playback_resource_id ? [id,s.playback_resource_id,s.media_epoch,s.self.membership_version].join('/') : ''
   })
   let life = new AbortController()
   let watermark = -1
   let target = 0
   let inFlight: Promise<void> | undefined
   function sync(seq: number) {
-    const version = room.value?.media_version_id
-    if (!key.value || !version) return
+    const resource = room.value?.playback_resource_id
+    if (!key.value || !resource) return
     target = Math.max(target, seq)
     if (inFlight || watermark >= target) return inFlight
     const signal = life.signal
     loading.value = true
-    inFlight = readPages(version,signal).finally(() => {
+    inFlight = readPages(resource,signal).finally(() => {
       if (!signal.aborted) { inFlight = undefined; loading.value = false }
     })
     return inFlight
   }
-  async function readPages(version: string, signal: AbortSignal) {
+  async function readPages(resource: string, signal: AbortSignal) {
     try {
       while (!signal.aborted && watermark < target) {
         const through = target
@@ -86,7 +86,7 @@ export function useRoomAnnotations(id: string, room: Ref<Snapshot | undefined>, 
         const updated = new Map(marks.value)
         let cursor = Math.max(0, watermark)
         do {
-          const query = new URLSearchParams({media_version_id:version, mode:baseline ? 'baseline' : 'delta',
+          const query = new URLSearchParams({playback_resource_id:resource, mode:baseline ? 'baseline' : 'delta',
             after_seq:String(cursor), through_seq:String(through)})
           const data = await request('/rooms/' + id + '/annotations?' + query, signal)
           signal.throwIfAborted()
@@ -131,7 +131,7 @@ export function useRoomAnnotations(id: string, room: Ref<Snapshot | undefined>, 
   function event(frame: Record<string,unknown>) {
     if (!key.value || inFlight || watermark < 0 || frame.seq !== watermark+1 || !('payload' in frame)) return
     if (frame.type === 'annotation.changed') {
-      if (frame.media_version_id !== room.value?.media_version_id || frame.media_epoch !== room.value?.media_epoch
+      if (frame.playback_resource_id !== room.value?.playback_resource_id || frame.media_epoch !== room.value?.media_epoch
         || !isMark(frame.annotation)) return
       const mark = frame.annotation
       const updated = new Map(marks.value)
@@ -148,7 +148,7 @@ export function useRoomAnnotations(id: string, room: Ref<Snapshot | undefined>, 
       previews.value = previews.value.filter(p => p.actor !== frame.actor_id || p.gesture !== frame.gesture_id)
       return
     }
-    if (!s?.self.can_watch || !key.value || frame.media_epoch !== s.media_epoch || frame.media_version_id !== s.media_version_id
+    if (!s?.self.can_watch || !key.value || frame.media_epoch !== s.media_epoch || frame.playback_resource_id !== s.playback_resource_id
       || typeof frame.actor_id !== 'string' || typeof frame.gesture_id !== 'string' || typeof frame.frame !== 'number'
       || !isDrawing(frame.drawing) || marks.value.has(frame.gesture_id)) return
     const old = previews.value.find(p => p.actor === frame.actor_id)

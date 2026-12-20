@@ -75,8 +75,8 @@ function attach(){
   notice.value=anchor.value?'':'请等待当前视频就绪'
 }
 async function jump(row:ChatItem){
-  if(row.position_ms===undefined || !row.media_version_id || !row.media_epoch)return
-  try{await props.locate({media_epoch:row.media_epoch,media_version_id:row.media_version_id,position_ms:row.position_ms})}
+  if(row.position_ms===undefined || !row.playback_resource_id || !row.media_epoch)return
+  try{await props.locate({media_epoch:row.media_epoch,playback_resource_id:row.playback_resource_id,position_ms:row.position_ms})}
   catch(e){notice.value=message(e)}
 }
 function isOutgoing(item: ChatItem): item is Outgoing { return 'status' in item }
@@ -118,7 +118,7 @@ function send() {
   const body = draft.value.trim()
   if (!body || !props.live || archived.value || muted.value) return
   if (Array.from(body).length>1000) { notice.value='每条消息最多 1000 字'; return }
-  if(anchor.value && (anchor.value.media_epoch!==props.room.media_epoch || anchor.value.media_version_id!==props.room.media_version_id)){notice.value='片源已变化，请重新选择时间点';return}
+  if(anchor.value && (anchor.value.media_epoch!==props.room.media_epoch || anchor.value.playback_resource_id!==props.room.playback_resource_id)){notice.value='片源已变化，请重新选择时间点';return}
   props.chat.send(body,props.actor,props.nickname,anchor.value,reply.value)
   reply.value=undefined;anchor.value=undefined;filter.value='discussion'
   draft.value = ''; notice.value = ''

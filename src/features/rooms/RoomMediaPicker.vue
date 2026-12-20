@@ -1,13 +1,12 @@
 <script setup lang="ts">
-import { ref, shallowRef, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { PopoverRoot, PopoverTrigger, PopoverPortal, PopoverContent } from 'reka-ui'
 import AppButton from '../../components/ui/AppButton.vue'
 import PeerFilePicker from './PeerFilePicker.vue'
 import type { PeerSelection } from './peerFile'
 import MediaPicker from './MediaPicker.vue'
 import { RoomError, type Snapshot, type Ack } from './api'
-import type { CatalogItem } from '../media/library'
-import { message, publicationLabels } from '../media/api'
+import { message, publicationLabels, type AvailablePlaybackResource } from '../media/api'
 
 const props = defineProps<{room:Snapshot; live:boolean; changePeer:(selection:PeerSelection)=>Promise<void>; menuHost?:HTMLElement; send:(kind:string,data:object)=>Promise<Ack>}>()
 const open = ref(false)
@@ -15,10 +14,15 @@ const local = ref(false)
 const picked = shallowRef<PeerSelection>()
 watch(local, () => { picked.value = undefined; notice.value = ''; share.value = false })
 watch(open, value => { if (!value) { picked.value = undefined; local.value = false } })
-const selected = ref<CatalogItem>()
+const selected = ref<AvailablePlaybackResource>()
 const busy = ref(false)
 const notice = ref('')
 const share = ref(false)
+const publicationNote = computed(() => {
+  const item = selected.value
+  if (!item || item.kind !== 'upload' || !item.publication_status) return ''
+  return publicationLabels[item.publication_status]
+})
 watch(selected,() => {notice.value=''; share.value=false})
 watch(() => props.room.media_epoch,() => {open.value=false; selected.value=undefined; share.value=false})
 async function change(allowShare=false) {
@@ -31,18 +35,18 @@ async function change(allowShare=false) {
     return
   }
   if (!selected.value || local.value) return
-  const target = selected.value.version_id
+  const target = selected.value.id
   const epoch = props.room.media_epoch
   busy.value=true
   notice.value=''
   try {
-    await props.send('room.media.change',{media_epoch:epoch,media_version_id:target,asset_revision:selected.value.revision,share_room:allowShare})
+    await props.send('room.media.change',{media_epoch:epoch,playback_resource_id:target,asset_revision:selected.value.asset_revision ?? 0,share_room:allowShare})
     open.value=false
     notice.value='片源已切换'
   } catch(cause) {
-    if (selected.value?.version_id !== target || props.room.media_epoch !== epoch) return
+    if (selected.value?.id !== target || props.room.media_epoch !== epoch) return
     notice.value=message(cause)
-    share.value=cause instanceof RoomError && cause.code==='MEDIA_SHARE_REQUIRED'
+    share.value=selected.value?.kind === 'upload' && cause instanceof RoomError && cause.code === 'MEDIA_SHARE_REQUIRED'
   } finally {busy.value=false}
 }
 </script>
@@ -54,8 +58,8 @@ async function change(allowShare=false) {
       <label class="local-choice"><input v-model="local" type="checkbox" :disabled="busy" /> 使用本地视频 · P2P 直连</label>
       <PeerFilePicker v-if="local" v-model="picked" :disabled="busy"/>
       <MediaPicker v-else :player-menu="!!menuHost" v-model="selected" :room-id="room.id" />
-      <div class="choice"><small v-if="!local && selected">{{ publicationLabels[selected.publication_status] }}</small>
-        <AppButton :variant="share ? 'allow' : 'primary'" :busy="busy" :disabled="!live || (local ? !picked : !selected || selected.version_id===room.media_version_id)" @click="change(share)">{{ !local && share?'授权本房间并切换':'切换' }}</AppButton>
+      <div class="choice"><small v-if="!local && publicationNote">{{ publicationNote }}</small>
+        <AppButton :variant="share ? 'allow' : 'primary'" :busy="busy" :disabled="!live || (local ? !picked : !selected || selected.id===room.playback_resource_id)" @click="change(share)">{{ !local && share?'授权本房间并切换':'切换' }}</AppButton>
       </div>
       <p v-if="notice" role="status">{{ notice }}</p>
     </PopoverContent>

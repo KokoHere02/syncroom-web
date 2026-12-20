@@ -110,7 +110,7 @@ function isMember(v: unknown): v is Member {
 }
 export interface InviteRules { valid_hours: number; max_uses: number }
 export interface Playback {
-  media_version_id: string
+  playback_resource_id: string
   media_epoch: number
   playback_version: number
   position_ms: number
@@ -120,7 +120,7 @@ export interface Playback {
   rate: number
 }
 function isPlayback(v: unknown): v is Playback {
-  return record(v) && fields(v, ['media_version_id'], ['media_epoch','playback_version','position_ms','anchor_server_ms','duration_ms'])
+  return record(v) && fields(v, ['playback_resource_id'], ['media_epoch','playback_version','position_ms','anchor_server_ms','duration_ms'])
     && typeof v.playing === 'boolean' && typeof v.rate === 'number' && Number.isFinite(v.rate) && v.rate > 0
 }
 export interface PeerSource { title: string; size_bytes: number; duration_ms: number; sha256: string }
@@ -143,7 +143,7 @@ export interface Snapshot extends Settings {
   playback?: Playback
   invite_rules?: InviteRules
   media_access: string
-  media_version_id?: string
+  playback_resource_id?: string
   share_target?: { asset_id: string; revision: number }
   id: string
   owner_id: string
@@ -176,10 +176,10 @@ export function isSnapshot(v: unknown): v is Snapshot {
     && (v.voice===undefined || isVoice(v.voice))
     && (v.media_access === 'peer' ? isPeerSource(v.peer_source) : v.peer_source === undefined)
     && (v.media_epoch === undefined || Number.isSafeInteger(v.media_epoch))
-    && (v.playback === undefined || (isPlayback(v.playback) && v.playback.media_epoch === v.media_epoch && v.playback.media_version_id === v.media_version_id))
+    && (v.playback === undefined || (isPlayback(v.playback) && v.playback.media_epoch === v.media_epoch && v.playback.playback_resource_id === v.playback_resource_id))
     && (v.invite_rules === undefined || (record(v.invite_rules) && fields(v.invite_rules, [], ['valid_hours','max_uses'])))
     && (v.asset_id === undefined || typeof v.asset_id === 'string')
-    && typeof v.media_access === 'string' && (v.media_version_id === undefined || typeof v.media_version_id === 'string')
+    && typeof v.media_access === 'string' && (v.playback_resource_id === undefined || typeof v.playback_resource_id === 'string')
     && (v.share_target === undefined || (record(v.share_target) && fields(v.share_target,['asset_id'],['revision'])))
     && (v.undo===undefined || isStep(v.undo)) && (v.redo===undefined || isStep(v.redo))
     && (v.capability_requests===undefined || Array.isArray(v.capability_requests) && v.capability_requests.every(r=>record(r) && fields(r,['id','user_id','capability','state'])))

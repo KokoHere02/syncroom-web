@@ -6,17 +6,16 @@ import AppButton from '../../components/ui/AppButton.vue'
 import { useData, object, num } from '../operations/api'
 import MediaPicker from './MediaPicker.vue'
 import { useAccountStore } from '../auth/account'
-import { type CatalogItem } from '../media/library'
-import { message } from '../media/api'
+import { message, type AvailablePlaybackResource, type PlaybackResource } from '../media/api'
 import PeerFilePicker from './PeerFilePicker.vue'
 import { type PeerSelection, stagePeerFile } from './peerFile'
 import { roomWriter } from './api'
 import './rooms.css'
-const props = defineProps<{ preselected?: CatalogItem }>()
+const props = withDefaults(defineProps<{ preselected?: PlaybackResource; variant?: 'primary' | 'plain' }>(), { variant: 'primary' })
 const account = useAccountStore()
 const route = useRoute()
 const router = useRouter()
-const selected = ref<CatalogItem>()
+const selected = ref<AvailablePlaybackResource>()
 const sourceId = useId()
 const mode = ref<'library' | 'peer'>('library')
 const picked = shallowRef<PeerSelection>()
@@ -92,7 +91,12 @@ async function create() {
   busy.value = true
   error.value = ''
   try {
-    const source = mode.value === 'peer' ? { peer_source: picked.value?.metadata } : { media_version_id: selected.value?.version_id, asset_revision:selected.value?.revision }
+    let source: object
+    if (mode.value === 'peer') source = { peer_source: picked.value?.metadata }
+    else {
+      if (!selected.value) throw new Error('请选择片源')
+      source = { playback_resource_id: selected.value.id, asset_revision: selected.value.asset_revision ?? 0 }
+    }
     const ack = await post('/rooms',{name:name.value.trim(),description:'',capacity:capacity.value,join_policy:'invite_only',...source},ctrl.signal)
     if (mode.value === 'peer' && picked.value) stagePeerFile(ack.room_id, picked.value.file)
     if (!ctrl.signal.aborted) await router.push({path:'/rooms/'+ack.room_id,query:typeof route.query.collection==='string' && selected.value?.id===props.preselected?.id ? {collection:route.query.collection}:{} })
@@ -102,7 +106,7 @@ async function create() {
 </script>
 <template>
   <DialogRoot :open="open" @update:open="change">
-    <DialogTrigger as-child><AppButton><slot>建房共学</slot></AppButton></DialogTrigger>
+    <DialogTrigger as-child><AppButton :variant="variant"><slot>建房共学</slot></AppButton></DialogTrigger>
     <DialogPortal>
       <DialogOverlay class="room-overlay create-overlay" />
       <DialogContent as-child @open-auto-focus="focusName" @close-auto-focus="restoreFocus">
@@ -124,7 +128,7 @@ async function create() {
                   <input v-model="mode" type="radio" name="source" value="library" :aria-labelledby="sourceId + '-library'" />
                   <span :id="sourceId + '-library'">从片库选片</span>
                   <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></svg>
-                  <small>选择已上传且可播放的视频。</small>
+                  <small>选择当前可播放的片源。</small>
                 </label>
                 <label class="source-option">
                   <input v-model="mode" type="radio" name="source" value="peer" :aria-labelledby="sourceId + '-peer'" />

@@ -4,7 +4,7 @@ import { commandAttempt, request } from './api'
 
 export interface ChatAnchor {
   media_epoch: number
-  media_version_id: string
+  playback_resource_id: string
   position_ms: number
 }
 export interface ChatItem {
@@ -19,7 +19,7 @@ export interface ChatItem {
   nickname?: string
   command_id?: string
   media_epoch?: number
-  media_version_id?: string
+  playback_resource_id?: string
   position_ms?: number
 }
 export interface Outgoing extends ChatItem {
@@ -37,7 +37,7 @@ function isItem(v: unknown): v is ChatItem {
   if (v.revision!==undefined && !Number.isSafeInteger(v.revision))return false
   if (v.kind === 'system') return true
   if (typeof v.command_id !== 'string' || typeof v.actor_id !== 'string' || typeof v.nickname !== 'string') return false
-  return v.kind === 'text' || (v.kind === 'question' && typeof v.media_version_id === 'string' && Number.isSafeInteger(v.media_epoch) && Number.isSafeInteger(v.position_ms))
+  return v.kind === 'text' || (v.kind === 'question' && typeof v.playback_resource_id === 'string' && Number.isSafeInteger(v.media_epoch) && Number.isSafeInteger(v.position_ms))
 }
 function parsePage(data: unknown) {
   if (!record(data) || !Array.isArray(data.items) || !data.items.every(isItem) || typeof data.more !== 'boolean'
@@ -156,7 +156,7 @@ export function useRoomChat(id: string, transmit: (command: object) => void) {
     item.status = '发送中'
     item.reason = ''
     try {
-      transmit({type:'chat.send',command_id:key,body:item.body,reply_to_seq:item.reply_to_seq,media_version_id:item.media_version_id,media_epoch:item.media_epoch,position_ms:item.position_ms})
+      transmit({type:'chat.send',command_id:key,body:item.body,reply_to_seq:item.reply_to_seq,playback_resource_id:item.playback_resource_id,media_epoch:item.media_epoch,position_ms:item.position_ms})
       timers.set(key,setTimeout(() => uncertain(item),10000))
     } catch { uncertain(item) }
   }

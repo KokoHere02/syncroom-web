@@ -74,7 +74,7 @@ const cameras = video.cameras
 const hasShare = computed(() => !!screen.share.value)
 const canShowPlayer = computed(() => {
   const room = snapshot.value
-  return !!(room?.self.can_watch && room.media_version_id && (!room.peer_source || peer.url.value))
+  return !!(room?.self.can_watch && room.playback_resource_id && (!room.peer_source || peer.url.value))
 })
 watch(error, reason => {
   if (reason) toast.push({ tone: 'error', title: '无法进入房间', message: reason, timeout: 8000 })
@@ -82,7 +82,7 @@ watch(error, reason => {
 function reloadRoom() {
   window.location.reload()
 }
-async function changeEpisode(version:string,revision:number,epoch:number){await send('room.media.change',{media_epoch:epoch,media_version_id:version,asset_revision:revision})}
+async function changeEpisode(resource:string,revision:number,epoch:number){await send('room.media.change',{media_epoch:epoch,playback_resource_id:resource,asset_revision:revision})}
 async function changePeer(selection: PeerSelection) {
   const epoch = snapshot.value?.media_epoch
   if (!epoch) throw new Error('请等待房间同步')
@@ -110,7 +110,7 @@ function capture() {
   if(s?.status==='ended')return archive.value?.capture()
   const pos=readPosition(), playback=s?.playback
   if(pos===undefined || !playback || !s?.self.can_watch || !live.value)return
-  return {anchor:{room_id:id,media_version_id:playback.media_version_id,media_epoch:playback.media_epoch,position_ms:Math.round(pos)},title:s.title}
+  return {anchor:{room_id:id,playback_resource_id:playback.playback_resource_id,media_epoch:playback.media_epoch,position_ms:Math.round(pos)},title:s.title}
 }
 function snapshotFrame() {
   const source = snapshot.value?.status === 'ended' ? archive.value : player.value
@@ -128,13 +128,13 @@ function publishAnchor(n:Note) {
   const s = snapshot.value
   if (!s || s.status !== 'active' || !live.value || !s.self.capabilities.annotate) return
   const current = capture()?.anchor
-  if (!current || n.anchor && n.anchor.media_version_id !== current.media_version_id) return
+  if (!current || n.anchor && n.anchor.playback_resource_id !== current.playback_resource_id) return
   return {...current,position_ms:n.anchor?.position_ms ?? current.position_ms}
 }
 async function publish(anchor:Anchor,text:string,command:string,mark:string) {
   const s = snapshot.value
-  if (!s?.self.capabilities.annotate || s.status !== 'active' || !live.value || anchor.media_version_id !== s.media_version_id || anchor.media_epoch !== s.media_epoch) throw new Error('当前片源或批注权限已变化')
-  const ack = await send('annotation.create',{annotation_id:mark,media_version_id:anchor.media_version_id,media_epoch:anchor.media_epoch,expected_revision:0,
+  if (!s?.self.capabilities.annotate || s.status !== 'active' || !live.value || anchor.playback_resource_id !== s.playback_resource_id || anchor.media_epoch !== s.media_epoch) throw new Error('当前片源或批注权限已变化')
+  const ack = await send('annotation.create',{annotation_id:mark,playback_resource_id:anchor.playback_resource_id,media_epoch:anchor.media_epoch,expected_revision:0,
     drawing:{kind:'text',color:'#ffffff',paths:[[0.5,0.5]],at_ms:anchor.position_ms,text}},command)
   await annotations.sync(ack.seq)
 }
@@ -154,14 +154,14 @@ function noteChanged(id:string,item?:Note) {
 }
 function markNote(m:Mark){
   const s=snapshot.value
-  if(s?.media_version_id && s.media_epoch && m.drawing)reference({room_id:id,media_version_id:s.media_version_id,media_epoch:s.media_epoch,position_ms:m.drawing.at_ms,annotation_id:m.annotation_id},s.title)
+  if(s?.playback_resource_id && s.media_epoch && m.drawing)reference({room_id:id,playback_resource_id:s.playback_resource_id,media_epoch:s.media_epoch,position_ms:m.drawing.at_ms,annotation_id:m.annotation_id},s.title)
 }
-function canJump(a:Anchor){const s=snapshot.value; return !!(live.value && s?.self.capabilities.seek && s.media_epoch===a.media_epoch && s.media_version_id===a.media_version_id)}
+function canJump(a:Anchor){const s=snapshot.value; return !!(live.value && s?.self.capabilities.seek && s.media_epoch===a.media_epoch && s.playback_resource_id===a.playback_resource_id)}
 async function jumpNote(a:Anchor){try {await locate(a)} catch(e){memberNotice.value=message(e)}}
 async function locate(anchor:ChatAnchor) {
   const room = snapshot.value
   if (room?.status === 'ended') { if (!archive.value) throw new Error('请等待归档加载'); return archive.value.locate(anchor) }
-  if (!room?.self.can_watch || room.media_version_id !== anchor.media_version_id || room.media_epoch !== anchor.media_epoch) throw new Error('片源已变化，请查看当前讨论')
+  if (!room?.self.can_watch || room.playback_resource_id !== anchor.playback_resource_id || room.media_epoch !== anchor.media_epoch) throw new Error('片源已变化，请查看当前讨论')
   if (!room.self.capabilities.seek) throw new Error('需要房主授予拖动进度权限')
   await control('playback.seek',{position_ms:anchor.position_ms})
 }
@@ -300,7 +300,7 @@ async function confirm() {
         <div class="watch-pane">
           <ArchivePlayer v-if="snapshot.status==='ended' && account.user" ref="archive" @notes-changed="notesRevision++" @open-chat="tab='chat'" :note-count="noteCount" :room="snapshot" :actor="account.user.id" @reference="reference" @notes-host="notesHost=$event" @notes-visible="notesDrawerOpen=$event" @chat-host="chatHost=$event"/>
           <template v-else>
-            <RoomPlayer v-if="canShowPlayer" ref="player" :note-actor="account.user?.id" :capture-note="capture" :chat-close-signal="chatCloseSignal" @notes-changed="notesRevision++" @chat-host="chatHost=$event" @open-chat="tab='chat'" @chat-will-open="annotationCloseForSidePanel" @note-will-open="annotationCloseForSidePanel" :screening="hasShare" :peer-url="peer.url.value || undefined" :key="snapshot.media_version_id + '/' + snapshot.media_epoch + (peer.url.value ?? '')" :room-id="id" :marks="annotations.shown.value ? annotations.marks.value : undefined" :sync="{room:snapshot,live,clock,control}" :video="{ title:snapshot.title,version_id:snapshot.media_version_id ?? '' }">
+            <RoomPlayer v-if="canShowPlayer" ref="player" :note-actor="account.user?.id" :capture-note="capture" :chat-close-signal="chatCloseSignal" @notes-changed="notesRevision++" @chat-host="chatHost=$event" @open-chat="tab='chat'" @chat-will-open="annotationCloseForSidePanel" @note-will-open="annotationCloseForSidePanel" :screening="hasShare" :peer-url="peer.url.value || undefined" :key="snapshot.playback_resource_id + '/' + snapshot.media_epoch + (peer.url.value ?? '')" :room-id="id" :marks="annotations.shown.value ? annotations.marks.value : undefined" :sync="{room:snapshot,live,clock,control}" :video="{ title:snapshot.title,playback_resource_id:snapshot.playback_resource_id ?? '' }">
               <template #stage="{ full }"><RoomMediaStage :screen="screen" :owner="owner" :cameras="cameras" embedded :fullscreen="full"/></template>
               <template #annotations="{media,host,actionsHost}"><RoomAnnotationTools v-if="account.user" :session="annotations" :note-count="noteCount" :room="snapshot" :actor="account.user.id" :media="media" :host="host" :action-host="actionsHost" :close-signal="annotationCloseSignal" :live="live" :send="send" :locate="locate" @reference="markNote" @notes-host="notesHost=$event" @notes-visible="notesDrawerOpen=$event" @panel-change="annotationPanelChanged" @panel-will-open="annotationWillOpen"/></template>
               <template #picker="{menuHost}"><RoomMediaPicker :change-peer="changePeer" :menu-host="menuHost" v-if="owner && snapshot.status === 'active' && snapshot.media_epoch" :room="snapshot" :live="live" :send="send" /></template>
@@ -327,7 +327,7 @@ async function confirm() {
             </div>
             <p v-if="snapshot.peer_source && peer.url.value" role="status">{{ peer.status.value }}<template v-if="owner && peer.file.value"> · {{ peer.viewers.value }} 位观众 · 预计上行 {{ (peer.viewers.value * snapshot.peer_source.size_bytes * 0.008 / snapshot.peer_source.duration_ms).toFixed(1) }} Mbps<span v-if="peer.relayBytes.value"> · 中继已发送约 {{ (peer.relayBytes.value / 1e6).toFixed(1) }} MB</span></template></p>
             <RoomMediaPicker :change-peer="changePeer" v-if="(!snapshot.playback || (snapshot.peer_source && !peer.url.value)) && owner && snapshot.status === 'active' && snapshot.media_epoch" :room="snapshot" :live="live" :send="send" />
-            <RoomEpisodes v-if="owner && live && snapshot.media_version_id && snapshot.media_epoch && snapshot.status==='active' && typeof route.query.collection==='string'" :collection="route.query.collection" :asset="snapshot.asset_id" :version="snapshot.media_version_id" :epoch="snapshot.media_epoch" :change="changeEpisode"/><div class="meta-tools"><ReportButton compact kind="room" :id="id"/><RoomInfoPopover :id="id" :status="snapshot.status" :member-count="snapshot.members.length" :capacity="snapshot.capacity"/></div>
+            <RoomEpisodes v-if="owner && live && snapshot.playback_resource_id && snapshot.media_epoch && snapshot.status==='active' && typeof route.query.collection==='string'" :collection="route.query.collection" :asset="snapshot.asset_id" :resource="snapshot.playback_resource_id" :epoch="snapshot.media_epoch" :change="changeEpisode"/><div class="meta-tools"><ReportButton compact kind="room" :id="id"/><RoomInfoPopover :id="id" :status="snapshot.status" :member-count="snapshot.members.length" :capacity="snapshot.capacity"/></div>
         </div>
         <div class="divider" role="separator" tabindex="0" aria-label="调整播放器宽度" aria-orientation="vertical" :aria-valuenow="Math.round(watchWidth)" :aria-valuemin="50" :aria-valuemax="76" @pointerdown="($event.currentTarget as HTMLElement).setPointerCapture($event.pointerId)" @pointermove="resize" @keydown.left.prevent="watchWidth=Math.max(50,watchWidth-2)" @keydown.right.prevent="watchWidth=Math.min(76,watchWidth+2)"></div>
         <aside class="room-sidebar"><nav aria-label="房间面板"><AppButton v-for="t in tabs" :key="t.key" variant="bare" class="control-tab" :aria-pressed="tab===t.key" @click="openRoomTab(t.key)">{{ t.name }}</AppButton></nav>
@@ -341,7 +341,7 @@ async function confirm() {
             <NoteEditor v-if="editingNote && !editingMain" ref="editForm" :key="editingNote.id" editing :initial="editingNote" :actor="account.user.id" :context="'note/'+editingNote.id"
               :capture="capture" :snapshot-frame="snapshotFrame" :active="tab==='notes' || notesDrawerOpen" :portal-target="notesPortalTarget"
               @saved="notesRevision++" @finished="finishEditing"/>
-            <NoteList :room-share-revision="shareRevision" :flush-note="flushNote" :remove-draft-frame="removeDraftFrame" @edit="editNote" :actor="account.user.id" :publish-anchor="publishAnchor" :publish="publish" @changed="noteChanged" @count="noteCount=$event" :room-id="id" :current-version="snapshot.status==='ended' ? archive?.selectedSegment?.media_version_id : snapshot.media_version_id" :portal-target="notesPortalTarget" :revision="notesRevision" :can-jump="snapshot.status==='active'?canJump:undefined" @jump="jumpNote"/>
+            <NoteList :room-share-revision="shareRevision" :flush-note="flushNote" :remove-draft-frame="removeDraftFrame" @edit="editNote" :actor="account.user.id" :publish-anchor="publishAnchor" :publish="publish" @changed="noteChanged" @count="noteCount=$event" :room-id="id" :current-resource="snapshot.status==='ended' ? archive?.selectedSegment?.playback_resource_id : snapshot.playback_resource_id" :portal-target="notesPortalTarget" :revision="notesRevision" :can-jump="snapshot.status==='active'?canJump:undefined" @jump="jumpNote"/>
             <p v-if="memberNotice" role="status">{{ memberNotice }}</p>
           </section>
           </Teleport>

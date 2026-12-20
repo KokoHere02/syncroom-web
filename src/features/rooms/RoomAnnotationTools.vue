@@ -107,7 +107,7 @@ async function history(direction:'undo'|'redo'){
   if(!step || reason.value || busy.value || draft.value)return
   busy.value=true
   try{
-    const ack=await props.send('annotation.'+direction,{operation_seq:step.seq,expected_revision:step.revision,media_version_id:props.room.media_version_id,media_epoch:props.room.media_epoch})
+    const ack=await props.send('annotation.'+direction,{operation_seq:step.seq,expected_revision:step.revision,playback_resource_id:props.room.playback_resource_id,media_epoch:props.room.media_epoch})
     await props.session.sync(ack.seq)
     feedback.value=step.conflict?'已保留对方修改并跳过该步':direction==='undo'?'已撤销':'已重做'
   }catch(e){feedback.value=message(e)}finally{busy.value=false}
@@ -167,7 +167,7 @@ function clear() {
 }
 function cancel() {
   if (draft.value && gesture && frame) props.session.transient({type:'annotation.cancel',gesture_id:gesture,frame:++frame,
-    media_version_id:props.room.media_version_id,media_epoch:props.room.media_epoch})
+    playback_resource_id:props.room.playback_resource_id,media_epoch:props.room.media_epoch})
   clear()
   feedback.value = ''
 }
@@ -202,7 +202,7 @@ function broadcast(d:Drawing) {
   const now = performance.now()
   if (frame && now-lastSent < 67) return
   lastSent=now
-  props.session.transient({type:d.kind==='pointer'?'annotation.pointer':'annotation.preview',media_version_id:props.room.media_version_id,
+  props.session.transient({type:d.kind==='pointer'?'annotation.pointer':'annotation.preview',playback_resource_id:props.room.playback_resource_id,
     media_epoch:props.room.media_epoch,gesture_id:gesture,frame:++frame,drawing:{...d,at_ms:Math.round((props.media?.currentTime ?? 0)*1000)}})
 }
 function reposition(xy:Point, tap=false) {
@@ -375,7 +375,7 @@ async function save() {
   if (!deleting.value && d && (d.kind==='text' && !d.text?.trim() || !Number.isSafeInteger(d.at_ms) || d.at_ms<0
     || (d.end_ms!==undefined && (!Number.isSafeInteger(d.end_ms) || d.end_ms<=d.at_ms)))) {feedback.value='请检查文字和起止时间';return}
   const type=deleting.value?'annotation.delete':target?'annotation.update':'annotation.create'
-  const payload={annotation_id:target?.annotation_id ?? gesture,media_version_id:props.room.media_version_id,media_epoch:props.room.media_epoch,
+  const payload={annotation_id:target?.annotation_id ?? gesture,playback_resource_id:props.room.playback_resource_id,media_epoch:props.room.media_epoch,
     expected_revision:target?.revision ?? 0,drawing:deleting.value?undefined:d}
   busy.value=true
   feedback.value='等待保存确认…'
@@ -405,9 +405,9 @@ async function save() {
   } finally {busy.value=false}
 }
 async function locate(m:Mark) {
-  if(!m.drawing || !props.room.media_version_id)return
+  if(!m.drawing || !props.room.playback_resource_id)return
   try {
-    await props.locate({media_version_id:props.room.media_version_id,media_epoch:props.room.media_epoch ?? 0,position_ms:m.drawing.at_ms})
+    await props.locate({playback_resource_id:props.room.playback_resource_id,media_epoch:props.room.media_epoch ?? 0,position_ms:m.drawing.at_ms})
     listOpen.value = false
   }
   catch(cause){feedback.value=message(cause)}

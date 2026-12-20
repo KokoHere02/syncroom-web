@@ -59,7 +59,7 @@ export function usePeerPlayback(roomId: string, room: Ref<Snapshot | undefined>,
   let requestedAt = 0
   let interval: number | undefined
   let selection: AbortController | undefined
-  let boundVersion: string | undefined
+  let boundResource: string | undefined
   let nextSource: { selection: PeerSelection; epoch: number } | undefined
   function prepare(selection: PeerSelection, epoch: number) { nextSource = { selection, epoch } }
 
@@ -120,13 +120,13 @@ export function usePeerPlayback(roomId: string, room: Ref<Snapshot | undefined>,
     reset()
     const s = room.value
     if (!s) return
-    if (boundVersion && boundVersion !== s.media_version_id) file.value = undefined
+    if (boundResource && boundResource !== s.playback_resource_id) file.value = undefined
     if (nextSource && s.media_epoch && s.media_epoch >= nextSource.epoch) {
       if (s.peer_source?.sha256 === nextSource.selection.metadata.sha256 && s.media_epoch === nextSource.epoch && s.self.role === 'owner') file.value = nextSource.selection.file
       nextSource = undefined
     }
     if (!s.peer_source || !s.self.can_watch || s.status !== 'active') { file.value = undefined; return }
-    boundVersion = s.media_version_id
+    boundResource = s.playback_resource_id
     if (connection.value !== '已连接') { status.value = '正在连接房间…'; return }
     if (!peerSupported()) { status.value = '当前浏览器无法直连，请使用支持 WebRTC 的 HTTPS 页面'; return }
     epoch = s.media_epoch ?? 0
@@ -138,7 +138,7 @@ export function usePeerPlayback(roomId: string, room: Ref<Snapshot | undefined>,
   }
 
   // Read the shallow file ref through a getter so unchanged heartbeat snapshots don't force a restart.
-  watch([() => room.value?.peer_source && room.value.media_version_id, () => room.value?.media_epoch,
+  watch([() => room.value?.peer_source && room.value.playback_resource_id, () => room.value?.media_epoch,
     () => room.value?.self.role, () => room.value?.self.can_watch, () => room.value?.status, connection, () => file.value], restart)
   watch(() => room.value?.members, members => {
     if (!members || !isProvider) return
@@ -156,7 +156,7 @@ export function usePeerPlayback(roomId: string, room: Ref<Snapshot | undefined>,
     checking.value = true
     try {
       const metadata = await inspectPeerFile(selected, job.signal, percent => { status.value = '正在核对原文件 ' + percent + '%' })
-      if (room.value?.media_version_id !== s.media_version_id || room.value?.self.role !== 'owner') return
+      if (room.value?.playback_resource_id !== s.playback_resource_id || room.value?.self.role !== 'owner') return
       if (metadata.sha256 !== s.peer_source.sha256) throw new Error('文件内容不同，请选择建房时使用的原文件')
       file.value = selected
     } catch (err) { if (!job.signal.aborted) status.value = message(err) }

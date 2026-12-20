@@ -1,17 +1,18 @@
 <script setup lang="ts">
-import { ref, useId, watch } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import { ComboboxAnchor, ComboboxContent, ComboboxInput, ComboboxItem, ComboboxItemIndicator, ComboboxRoot, ComboboxTrigger } from 'reka-ui'
-import { catalog, type CatalogItem } from '../media/library'
-import { message } from '../media/api'
+import { availablePlaybackResources, deliveryLabel, message, playbackCoverUrl, providerLabel, type AvailablePlaybackResource } from '../media/api'
 import AppButton from '../../components/ui/AppButton.vue'
 import { timecode } from '../notes/api'
 const props = defineProps<{ roomId?: string; playerMenu?: boolean; showDetails?: boolean; disabled?: boolean; menuBoundary?: HTMLElement }>()
 const inputId = useId()
-const selected = defineModel<CatalogItem>()
+const selected = defineModel<AvailablePlaybackResource>()
 const query = ref('')
-const page = ref(1)
-const items = ref<CatalogItem[]>([])
-const more = ref(false)
+const paging = ref({ index: 0, cursors: [''] })
+const cursor = computed(() => paging.value.cursors[paging.value.index] ?? '')
+const page = computed(() => paging.value.index + 1)
+const items = ref<AvailablePlaybackResource[]>([])
+const next = ref('')
 const loading = ref(false)
 const error = ref('')
 const retry = ref(0)
@@ -20,28 +21,48 @@ function displayValue() {
   if (!item) return ''
   return props.showDetails ? item.title + '（' + timecode(item.duration_ms) + '）' : item.title
 }
-
 function hideUnavailableCover(event: Event) {
   if (event.currentTarget instanceof HTMLImageElement) event.currentTarget.hidden = true
 }
-watch(query, () => { page.value = 1 })
+function cover(item: AvailablePlaybackResource) {
+  return playbackCoverUrl(item)
+}
+function resetPaging() {
+  paging.value = { index: 0, cursors: [''] }
+}
+watch(query, resetPaging)
+watch(() => props.roomId, resetPaging)
 watch(selected, () => { query.value = '' })
-watch([query,page,retry,() => props.roomId], async (_,__,cleanup) => {
+watch([query, cursor, retry, () => props.roomId], (_, __, cleanup) => {
   const ctrl = new AbortController()
-  cleanup(() => ctrl.abort())
+  let timer: ReturnType<typeof setTimeout> | undefined
   loading.value = true
-  items.value = []; error.value = ''; more.value = false
-  try {
-    const params = new URLSearchParams({scope:'all',q:query.value,page:String(page.value)})
-    if (props.roomId) params.set('room_id', props.roomId)
-    const result = await catalog(params,ctrl.signal)
-    if (!ctrl.signal.aborted) { items.value = result.items.filter(i => i.status === 'ready' && !i.playback_blocked); more.value = result.more }
-  } catch (e) { if (!ctrl.signal.aborted) error.value = message(e) }
-  finally { if (!ctrl.signal.aborted) loading.value = false }
+  items.value = []; error.value = ''; next.value = ''
+  timer = setTimeout(async () => {
+    try {
+      const result = await availablePlaybackResources({ room_id: props.roomId, q: query.value, cursor: cursor.value }, ctrl.signal)
+      if (!ctrl.signal.aborted) {
+        items.value = result.items.filter(item => item.kind !== 'peer')
+        next.value = result.next_cursor
+      }
+    } catch (e) { if (!ctrl.signal.aborted) error.value = message(e) }
+    finally { if (!ctrl.signal.aborted) loading.value = false }
+  }, query.value ? 180 : 0)
+  cleanup(() => { clearTimeout(timer); ctrl.abort() })
 },{immediate:true})
+function previousPage() {
+  if (paging.value.index === 0) return
+  paging.value = { ...paging.value, index: paging.value.index - 1 }
+}
+function nextPage() {
+  if (!next.value) return
+  const cursors = paging.value.cursors.slice(0, paging.value.index + 1)
+  cursors.push(next.value)
+  paging.value = { index: paging.value.index + 1, cursors }
+}
 </script>
 <template>
-  <ComboboxRoot v-model="selected" by="version_id" ignore-filter open-on-click :disabled="disabled">
+  <ComboboxRoot v-model="selected" by="id" ignore-filter open-on-click :disabled="disabled">
     <label class="picker-label" :for="inputId">选择片源</label>
     <ComboboxAnchor as-child>
       <div class="picker-field">
@@ -68,15 +89,18 @@ watch([query,page,retry,() => props.roomId], async (_,__,cleanup) => {
         <AppButton variant="bare" class="text-control" @click="retry++">重试</AppButton>
       </div>
       <p v-else-if="!items.length" class="picker-status" role="status">没有匹配的可播放片源</p>
-      <ComboboxItem v-for="item in items" :key="item.version_id" :value="item" as-child>
+      <ComboboxItem v-for="item in items" :key="item.id" :value="item" as-child>
         <div class="picker-option">
           <span class="option-preview" aria-hidden="true">
             <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/></svg>
-            <img v-if="item.has_cover" :src="'/api/v1/media/' + encodeURIComponent(item.id) + '/cover'" alt="" loading="lazy" @error="hideUnavailableCover" />
+            <img v-if="cover(item)" :src="cover(item)" alt="" loading="lazy" referrerpolicy="no-referrer" @error="hideUnavailableCover" />
           </span>
           <span class="option-copy">
             <span class="option-title">{{ item.title }}</span>
-            <span v-if="item.provider" class="option-provider">{{ item.provider }}</span>
+            <span class="option-meta">
+              <span class="option-provider">{{ providerLabel(item.provider) }}</span>
+              <span v-if="deliveryLabel(item.delivery)" class="option-format">{{ deliveryLabel(item.delivery) }}</span>
+            </span>
           </span>
           <span class="option-time">{{ timecode(item.duration_ms) }}</span>
           <span class="option-selection" aria-hidden="true">
@@ -86,10 +110,10 @@ watch([query,page,retry,() => props.roomId], async (_,__,cleanup) => {
           </span>
         </div>
       </ComboboxItem>
-      <div v-if="page > 1 || more" class="picker-pages">
-        <AppButton variant="plain" :disabled="page === 1" @click="page--">上一页</AppButton>
+      <div v-if="page > 1 || next" class="picker-pages">
+        <AppButton variant="plain" :disabled="page === 1" @click="previousPage">上一页</AppButton>
         <span>第 {{ page }} 页</span>
-        <AppButton variant="plain" :disabled="!more" @click="page++">下一页</AppButton>
+        <AppButton variant="plain" :disabled="!next" @click="nextPage">下一页</AppButton>
       </div>
     </ComboboxContent>
   </ComboboxRoot>
@@ -206,9 +230,11 @@ watch([query,page,retry,() => props.roomId], async (_,__,cleanup) => {
 }
 .option-preview img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .option-copy { display: grid; gap: 1px; min-width: 0; }
+.option-meta { display: flex; align-items: center; gap: 5px; min-width: 0; }
 .option-title, .option-provider { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .option-title { color: var(--text); font-size: 14px; line-height: 1.3; font-weight: 600; }
 .option-provider, .option-time { color: var(--text-muted); font-size: 12px; line-height: 1.4; }
+.option-format { flex: none; padding: 0 5px; border: 1px solid var(--divider); border-radius: 5px; color: var(--link); font: 10px/1.55 ui-monospace, monospace; }
 .option-time { font-family: ui-monospace, monospace; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .option-selection { color: var(--link); }
 .picker-status {

@@ -282,7 +282,7 @@ export function useRoomSession(id: string) {
     return new Promise<number | undefined>((resolve,reject) => {
       const last = queue[queue.length-1]
       if (kind === 'playback.seek' && last?.kind === kind && last.epoch === epoch && last.ws === ws) queue.pop()?.resolve()
-      queue.push({ws, epoch, kind, payload:{...payload, media_version_id:room.media_version_id, media_epoch:epoch}, resolve,reject})
+      queue.push({ws, epoch, kind, payload:{...payload, playback_resource_id:room.playback_resource_id, media_epoch:epoch}, resolve,reject})
       void drain()
     })
   }
