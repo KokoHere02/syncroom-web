@@ -13,7 +13,17 @@ import PlaybackControls from '../rooms/PlaybackControls.vue'
 import type { Mark } from '../rooms/useRoomAnnotations'
 import type { Snapshot } from '../rooms/api'
 import AppButton from '../../components/ui/AppButton.vue'
-import { MediaError, message, playbackSession, providerLabel } from './api'
+import {
+  MediaError,
+  createSourceReportId,
+  message,
+  playbackSession,
+  providerLabel,
+  reportSourceFailure,
+  type PlaybackDelivery,
+  type PlaybackSession,
+  type SourceFailureReport,
+} from './api'
 
 // Renewal and retry are owned here so the player cannot reconnect with an expired URL.
 Artplayer.RECONNECT_TIME_MAX = 0
@@ -21,7 +31,7 @@ Artplayer.RECONNECT_TIME_MAX = 0
 type PlayerOption = ConstructorParameters<typeof Artplayer>[0]
 interface PlayerVideo { title: string; playback_resource_id: string }
 
-const props = defineProps<{ studySource?: 'review'; peerUrl?: string; video: PlayerVideo; review?: boolean; roomId?: string; personalRoom?: string; noteActor?:string; captureNote?: () => {anchor:Anchor;title:string} | undefined; initialMs?: number; marks?: ReadonlyMap<string,Mark>; chatCloseSignal?:number; screening?:boolean
+const props = defineProps<{ studySource?: 'review'; peerUrl?: string; video: PlayerVideo; review?: boolean; roomId?: string; solo?: boolean; personalRoom?: string; noteActor?:string; captureNote?: () => {anchor:Anchor;title:string} | undefined; initialMs?: number; marks?: ReadonlyMap<string,Mark>; chatCloseSignal?:number; screening?:boolean
   sync?: { room: Snapshot; live: boolean; clock: {offset:number;rtt:number}; control:(kind:string,payload?:object)=>Promise<number | undefined> } }>()
 const emit = defineEmits<{
   close: []; notesChanged: []; chatHost: [host: HTMLElement | undefined]; openChat: [];
@@ -41,9 +51,10 @@ const chatTrigger = ref<InstanceType<typeof AppButton>>()
 const slots = useSlots()
 const full = computed(() => theater.value || nativeFull.value)
 const immersive = computed(() => full.value && !!props.sync)
+const embedded = computed(() => Boolean(props.roomId || props.solo))
 const hasCall = computed(() => Boolean(slots.call))
 const chatVisible = ref(false)
-const idle = ref(true)
+const idle = ref(false)
 const holding = ref(false)
 const ratio = ref(16 / 9)
 const controlsHeight = ref(0)
@@ -54,7 +65,7 @@ const stageBottomClearance = computed(() => full.value
 let timeout: number | undefined
 function hideActivity() {
   window.clearTimeout(timeout)
-  idle.value = true
+  idle.value = Boolean(props.roomId)
 }
 function activity() {
   idle.value = false
@@ -166,14 +177,27 @@ watch(element,(video,_,cleanup) => {
   cleanup(()=>video.removeEventListener('volumechange',changed))
 })
 const sourceHost = ref('')
+const sourceStatus = ref('')
+const switchingSource = ref(false)
 const busy = ref(false)
 const lifetime = new AbortController()
+interface PlaybackCandidate {
+  sourceId: string
+  provider: string
+  delivery: PlaybackDelivery
+  variantLabel: string
+  url: string
+  priority: number
+}
 let player: Artplayer | undefined
 let hls: Hls | undefined
 let renewal: number | undefined
 let expires = 0
 let position = (props.initialMs ?? 0) / 1000
 let resumePlaying = false
+let candidates: PlaybackCandidate[] = []
+let candidateIndex = 0
+let failedPlayer: Artplayer | undefined
 
 function destroyHls() {
   hls?.destroy()
@@ -181,8 +205,133 @@ function destroyHls() {
 }
 function destroyPlayer() {
   destroyHls()
-  player?.destroy()
+  const current = player
   player = undefined
+  current?.destroy()
+}
+function candidateHost(candidate: PlaybackCandidate) {
+  const provider = providerLabel(candidate.provider)
+  const variant = candidate.variantLabel && candidate.variantLabel !== 'default' ? candidate.variantLabel : ''
+  return variant ? provider + ' · ' + variant : provider
+}
+function sessionCandidates(session: PlaybackSession): PlaybackCandidate[] {
+  const mapped: PlaybackCandidate[] = session.sources?.length
+    ? session.sources.map(source => ({
+        sourceId: source.id,
+        provider: source.provider,
+        delivery: source.delivery,
+        variantLabel: source.variant_label ?? '',
+        url: source.url,
+        priority: source.priority ?? 0,
+      }))
+    : [{
+        sourceId: session.source_id ?? '',
+        provider: session.provider,
+        delivery: session.delivery,
+        variantLabel: '',
+        url: session.url,
+        priority: 0,
+      }]
+  if (!mapped.length) return []
+  let primaryIndex = session.source_id ? mapped.findIndex(source => source.sourceId === session.source_id) : -1
+  if (primaryIndex < 0) primaryIndex = mapped.findIndex(source => source.url === session.url)
+  if (primaryIndex < 0) {
+    mapped.unshift({
+      sourceId: session.source_id ?? '',
+      provider: session.provider,
+      delivery: session.delivery,
+      variantLabel: '',
+      url: session.url,
+      priority: 0,
+    })
+  } else if (primaryIndex > 0) {
+    const [primary] = mapped.splice(primaryIndex, 1)
+    if (primary) mapped.unshift(primary)
+  }
+  return mapped
+}
+function captureBeforeReplace() {
+  const current = player
+  if (!current) return
+  const video = current.video
+  if (video && Number.isFinite(video.currentTime) && video.readyState >= 1) position = video.currentTime
+  if (current.playing || video && !video.paused && !video.ended) resumePlaying = true
+  element.value = undefined
+  destroyPlayer()
+}
+function reportCandidateFailure(candidate: PlaybackCandidate, report?: SourceFailureReport) {
+  if (!candidate.sourceId || !report || props.peerUrl) return
+  void reportSourceFailure(
+    props.video.playback_resource_id,
+    candidate.sourceId,
+    { ...report, report_id: createSourceReportId() },
+    lifetime.signal,
+  ).catch(() => undefined)
+}
+function hlsFailureReport(type: string, details: string): SourceFailureReport | undefined {
+  const normalized = details.toLowerCase()
+  const network = type.toLowerCase() === 'networkerror'
+  if (normalized.includes('codec')) return undefined
+  if (normalized.includes('manifest')) {
+    if (normalized.includes('pars')) return { error_code: 'HLS_MANIFEST_PARSE', stage: 'manifest' }
+    if (normalized.includes('load') || normalized.includes('timeout') || normalized.includes('network') || network) {
+      return { error_code: 'HLS_MANIFEST_LOAD', stage: 'manifest' }
+    }
+    return undefined
+  }
+  if (normalized.includes('key')) {
+    if (normalized.includes('load') || normalized.includes('timeout') || normalized.includes('network') || network) {
+      return { error_code: 'HLS_KEY_LOAD', stage: 'key' }
+    }
+    return undefined
+  }
+  if (normalized.includes('pars') && (normalized.includes('frag') || normalized.includes('segment') || normalized.includes('level'))) {
+    return { error_code: 'HLS_SEGMENT_PARSE', stage: 'segment' }
+  }
+  if (normalized.includes('frag') || normalized.includes('segment') || normalized.includes('level') || normalized.includes('track') || normalized.includes('initsegment')) {
+    if (normalized.includes('load') || normalized.includes('timeout') || normalized.includes('network') || network) {
+      return { error_code: 'HLS_SEGMENT_LOAD', stage: 'segment' }
+    }
+  }
+  if (network) return { error_code: 'HLS_NETWORK', stage: 'segment' }
+  return undefined
+}
+function failCurrent(art: Artplayer, failureText: string, report?: SourceFailureReport) {
+  if (player !== art) return
+  if (failedPlayer === art) return
+  failedPlayer = art
+  const failedCandidate = candidates[candidateIndex]
+  captureBeforeReplace()
+  if (failedCandidate) reportCandidateFailure(failedCandidate, report)
+  if (candidateIndex + 1 < candidates.length) {
+    candidateIndex += 1
+    const next = candidates[candidateIndex]
+    if (next) {
+      switchingSource.value = true
+      sourceStatus.value = '当前线路不可用，正在切换备用线路…'
+      error.value = ''
+      try {
+        mountCandidate(next)
+        sourceStatus.value = '原线路不可用，已切换至 ' + candidateHost(next)
+      } catch (cause) {
+        error.value = message(cause)
+        sourceStatus.value = ''
+      } finally {
+        switchingSource.value = false
+      }
+      return
+    }
+  }
+  error.value = candidates.length > 1 ? '所有播放线路均不可用，请检查网络后重试' : failureText || '所有播放线路均不可用，请检查网络后重试'
+  sourceStatus.value = ''
+}
+function handleFatal(art: Artplayer, failureText: string, report?: SourceFailureReport) {
+  if (player !== art) return
+  if (!props.peerUrl && Date.now() >= expires) {
+    void load()
+    return
+  }
+  failCurrent(art, failureText, report)
 }
 async function requestSession(resourceID: string) {
   if (props.review) return playbackSession(resourceID, { review: true }, lifetime.signal)
@@ -201,7 +350,7 @@ function attachHls(video: HTMLVideoElement, url: string, art: Artplayer) {
   if (player !== art) return
   if (!Hls.isSupported()) {
     if (!video.canPlayType('application/vnd.apple.mpegurl')) {
-      error.value = '当前浏览器不支持 HLS 视频播放'
+      failCurrent(art, '当前浏览器不支持 HLS 视频播放')
       return
     }
     video.src = url
@@ -212,76 +361,106 @@ function attachHls(video: HTMLVideoElement, url: string, art: Artplayer) {
   hls = instance
   instance.on(Hls.Events.ERROR, (_event, data) => {
     if (player !== art || !data.fatal) return
-    if (!props.peerUrl && Date.now() >= expires) { void load(); return }
-    error.value = '视频流加载失败，请检查网络后重试'
+    const codec = data.details.toLowerCase().includes('codec')
+    handleFatal(
+      art,
+      codec ? '浏览器无法解码这段视频，请尝试支持 H.264 的浏览器' : '视频流加载失败，请检查网络后重试',
+      hlsFailureReport(data.type, data.details),
+    )
   })
   instance.loadSource(url)
   instance.attachMedia(video)
+}
+
+function mountCandidate(candidate: PlaybackCandidate) {
+  if (!host.value) throw new Error('播放器容器尚未就绪')
+  sourceHost.value = props.peerUrl ? 'P2P' : candidateHost(candidate)
+  const options: PlayerOption = { container: host.value, url: candidate.url, type: candidate.delivery, lang: 'zh-cn', fullscreen: !embedded.value, playbackRate: !props.sync, hotkey: !props.sync, mutex: !props.sync && !props.personalRoom,
+    volume: preferences.settings.volume_percent/100,
+    moreVideoAttr: { preload: 'metadata', playsInline: true }, }
+  if (candidate.delivery === 'hls') {
+    options.type = 'm3u8'
+    options.customType = { m3u8: (video, mediaURL, art) => attachHls(video, mediaURL, art) }
+  }
+  const art = new Artplayer(options)
+  player = art
+  failedPlayer = undefined
+  if (embedded.value) {
+    art.video.style.objectFit = 'contain'
+    art.video.style.objectPosition = 'center'
+  }
+  element.value = art.video
+  const updateRatio = () => {
+    if (art.video.videoHeight) ratio.value = art.video.videoWidth / art.video.videoHeight
+  }
+  art.on('video:loadedmetadata',updateRatio)
+  art.on('video:resize',updateRatio)
+  art.on('video:play', () => {
+    if (player === art) resumePlaying = true
+  })
+  art.on('video:pause', () => {
+    if (player === art && !switchingSource.value && !art.video.error) resumePlaying = false
+  })
+  if (props.sync) {
+    art.template.$bottom.style.display = 'none'
+    art.template.$state.style.display = 'none'
+  }
+  art.on('video:loadedmetadata', () => {
+    if (player !== art || props.sync) return
+    art.currentTime = Math.min(position, art.duration)
+    if (resumePlaying) void art.play().catch(() => {
+      if (player === art && !art.video.error) error.value = '请点击播放器继续播放'
+    })
+  })
+  art.on('video:error', () => {
+    if (player !== art) return
+    const code = art.video.error?.code
+    if (code === 1) return
+    if (code === 2) {
+      handleFatal(art, '视频加载失败，请检查网络后重试', { error_code: 'MEDIA_NETWORK', stage: 'playback' })
+      return
+    }
+    if (code === 3 || code === 4) {
+      handleFatal(art, '浏览器无法解码这段视频，请尝试支持 H.264 的浏览器')
+      return
+    }
+    handleFatal(art, '视频加载失败，请检查网络后重试', { error_code: 'MEDIA_NETWORK', stage: 'playback' })
+  })
 }
 
 async function load() {
   if (busy.value || !host.value) return
   busy.value = true
   error.value = ''
+  sourceStatus.value = ''
+  switchingSource.value = false
   clearTimeout(renewal)
-  if (player) {
-    position = player.currentTime
-    resumePlaying = player.playing
-    element.value = undefined
-    destroyPlayer()
-  }
+  captureBeforeReplace()
   expires = 0
+  candidates = []
+  candidateIndex = 0
+  failedPlayer = undefined
   try {
-    let url = props.peerUrl
-    let delivery: 'mp4' | 'hls' = 'mp4'
-    let provider = ''
-    if (!url) {
+    let first: PlaybackCandidate | undefined
+    if (props.peerUrl) {
+      first = { sourceId: '', provider: '', delivery: 'mp4', variantLabel: '', url: props.peerUrl, priority: 0 }
+    } else {
       const session = await requestSession(props.video.playback_resource_id)
       lifetime.signal.throwIfAborted()
-      url = session.url
-      delivery = session.delivery
-      provider = session.provider
       expires = session.expires_at_ms
+      candidates = sessionCandidates(session)
+      first = candidates[0]
     }
-    sourceHost.value = props.peerUrl ? 'P2P' : providerLabel(provider)
-    const options: PlayerOption = { container: host.value, url, type: delivery, lang: 'zh-cn', fullscreen: !props.roomId, playbackRate: !props.sync, hotkey: !props.sync, mutex: !props.sync && !props.personalRoom,
-      volume: preferences.settings.volume_percent/100,
-      moreVideoAttr: { preload: 'metadata', playsInline: true }, }
-    if (delivery === 'hls') {
-      options.type = 'm3u8'
-      options.customType = { m3u8: (video, mediaURL, art) => attachHls(video, mediaURL, art) }
-    }
-    const art = new Artplayer(options)
-    player = art
-    if (props.roomId) {
-      art.video.style.objectFit = 'contain'
-      art.video.style.objectPosition = 'center'
-    }
-    element.value = art.video
-    const updateRatio = () => {
-      if (art.video.videoHeight) ratio.value = art.video.videoWidth / art.video.videoHeight
-    }
-    art.on('video:loadedmetadata',updateRatio)
-    art.on('video:resize',updateRatio)
-    if (props.sync) {
-      art.template.$bottom.style.display = 'none'
-      art.template.$state.style.display = 'none'
-    }
-    art.on('video:loadedmetadata', () => {
-      if (player !== art || props.sync) return
-      art.currentTime = Math.min(position, art.duration)
-      if (resumePlaying) void art.play().catch(() => { error.value = '请点击播放器继续播放' })
-    })
-    art.on('video:error', () => {
-      if (player !== art) return
-      if (!props.peerUrl && Date.now() >= expires) { void load(); return }
-      const code = art.video.error?.code
-      error.value = code === 3 || code === 4 ? '浏览器无法解码这段视频，请尝试支持 H.264 的浏览器' : '视频加载失败，请检查网络后重试'
-    })
+    if (!first) throw new Error('无法读取播放线路')
+    mountCandidate(first)
     if (!props.peerUrl) renewal = window.setTimeout(() => { void load() }, Math.max(1000, expires - Date.now() - 10000))
   } catch (cause) {
     if (!props.peerUrl) sourceHost.value = ''
-    if (!lifetime.signal.aborted) error.value = props.personalRoom && cause instanceof MediaError && [403,404,409].includes(cause.status) ? '当前无法播放此版本，仍可查看和编辑笔记。' : message(cause)
+    if (!lifetime.signal.aborted) {
+      error.value = props.personalRoom && cause instanceof MediaError && [403,404,409].includes(cause.status)
+        ? '当前无法播放此版本，仍可查看和编辑笔记。'
+        : message(cause)
+    }
   } finally {
     busy.value = false
   }
@@ -321,11 +500,11 @@ onUnmounted(() => {
 onUnmounted(() => { lifetime.abort(); clearTimeout(renewal); destroyPlayer() })
 </script>
 <template>
-  <section ref="viewer" class="viewer" :class="{ embedded: roomId, clean, theater, immersive, idle, screening:!!screening, 'chat-open':chatVisible, playing:sync?.room.playback?.playing }"
+  <section ref="viewer" class="viewer" :class="{ embedded, solo, clean, theater, immersive, idle, screening:!!screening, 'chat-open':chatVisible, playing:sync?.room.playback?.playing }"
     :style="{'--media-ratio':ratio,'--controls-height':controlsHeight+'px','--call-dock-height':callHeight+'px','--stage-bottom-clearance':stageBottomClearance+'px'}" aria-label="视频播放"
     @pointermove="mouseActivity" @pointerdown.capture="e=>{if(immersive && !idle){holding=true;activity()}}" @focusin="activity">
-    <header v-if="!roomId"><h2>{{ video.title }}</h2><AppButton variant="plain" @click="$emit('close')">关闭播放器</AppButton></header>
-    <div v-if="roomId" class="ambient-wash"><AmbientBackdrop :media="element"/></div>
+    <header v-if="!embedded"><h2>{{ video.title }}</h2><AppButton variant="plain" @click="$emit('close')">关闭播放器</AppButton></header>
+    <div v-if="embedded" class="ambient-wash"><AmbientBackdrop :media="element"/></div>
     <p v-if="studyFeedback" role="status">{{ studyFeedback }}</p>
     <p v-if="preferences.status.startsWith('仅本次')" role="status">{{ preferences.status }} <AppButton variant="plain" @click="preferences.retry">重试保存</AppButton></p>
     <div class="player-picture">
@@ -334,9 +513,10 @@ onUnmounted(() => { lifetime.abort(); clearTimeout(renewal); destroyPlayer() })
       <div ref="host" class="screen" :inert="!!sync"></div>
       <slot name="annotations" :media="element" :host="host" :actions-host="annotationActionHost" />
       </div>
-      <div v-if="roomId" class="stage-title">
-        <AppButton v-if="full" variant="bare" aria-label="返回房间" title="返回房间" @click="returnToRoom">‹</AppButton>
+      <div v-if="embedded" class="stage-title">
+        <AppButton v-if="full" variant="bare" :aria-label="solo ? '退出全屏' : '返回房间'" :title="solo ? '退出全屏' : '返回房间'" @click="returnToRoom">‹</AppButton>
         <strong>{{ video.title }}</strong>
+        <small v-if="solo && sourceHost" class="stage-source" :title="'当前播放线路：' + sourceHost">{{ sourceHost }}</small>
       </div>
       <Transition name="quick-note"><div v-show="quickOpen" v-if="roomId && noteActor && captureNote" class="quick-glass" :data-hold-controls="quickOpen ? '' : undefined" @keydown.esc.stop.prevent="closeQuick">
         <NoteEditor quick :active="quickOpen" :actor="noteActor" :context="'quick/'+roomId" :capture="captureNote" @saved="$emit('notesChanged')" />
@@ -356,6 +536,9 @@ onUnmounted(() => { lifetime.abort(); clearTimeout(renewal); destroyPlayer() })
       </nav>
       <button v-if="idle" type="button" class="wake-surface" aria-label="显示播放控件" @click="activity"/>
       <AppButton v-if="clean" class="restore-controls" variant="plain" @click="clean=false;activity()">显示控件</AppButton>
+      <div v-if="solo" class="solo-actions" role="group" aria-label="播放器操作">
+        <RoomFullscreenButton v-model:theater="theater" :host="host" />
+      </div>
     </div>
     <div v-if="sync?.room.playback" ref="controls" class="bottom-controls">
     <PlaybackControls :menu-host="viewer" :media="element" :picture="stage" :marks="marks" :playback="sync.room.playback" :live="sync.live" :clock="sync.clock"
@@ -375,9 +558,11 @@ onUnmounted(() => { lifetime.abort(); clearTimeout(renewal); destroyPlayer() })
         <div ref="chatHost" class="fullscreen-chat-body"></div>
       </aside>
     </Transition>
-    <p v-if="sync?.room.playback?.duration_ms === 0" role="status">正在核对片源时长…</p>
-    <p v-if="busy" role="status">正在获取播放授权…</p>
-    <p v-if="error" role="alert">{{ error }} <AppButton variant="plain" @click="load">重试播放</AppButton></p>
+    <p v-if="sync?.room.playback?.duration_ms === 0" class="player-status" role="status">正在核对片源时长…</p>
+    <p v-if="switchingSource" class="player-status" role="status">正在切换备用线路…</p>
+    <p v-else-if="busy" class="player-status" role="status">正在获取播放授权…</p>
+    <p v-if="sourceStatus && !switchingSource && !error" class="player-status" role="status">{{ sourceStatus }}</p>
+    <p v-if="error" class="player-status" role="alert">{{ error }} <AppButton variant="plain" @click="load">重试播放</AppButton></p>
   </section>
 </template>
 <style scoped>
@@ -396,7 +581,13 @@ onUnmounted(() => { lifetime.abort(); clearTimeout(renewal); destroyPlayer() })
 .viewer:not(.clean) .player-picture:has(.mark-list.is-open) .media-stage {width:calc(100% - var(--drawer-space));transform:translateX(calc(-.5 * var(--drawer-space)));}
 .stage-title {position:absolute;z-index:3;top:8px;left:10px;display:flex;align-items:center;gap:7px;max-width:calc(100% - 155px);color:var(--text);font-size:13px;text-shadow:0 1px 4px #080a0f;pointer-events:none;}
 .stage-title strong {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.stage-title .stage-source {flex:none;max-width:46%;overflow:hidden;padding:2px 7px;border-radius:999px;background:rgba(4,12,20,.5);color:rgba(244,247,251,.84);font-size:11px;font-weight:500;line-height:1.45;text-overflow:ellipsis;text-shadow:none;white-space:nowrap;}
 .stage-title button {pointer-events:auto;font-size:24px;line-height:1;padding-inline:7px;}
+.solo-actions {position:absolute;z-index:5;top:10px;right:10px;display:flex;align-items:center;gap:4px;padding:3px;border:1px solid var(--glass-edge);border-radius:999px;background:var(--media-control-panel-bg);box-shadow:var(--media-control-shadow);backdrop-filter:blur(16px) saturate(125%);color-scheme:dark;color:#f4f7fb;}
+.solo-actions :deep(.fullscreen-button) {display:grid;place-items:center;width:34px;min-height:34px;padding:0;border-radius:50%;color:inherit;}
+.viewer:is(:fullscreen,.theater) .stage-title {top:10px;left:12px;}
+.viewer.solo > .player-status {margin:0;padding:8px 14px;background:var(--canvas);color:#f2f7fd;font-size:12px;line-height:1.6;}
+.viewer.solo > .player-status + .player-status {padding-top:0;}
 .viewer.playing .stage-title,.viewer.playing :deep(.workspace-head){opacity:.45;}
 .viewer.playing .stage-title:is(:hover,:focus-within),.viewer.playing :deep(.workspace-head:is(:hover,:focus-within)){opacity:1;}
 .viewer :is(.stage-title),.viewer :deep(.workspace-head){transition:opacity 360ms var(--panel-ease),visibility 360ms;}

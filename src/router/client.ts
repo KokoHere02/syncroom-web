@@ -58,6 +58,12 @@ export const clientRoutes: RouteRecordRaw[] = [
         meta: clientMeta('作品资料'),
       },
       {
+        path: 'works/:id/watch',
+        name: 'work-watch',
+        component: () => import('../pages/WorkWatchPage.vue'),
+        meta: privateMeta('在线观看', { login: true }),
+      },
+      {
         path: 'videos/:id',
         name: 'video',
         component: () => import('../pages/VideoDetailPage.vue'),

@@ -41,7 +41,36 @@ export interface PlaybackSession {
   provider: string
   delivery: PlaybackDelivery
   url: string
+  source_id?: string
+  sources?: PlaybackSessionSource[]
   expires_at_ms: number
+}
+export interface PlaybackSessionSource {
+  id: string
+  provider: string
+  delivery: PlaybackDelivery
+  variant_label?: string
+  url: string
+  priority?: number
+}
+export type SourceFailureCode =
+  | 'HLS_MANIFEST_LOAD'
+  | 'HLS_MANIFEST_PARSE'
+  | 'HLS_SEGMENT_LOAD'
+  | 'HLS_SEGMENT_PARSE'
+  | 'HLS_KEY_LOAD'
+  | 'HLS_NETWORK'
+  | 'MEDIA_NETWORK'
+export type SourceFailureStage = 'manifest' | 'segment' | 'key' | 'playback'
+export interface SourceFailureReport {
+  report_id?: string
+  error_code: SourceFailureCode
+  stage: SourceFailureStage
+}
+export interface SourceFailureResult {
+  accepted: boolean
+  auto_disabled: boolean
+  status: string
 }
 const playbackKinds: readonly string[] = ['external', 'upload', 'peer']
 const playbackDeliveries: readonly string[] = ['mp4', 'hls']
@@ -51,6 +80,7 @@ export const providerLabels: Record<string, string> = {
   internet_archive: 'Internet Archive',
   blender: 'Blender Open Movies',
   cos: '同幕 COS',
+  maccms: 'CMS 采集源',
 }
 export function providerLabel(provider?: string) {
   if (!provider) return '外部来源'
@@ -108,11 +138,22 @@ export function isAvailablePlaybackResource(value: unknown): value is AvailableP
     && (value.has_cover === undefined || typeof value.has_cover === 'boolean')
   return extras && isPlaybackResource(value)
 }
+function isPlaybackSessionSource(value: unknown): value is PlaybackSessionSource {
+  return record(value)
+    && typeof value.id === 'string' && value.id.length > 0
+    && typeof value.provider === 'string'
+    && typeof value.delivery === 'string' && playbackDeliveries.includes(value.delivery)
+    && typeof value.url === 'string' && value.url.startsWith('https://')
+    && (value.variant_label === undefined || typeof value.variant_label === 'string')
+    && (value.priority === undefined || (Number.isSafeInteger(value.priority) && Number(value.priority) >= 0))
+}
 function isPlaybackSession(value: unknown): value is PlaybackSession {
   return record(value)
     && typeof value.playback_resource_id === 'string' && typeof value.kind === 'string' && playbackKinds.includes(value.kind)
     && typeof value.provider === 'string' && typeof value.delivery === 'string' && playbackDeliveries.includes(value.delivery)
     && typeof value.url === 'string' && value.url.startsWith('https://')
+    && (value.source_id === undefined || typeof value.source_id === 'string')
+    && (value.sources === undefined || (Array.isArray(value.sources) && value.sources.every(isPlaybackSessionSource)))
     && Number.isSafeInteger(value.expires_at_ms) && Number(value.expires_at_ms) > 0
 }
 export class MediaError extends Error {
@@ -160,6 +201,48 @@ export async function playbackSession(
   const session = await read(response)
   if (!isPlaybackSession(session) || session.playback_resource_id !== resourceId) throw new Error('无法读取播放会话')
   return session
+}
+export function createSourceReportId() {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID()
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  bytes[6] = (bytes[6] ?? 0) & 15 | 64
+  bytes[8] = (bytes[8] ?? 0) & 63 | 128
+  const hex = Array.from(bytes, value => value.toString(16).padStart(2, '0')).join('')
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    hex.slice(12, 16),
+    hex.slice(16, 20),
+    hex.slice(20),
+  ].join('-')
+}
+export async function reportSourceFailure(
+  resourceId: string,
+  sourceId: string,
+  input: SourceFailureReport,
+  signal: AbortSignal,
+): Promise<SourceFailureResult> {
+  const response = await fetch(
+    '/api/v1/playback-resources/' + encodeURIComponent(resourceId) + '/sources/' + encodeURIComponent(sourceId) + '/reports',
+    {
+      method: 'POST',
+      headers: new Headers({
+        'Content-Type': 'application/json',
+        'X-CSRF-Token': await csrfToken(signal),
+      }),
+      body: JSON.stringify({ ...input, report_id: input.report_id ?? createSourceReportId() }),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+      cache: 'no-store',
+    },
+  )
+  const data = await read(response)
+  if (!record(data)
+    || typeof data.accepted !== 'boolean'
+    || typeof data.auto_disabled !== 'boolean'
+    || typeof data.status !== 'string') {
+    throw new Error('无法读取线路故障上报结果')
+  }
+  return { accepted: data.accepted, auto_disabled: data.auto_disabled, status: data.status }
 }
 export async function availablePlaybackResources(
   filter: { room_id?: string; q?: string; cursor?: string; provider?: string },

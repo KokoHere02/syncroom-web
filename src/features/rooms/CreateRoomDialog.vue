@@ -11,7 +11,11 @@ import PeerFilePicker from './PeerFilePicker.vue'
 import { type PeerSelection, stagePeerFile } from './peerFile'
 import { roomWriter } from './api'
 import './rooms.css'
-const props = withDefaults(defineProps<{ preselected?: PlaybackResource; variant?: 'primary' | 'plain' }>(), { variant: 'primary' })
+const props = withDefaults(defineProps<{
+  preselected?: PlaybackResource
+  variant?: 'primary' | 'plain'
+  showTrigger?: boolean
+}>(), { variant: 'primary', showTrigger: true })
 const account = useAccountStore()
 const route = useRoute()
 const router = useRouter()
@@ -52,7 +56,11 @@ function show(event: MouseEvent) {
   secondaryTrigger = event.currentTarget instanceof HTMLElement ? event.currentTarget : undefined
   change(true)
 }
-defineExpose({ show })
+function openDialog() {
+  secondaryTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
+  change(true)
+}
+defineExpose({ show, open: openDialog })
 
 function focusName(event: Event) {
   if (!selected.value || !nameInput.value) return
@@ -106,7 +114,7 @@ async function create() {
 </script>
 <template>
   <DialogRoot :open="open" @update:open="change">
-    <DialogTrigger as-child><AppButton :variant="variant"><slot>建房共学</slot></AppButton></DialogTrigger>
+    <DialogTrigger v-if="showTrigger" as-child><AppButton :variant="variant"><slot>建房共学</slot></AppButton></DialogTrigger>
     <DialogPortal>
       <DialogOverlay class="room-overlay create-overlay" />
       <DialogContent as-child @open-auto-focus="focusName" @close-auto-focus="restoreFocus">

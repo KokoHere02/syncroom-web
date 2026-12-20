@@ -17,7 +17,7 @@ export interface Drawing {
 }
 export interface Mark { annotation_id: string; author_id: string; revision: number; drawing?: Drawing }
 interface Preview { actor: string; gesture: string; frame: number; expires: number; drawing: Drawing }
-function isDrawing(value: unknown): value is Drawing {
+export function isDrawing(value: unknown): value is Drawing {
   if (!record(value) || !['pen','line','arrow','rect','text','pointer'].includes(String(value.kind))
     || !colors.some(c => c === value.color) || !Number.isSafeInteger(value.at_ms)
     || !(value.end_ms === undefined || Number.isSafeInteger(value.end_ms))
@@ -37,7 +37,7 @@ function isDrawing(value: unknown): value is Drawing {
   if (value.kind === 'text') return paths[0].length === 2 && typeof value.text === 'string' && [...value.text].length <= 200
   return paths[0].length === 4
 }
-function isMark(value: unknown): value is Mark {
+export function isMark(value: unknown): value is Mark {
   return record(value) && typeof value.annotation_id === 'string' && typeof value.author_id === 'string'
     && Number.isSafeInteger(value.revision) && (value.drawing === undefined || isDrawing(value.drawing))
 }
