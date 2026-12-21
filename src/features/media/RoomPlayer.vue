@@ -583,8 +583,8 @@ onUnmounted(() => { lifetime.abort(); clearTimeout(renewal); destroyPlayer() })
 .stage-title strong {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .stage-title .stage-source {flex:none;max-width:46%;overflow:hidden;padding:2px 7px;border-radius:999px;background:rgba(4,12,20,.5);color:rgba(244,247,251,.84);font-size:11px;font-weight:500;line-height:1.45;text-overflow:ellipsis;text-shadow:none;white-space:nowrap;}
 .stage-title button {pointer-events:auto;font-size:24px;line-height:1;padding-inline:7px;}
-.solo-actions {position:absolute;z-index:5;top:10px;right:10px;display:flex;align-items:center;gap:4px;padding:3px;border:1px solid var(--glass-edge);border-radius:999px;background:var(--media-control-panel-bg);box-shadow:var(--media-control-shadow);backdrop-filter:blur(16px) saturate(125%);color-scheme:dark;color:#f4f7fb;}
-.solo-actions :deep(.fullscreen-button) {display:grid;place-items:center;width:34px;min-height:34px;padding:0;border-radius:50%;color:inherit;}
+.solo-actions {position:absolute;z-index:5;right:max(10px,env(safe-area-inset-right));bottom:max(10px,env(safe-area-inset-bottom));display:flex;align-items:center;padding:0;border:0;background:transparent;box-shadow:none;backdrop-filter:none;color-scheme:dark;color:#f4f7fb;}
+.solo-actions :deep(.fullscreen-button) {display:grid;place-items:center;width:34px;min-height:34px;padding:0;border-radius:0;color:inherit;filter:drop-shadow(0 1px 3px rgba(0,0,0,.72));}
 .viewer:is(:fullscreen,.theater) .stage-title {top:10px;left:12px;}
 .viewer.solo > .player-status {margin:0;padding:8px 14px;background:var(--canvas);color:#f2f7fd;font-size:12px;line-height:1.6;}
 .viewer.solo > .player-status + .player-status {padding-top:0;}
