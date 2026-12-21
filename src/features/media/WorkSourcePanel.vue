@@ -8,6 +8,7 @@ import CreateRoomDialog from '../rooms/CreateRoomDialog.vue'
 import { message } from './api'
 import {
   confirmWorkPlaybackSource,
+  isUsableWorkSource,
   loadWorkPlaybackSourceDetail,
   loadWorkPlaybackSources,
   prepareWorkPlayback,
@@ -78,7 +79,8 @@ const healthLabels: Record<SourceHealthStatus, string> = {
   unknown: '待检测',
 }
 
-const sourceList = computed(() => options.value?.sources ?? [])
+const allSources = computed(() => options.value?.sources ?? [])
+const sourceList = computed(() => allSources.value.filter(isUsableWorkSource))
 const selectedOption = computed(() => sourceList.value.find(source => source.source_id === selectedSourceId.value))
 const selectedLine = computed(() => detail.value?.lines.find(line => line.name === selectedLineName.value))
 const lineOptions = computed<readonly { value: string; label: string }[]>(() =>
@@ -384,7 +386,9 @@ async function attemptStart(kind: 'online' | 'room') {
     return
   }
   if (!sourceList.value.length) {
-    startHint.value = '服务端尚未配置可用的 CMS 数据源。'
+    startHint.value = allSources.value.length
+      ? '当前数据源中未找到匹配此作品的片源。'
+      : '服务端尚未配置可用的 CMS 数据源。'
     await scrollToPanel(true)
     return
   }
@@ -500,13 +504,16 @@ onUnmounted(() => {
       <span class="spinner" aria-hidden="true" />
       <div>
         <strong>正在查询各数据源…</strong>
-        <p>服务端会按作品标题、原名和别名同时匹配，稍后显示结果。</p>
+        <p>服务端会按作品名称、类型、年份和季数筛选对应资源，稍后显示结果。</p>
       </div>
     </div>
     <div v-else-if="!isLoading && !sourceList.length" class="state-card">
       <div>
-        <strong>服务端还没有启用 CMS 数据源</strong>
-        <p>请先由有权限的管理员在后台添加并启用数据源。客户端不需要逐部导入作品。</p>
+        <strong>{{ allSources.length ? '没有找到匹配当前作品的片源' : '服务端还没有启用 CMS 数据源' }}</strong>
+        <p v-if="allSources.length">
+          已查询 {{ allSources.length }} 个数据源，但未找到名称、类型、年份相符的资源；不相关的剧场版或其他季不会显示。
+        </p>
+        <p v-else>请先由有权限的管理员在后台添加并启用数据源。客户端不需要逐部导入作品。</p>
       </div>
     </div>
     <template v-else>
@@ -549,7 +556,7 @@ onUnmounted(() => {
         <div class="section-heading">
           <div>
             <h3 id="candidate-heading">确认要使用的片源</h3>
-            <p>不同数据源可能使用译名或别名。请核对片名、年份和备注；确认后会记住你的选择。</p>
+            <p>不同数据源可能使用译名或别名。请核对片名、类型、年份和备注；确认后会记住你的选择。</p>
           </div>
           <AppButton
             v-if="selectedOption.status === 'matched'"
@@ -571,7 +578,7 @@ onUnmounted(() => {
             >
               <span class="candidate-copy">
                 <strong>{{ candidate.title }}</strong>
-                <span>{{ [candidate.year, candidate.remarks].filter(Boolean).join(' · ') || '暂无年份与备注' }}</span>
+                <span>{{ [candidate.type_name, candidate.year, candidate.remarks].filter(Boolean).join(' · ') || '暂无类型、年份与备注' }}</span>
               </span>
               <span class="candidate-action">
                 <template v-if="confirmationBusyId === candidate.vod_id">确认中…</template>
@@ -609,7 +616,7 @@ onUnmounted(() => {
             <p>
               <template v-if="detail.work.title !== workTitle">该名称与作品标题不完全一致，请结合年份和集数核对。</template>
               <template v-else>来源标题与本作品一致。</template>
-              <span v-if="detail.work.year || detail.work.remarks"> {{ [detail.work.year, detail.work.remarks].filter(Boolean).join(' · ') }}</span>
+              <span v-if="detail.work.type_name || detail.work.year || detail.work.remarks"> {{ [detail.work.type_name, detail.work.year, detail.work.remarks].filter(Boolean).join(' · ') }}</span>
             </p>
           </div>
           <div class="summary-actions">

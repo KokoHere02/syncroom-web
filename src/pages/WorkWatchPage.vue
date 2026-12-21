@@ -48,8 +48,6 @@ const {
   prepareError,
   prepared,
   playbackKey,
-  currentSourceName,
-  currentLineName,
   currentEpisodeName,
   refresh,
   selectSource,
@@ -105,9 +103,16 @@ const stageTitle = computed(() => {
   if (source.status === 'unmatched' || source.status === 'unavailable') return '该数据源当前不可用'
   return '选择剧集开始播放'
 })
-const stageDescription = computed(() =>
-  selectedSource.value?.message || '请在下方选择数据源、线路和剧集。',
-)
+const stageDescription = computed(() => {
+  const source = selectedSource.value
+  if (source?.message) return source.message
+  if (options.value && !source) {
+    return options.value.sources.length
+      ? '已查询已启用的数据源，但没有找到匹配当前作品名称、类型与年份的资源。'
+      : '管理员尚未启用可用的 CMS 数据源。'
+  }
+  return '请在下方选择片源、线路和剧集。'
+})
 
 function setSideTab(tab: 'marks' | 'notes') {
   sideTab.value = tab
@@ -260,7 +265,7 @@ watch(playbackResourceId, () => {
         <div v-else-if="sourcesLoading && !options" class="stage-state" role="status">
           <span class="spinner" aria-hidden="true" />
           <strong>正在查询可用数据源</strong>
-          <p>服务端会同时匹配作品标题、原名和别名。</p>
+          <p>服务端会按作品名称、类型、年份和季数匹配对应资源。</p>
         </div>
         <div v-else-if="sourcesError && !options" class="stage-state is-error" role="alert">
           <strong>无法读取播放数据源</strong>
@@ -270,17 +275,6 @@ watch(playbackResourceId, () => {
         <div v-else class="stage-state">
           <strong>{{ stageTitle }}</strong>
           <p>{{ stageDescription }}</p>
-        </div>
-
-        <div class="watch-meta">
-          <div class="film-caption">
-            <small>{{ currentSourceName || '在线播放' }}</small>
-            <h2>{{ currentDisplayTitle }}</h2>
-          </div>
-          <p v-if="currentLineName || currentEpisodeName" class="playing-context">
-            <span v-if="currentLineName">{{ currentLineName }}</span>
-            <span v-if="currentEpisodeName">{{ currentEpisodeName }}</span>
-          </p>
         </div>
 
         <WatchPlaybackCatalog
@@ -480,47 +474,6 @@ watch(playbackResourceId, () => {
   border: 2px solid rgb(157 198 255 / .24);
   border-top-color: #9dc6ff;
   border-radius: 50%;
-}
-
-.watch-meta {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px 16px;
-  flex-wrap: wrap;
-  padding: 12px 0;
-  color: var(--text-muted);
-  font-size: 12.5px;
-}
-
-.film-caption {
-  min-width: 0;
-}
-
-.film-caption small {
-  color: var(--text-muted);
-  font-size: 11.5px;
-}
-
-.film-caption h2 {
-  margin: 1px 0 0;
-  color: var(--text);
-  font-size: clamp(17px, 1.5vw, 23px);
-  line-height: 1.4;
-}
-
-.playing-context {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 8px;
-  margin: 0;
-  color: var(--text-muted);
-  font-size: 12px;
-}
-
-.playing-context span + span::before {
-  content: '·';
-  margin-right: 8px;
 }
 
 .watch-sidebar {

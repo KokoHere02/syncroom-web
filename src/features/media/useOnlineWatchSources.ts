@@ -2,6 +2,7 @@ import { computed, onScopeDispose, ref, watch } from 'vue'
 import { message } from './api'
 import {
   confirmWorkPlaybackSource,
+  isUsableWorkSource,
   loadWorkPlaybackSourceDetail,
   loadWorkPlaybackSources,
   prepareWorkPlayback,
@@ -51,7 +52,9 @@ export function useOnlineWatchSources(workId: () => string) {
   let detailSequence = 0
   let playbackSequence = 0
 
-  const sourceList = computed(() => options.value?.sources ?? [])
+  const sourceList = computed(() =>
+    (options.value?.sources ?? []).filter(isUsableWorkSource),
+  )
   const selectedSource = computed(() =>
     sourceList.value.find(source => source.source_id === selectedSourceId.value),
   )
@@ -247,15 +250,13 @@ export function useOnlineWatchSources(workId: () => string) {
       if (controller.signal.aborted || sequence !== sourceSequence || lifetime.signal.aborted) return
       options.value = result
       sourcesLoading.value = false
-      const preferred = result.sources.find(source => source.source_id === preferredId)
-      const usablePreferred = preferred && preferred.status !== 'unmatched' && preferred.status !== 'unavailable'
-        ? preferred
-        : undefined
+      const usableSources = result.sources.filter(isUsableWorkSource)
+      const preferred = usableSources.find(source => source.source_id === preferredId)
+      const usablePreferred = preferred
       const chosen = usablePreferred
-        ?? result.sources.find(source => source.status === 'matched' && source.matched)
-        ?? result.sources.find(source => source.status === 'ambiguous')
-        ?? preferred
-        ?? result.sources[0]
+        ?? usableSources.find(source => source.status === 'matched' && source.matched)
+        ?? usableSources.find(source => source.status === 'ambiguous')
+        ?? usableSources[0]
       if (!chosen) {
         clearSelection()
         return

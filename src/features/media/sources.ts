@@ -7,6 +7,7 @@ export type SourceHealthStatus = 'unknown' | 'healthy' | 'unavailable'
 export interface WorkPlaybackMatch {
   vod_id: string
   title: string
+  type_name: string
   year: string
   cover_url: string
   remarks: string
@@ -28,6 +29,12 @@ export interface WorkPlaybackSourceOption {
 export interface WorkPlaybackOptions {
   work_id: string
   sources: WorkPlaybackSourceOption[]
+}
+
+export function isUsableWorkSource(source: WorkPlaybackSourceOption): boolean {
+  if (source.status === 'matched') return Boolean(source.matched)
+  if (source.status === 'ambiguous') return source.candidates.length > 0
+  return false
 }
 
 export interface WorkPlaybackSourceWork {
@@ -119,6 +126,7 @@ function parseMatch(value: unknown): WorkPlaybackMatch {
   return {
     vod_id: stringValue(value, 'vod_id'),
     title: stringValue(value, 'title'),
+    type_name: optionalString(value, 'type_name'),
     year: optionalString(value, 'year'),
     cover_url: optionalString(value, 'cover_url'),
     remarks: optionalString(value, 'remarks'),
