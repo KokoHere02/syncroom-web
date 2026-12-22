@@ -10,6 +10,7 @@ import { useAccountStore } from '../features/auth/account'
 import { roomCapabilities, type Member } from '../features/rooms/api'
 import type { PeerSelection } from '../features/rooms/peerFile'
 import RoomMediaPicker from '../features/rooms/RoomMediaPicker.vue'
+import RoomPlaybackCatalog from '../features/rooms/RoomPlaybackCatalog.vue'
 import RoomDeparture from '../features/rooms/RoomDeparture.vue'
 import RoomChat from '../features/rooms/RoomChat.vue'
 import type { ChatAnchor } from '../features/rooms/useRoomChat'
@@ -319,15 +320,28 @@ async function confirm() {
             </div>
           </template>
         </div>
-        <div class="watch-meta">
+        <div class="watch-detail">
+          <RoomPlaybackCatalog
+            v-if="owner && live && snapshot.status === 'active' && snapshot.playback_selection?.provider === 'cms'"
+            :room="snapshot"
+            :live="live"
+            :send="send"
+          />
+          <div class="watch-meta">
             <div class="film-caption">
               <small>{{ snapshot.status==='ended' ? '结束时片源' : '当前片源' }}</small>
               <h2>{{ snapshot.title || '片源不可用' }}</h2>
+              <p v-if="snapshot.playback_selection" class="catalog-caption">
+                <template v-if="snapshot.playback_selection.collection_title">{{ snapshot.playback_selection.collection_title }}</template>
+                <template v-if="snapshot.playback_selection.item_title && snapshot.playback_selection.item_title !== snapshot.playback_selection.collection_title"> · {{ snapshot.playback_selection.item_title }}</template>
+                <template v-if="snapshot.playback_selection.line_title"> · {{ snapshot.playback_selection.line_title }}</template>
+              </p>
               <RoomCallStatus v-if="account.user && snapshot.status==='active'" :voice="voice" :video="video" :screen="screen" :room="snapshot" :live="live"/>
             </div>
             <p v-if="snapshot.peer_source && peer.url.value" role="status">{{ peer.status.value }}<template v-if="owner && peer.file.value"> · {{ peer.viewers.value }} 位观众 · 预计上行 {{ (peer.viewers.value * snapshot.peer_source.size_bytes * 0.008 / snapshot.peer_source.duration_ms).toFixed(1) }} Mbps<span v-if="peer.relayBytes.value"> · 中继已发送约 {{ (peer.relayBytes.value / 1e6).toFixed(1) }} MB</span></template></p>
             <RoomMediaPicker :change-peer="changePeer" v-if="(!snapshot.playback || (snapshot.peer_source && !peer.url.value)) && owner && snapshot.status === 'active' && snapshot.media_epoch" :room="snapshot" :live="live" :send="send" />
             <RoomEpisodes v-if="owner && live && snapshot.playback_resource_id && snapshot.media_epoch && snapshot.status==='active' && typeof route.query.collection==='string'" :collection="route.query.collection" :asset="snapshot.asset_id" :resource="snapshot.playback_resource_id" :epoch="snapshot.media_epoch" :change="changeEpisode"/><div class="meta-tools"><ReportButton compact kind="room" :id="id"/><RoomInfoPopover :id="id" :status="snapshot.status" :member-count="snapshot.members.length" :capacity="snapshot.capacity"/></div>
+          </div>
         </div>
         <div class="divider" role="separator" tabindex="0" aria-label="调整播放器宽度" aria-orientation="vertical" :aria-valuenow="Math.round(watchWidth)" :aria-valuemin="50" :aria-valuemax="76" @pointerdown="($event.currentTarget as HTMLElement).setPointerCapture($event.pointerId)" @pointermove="resize" @keydown.left.prevent="watchWidth=Math.max(50,watchWidth-2)" @keydown.right.prevent="watchWidth=Math.min(76,watchWidth+2)"></div>
         <aside class="room-sidebar"><nav aria-label="房间面板"><AppButton v-for="t in tabs" :key="t.key" variant="bare" class="control-tab" :aria-pressed="tab===t.key" @click="openRoomTab(t.key)">{{ t.name }}</AppButton></nav>
@@ -442,7 +456,7 @@ i.online { background:var(--ink); }
 .columns.annotation-open { grid-template-areas:'player' 'meta'; grid-template-columns:minmax(0,1fr); }
 .columns.annotation-open > .divider,.columns.annotation-open > .room-sidebar { display:none; }
 .watch-pane {grid-area:player;min-width:0;}
-.watch-meta {grid-area:meta;}
+.watch-detail {grid-area:meta;min-width:0;}
 .divider { grid-area:divider; position:relative; cursor:col-resize; touch-action:none; }
 .divider::before,.divider::after { content:''; position:absolute; left:50%; background:var(--divider); width:1px; inset-block:0; }
 .divider::after { inset-block:44% auto; height:34px; width:3px; border-radius:2px; background:var(--link); }
@@ -464,6 +478,7 @@ aside nav button { font-size:14px; }
 .actions svg { width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:1.7; }
 .film-caption { min-width:0; }
 .film-caption h2 { margin:1px 0; font-size:clamp(18px,1.6vw,25px); color:var(--text); overflow-wrap:anywhere; }
+.catalog-caption { margin:2px 0 0; color:var(--text-muted); font-size:12px; line-height:1.5; overflow-wrap:anywhere; }
 .film-caption :deep(.call-status) { margin-top:4px; }
 
 .member-panel { display:grid; align-content:start; gap:11px; }

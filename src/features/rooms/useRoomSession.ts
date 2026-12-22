@@ -235,11 +235,11 @@ export function useRoomSession(id: string) {
     try {
       return await new Promise<Ack>((resolve,reject) => {
         pending = {id: command.command_id, resolve, reject}
-        timer = setTimeout(() => reject(new Error('确认超时，可重试同一操作')),10000)
+        timer = setTimeout(() => reject(new Error('确认超时，可重试同一操作')), type === 'room.media.select' ? 120000 : 10000)
         ws.send(JSON.stringify(command))
       })
     } catch (cause) {
-      if ((type.startsWith('annotation.') || type.startsWith('playback.') || type.startsWith('screen_share.') || ['room.media.change','room.end','member.leave','room.owner.transfer','member.chat.mute','member.chat.unmute','member.capability.grant','member.capability.revoke','capability.request.create','capability.request.cancel','capability.request.decide','chat.question.set_status'].includes(type)) && !life.signal.aborted
+      if ((type.startsWith('annotation.') || type.startsWith('playback.') || type.startsWith('screen_share.') || ['room.media.change','room.media.select','room.end','member.leave','room.owner.transfer','member.chat.mute','member.chat.unmute','member.capability.grant','member.capability.revoke','capability.request.create','capability.request.cancel','capability.request.decide','chat.question.set_status'].includes(type)) && !life.signal.aborted
         && !(cause instanceof RoomError && cause.status < 500)) {
         try {
           const receipt = await request('/rooms/' + id + '/commands/' + command.command_id, life.signal)

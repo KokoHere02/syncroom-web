@@ -1,5 +1,6 @@
 import { csrfToken } from '../auth/account'
 import { record } from '../media/api'
+import { isPlaybackSelection, type PlaybackSelection } from '../media/catalog'
 
 export interface Settings {
   name: string
@@ -139,6 +140,7 @@ export interface Snapshot extends Settings {
   capability_requests?:{id:string;user_id:string;capability:string;state:string}[]
   asset_id?: string
   peer_source?: PeerSource
+  playback_selection?: PlaybackSelection
   media_epoch?: number
   playback?: Playback
   invite_rules?: InviteRules
@@ -175,6 +177,7 @@ export function isSnapshot(v: unknown): v is Snapshot {
   return record(v) && fields(v, ['id','name','description','join_policy','status','owner_id','title'], ['last_seq','settings_version','capacity','server_time_ms'])
     && (v.voice===undefined || isVoice(v.voice))
     && (v.media_access === 'peer' ? isPeerSource(v.peer_source) : v.peer_source === undefined)
+    && (v.playback_selection === undefined || isPlaybackSelection(v.playback_selection))
     && (v.media_epoch === undefined || Number.isSafeInteger(v.media_epoch))
     && (v.playback === undefined || (isPlayback(v.playback) && v.playback.media_epoch === v.media_epoch && v.playback.playback_resource_id === v.playback_resource_id))
     && (v.invite_rules === undefined || (record(v.invite_rules) && fields(v.invite_rules, [], ['valid_hours','max_uses'])))
@@ -207,13 +210,19 @@ export async function permissionHistory(id: string, before: number, signal: Abor
 export class RoomError extends Error {
   constructor(message: string, readonly status: number, readonly code?: string) { super(message) }
 }
-export async function request(path: string, signal: AbortSignal, body?: object, method = body ? 'POST' : 'GET') {
+export async function request(
+  path: string,
+  signal: AbortSignal,
+  body?: object,
+  method = body ? 'POST' : 'GET',
+  timeoutMs = 15000,
+) {
   const headers = new Headers()
   if (body) {
     headers.set('Content-Type','application/json')
     headers.set('X-CSRF-Token', await csrfToken(signal))
   }
-  const response = await fetch('/api/v1' + path, { method, body: body && JSON.stringify(body), headers, signal: AbortSignal.any([signal,AbortSignal.timeout(15000)]), cache: 'no-store' })
+  const response = await fetch('/api/v1' + path, { method, body: body && JSON.stringify(body), headers, signal: AbortSignal.any([signal,AbortSignal.timeout(timeoutMs)]), cache: 'no-store' })
   const data: unknown = await response.json()
   if (!response.ok) throw new RoomError(record(data) && typeof data.message === 'string' ? data.message : '房间服务暂时不可用', response.status, record(data) && typeof data.code === 'string' ? data.code : undefined)
   return data
@@ -238,11 +247,11 @@ export function commandAttempt() {
     clear() { last = '' },
   }
 }
-export function roomWriter() {
+export function roomWriter(timeoutMs = 15000) {
   const attempt = commandAttempt()
   return async (path: string, payload: object, signal: AbortSignal) => {
     try {
-      const data = await request(path,signal,attempt.prepare(path,payload))
+      const data = await request(path,signal,attempt.prepare(path,payload),'POST',timeoutMs)
       if (!isAck(data)) throw new Error('回执格式有误，请重试')
       attempt.clear()
       return data
