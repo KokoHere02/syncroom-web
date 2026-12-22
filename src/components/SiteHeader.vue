@@ -43,6 +43,7 @@ async function signOut() {
       <nav aria-label="主导航">
         <RouterLink to="/">首页</RouterLink>
         <RouterLink to="/library">片库</RouterLink>
+        <RouterLink to="/learning">学习资源</RouterLink>
         <template v-if="account.user">
           <RouterLink to="/me/rooms" :class="{ current: route.path.startsWith('/me') }">我的空间</RouterLink>
         </template>

@@ -52,6 +52,12 @@ export const clientRoutes: RouteRecordRaw[] = [
         meta: clientMeta('片库'),
       },
       {
+        path: 'learning',
+        name: 'learning',
+        component: () => import('../pages/LearningResourcesPage.vue'),
+        meta: clientMeta('学习资源'),
+      },
+      {
         path: 'works/:id',
         name: 'catalog-work',
         component: () => import('../pages/CatalogWorkPage.vue'),
