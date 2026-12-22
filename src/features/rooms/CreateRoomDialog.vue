@@ -7,12 +7,14 @@ import { useData, object, num } from '../operations/api'
 import MediaPicker from './MediaPicker.vue'
 import { useAccountStore } from '../auth/account'
 import { message, type AvailablePlaybackResource, type PlaybackResource } from '../media/api'
+import { isCatalogSelection, type CatalogRoomSeed, type CatalogSelection } from '../media/catalog'
 import PeerFilePicker from './PeerFilePicker.vue'
 import { type PeerSelection, stagePeerFile } from './peerFile'
 import { roomWriter } from './api'
 import './rooms.css'
 const props = withDefaults(defineProps<{
   preselected?: PlaybackResource
+  catalog?: CatalogRoomSeed
   variant?: 'primary' | 'plain'
   showTrigger?: boolean
 }>(), { variant: 'primary', showTrigger: true })
@@ -20,8 +22,9 @@ const account = useAccountStore()
 const route = useRoute()
 const router = useRouter()
 const selected = ref<AvailablePlaybackResource>()
+const catalogSelection = ref<CatalogSelection>()
 const sourceId = useId()
-const mode = ref<'library' | 'peer'>('library')
+const mode = ref<'catalog' | 'library' | 'peer'>(props.catalog ? 'catalog' : 'library')
 const picked = shallowRef<PeerSelection>()
 const name = ref('')
 const nameInput = ref<HTMLInputElement>()
@@ -35,15 +38,21 @@ const error = ref('')
 let secondaryTrigger: HTMLElement | undefined
 const ctrl = new AbortController()
 onUnmounted(() => ctrl.abort())
-const post = roomWriter()
-const hasSource = computed(() => mode.value === 'library' ? !!selected.value : !!picked.value)
+const post = roomWriter(120000)
+const hasSource = computed(() => mode.value === 'catalog'
+  ? !!catalogSelection.value
+  : mode.value === 'library' ? !!selected.value : !!picked.value)
 const suggestedName = computed(() => {
-  const title = mode.value === 'library' ? selected.value?.title : picked.value?.metadata.title.replace(/\.mp4$/i, '')
-  return title ? title.slice(0, 94) + ' · 共学' : ''
+  if (mode.value === 'catalog') return (props.catalog?.workTitle ?? '').slice(0, 100)
+  const title = mode.value === 'library'
+    ? selected.value?.title
+    : picked.value?.metadata.title.replace(/\.mp4$/i, '')
+  return title ? title.slice(0, 100) : ''
 })
 watch(mode, () => {
   picked.value = undefined
   error.value = ''
+  if (mode.value === 'catalog' && !catalogSelection.value) catalogSelection.value = props.catalog?.selection
 })
 watch(suggestedName, (value, previous) => {
   if (!name.value || name.value === previous) name.value = value
@@ -63,7 +72,7 @@ function openDialog() {
 defineExpose({ show, open: openDialog })
 
 function focusName(event: Event) {
-  if (!selected.value || !nameInput.value) return
+  if (!hasSource.value || !nameInput.value) return
   event.preventDefault()
   nameInput.value.focus()
   nameInput.value.select()
@@ -86,8 +95,9 @@ function change(value: boolean) {
   picked.value = undefined
   if (value) {
     capacity.value = 10
-    mode.value = 'library'
+    mode.value = props.catalog ? 'catalog' : 'library'
     selected.value = props.preselected
+    catalogSelection.value = props.catalog?.selection
     name.value = suggestedName.value
     error.value = ''
   }
@@ -101,7 +111,15 @@ async function create() {
   try {
     let source: object
     if (mode.value === 'peer') source = { peer_source: picked.value?.metadata }
-    else {
+    else if (mode.value === 'catalog') {
+      if (!props.catalog || !isCatalogSelection(catalogSelection.value)) {
+        throw new Error('请选择可播放的数据源、线路和剧集')
+      }
+      if (catalogSelection.value.provider !== 'cms' || catalogSelection.value.collection_id !== props.catalog.workId) {
+        throw new Error('所选剧集不属于当前作品')
+      }
+      source = { catalog_selection: catalogSelection.value }
+    } else {
       if (!selected.value) throw new Error('请选择片源')
       source = { playback_resource_id: selected.value.id, asset_revision: selected.value.asset_revision ?? 0 }
     }
@@ -133,10 +151,16 @@ async function create() {
               <fieldset class="source-options">
                 <legend>片源接入方式</legend>
                 <label class="source-option">
-                  <input v-model="mode" type="radio" name="source" value="library" :aria-labelledby="sourceId + '-library'" />
-                  <span :id="sourceId + '-library'">从片库选片</span>
+                  <input
+                    v-model="mode"
+                    type="radio"
+                    name="source"
+                    :value="catalog ? 'catalog' : 'library'"
+                    :aria-labelledby="sourceId + '-primary'"
+                  />
+                  <span :id="sourceId + '-primary'">{{ catalog ? '从作品目录选片' : '从片库选片' }}</span>
                   <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></svg>
-                  <small>选择当前可播放的片源。</small>
+                  <small>{{ catalog ? '使用当前作品匹配的片源，可在房间内切换。' : '选择当前可播放的片源。' }}</small>
                 </label>
                 <label class="source-option">
                   <input v-model="mode" type="radio" name="source" value="peer" :aria-labelledby="sourceId + '-peer'" />
@@ -146,7 +170,7 @@ async function create() {
                 </label>
               </fieldset>
               <MediaPicker v-if="mode === 'library'" v-model="selected" show-details :disabled="busy" :menu-boundary="dialogBounds" />
-              <PeerFilePicker v-else v-model="picked" :disabled="busy" />
+              <PeerFilePicker v-else-if="mode === 'peer'" v-model="picked" :disabled="busy" />
               <label class="room-name">
                 房间名称
                 <input ref="nameInput" v-model="name" required maxlength="100" autocomplete="off" placeholder="输入房间名称" />

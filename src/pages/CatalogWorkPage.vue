@@ -1,10 +1,13 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppButton from '../components/ui/AppButton.vue'
 import { useAccountStore } from '../features/auth/account'
 import { workDetail, type CatalogWorkDetail } from '../features/discover/api'
-import WorkSourcePanel from '../features/media/WorkSourcePanel.vue'
+import { message } from '../features/media/api'
+import type { CatalogRoomSeed } from '../features/media/catalog'
+import { resolveDefaultCatalogRoomSeed } from '../features/media/sources'
+import CreateRoomDialog from '../features/rooms/CreateRoomDialog.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -13,8 +16,11 @@ const detail = ref<CatalogWorkDetail | null>(null)
 const isLoading = ref(false)
 const error = ref('')
 const retryCount = ref(0)
-const sourcePanel = ref<InstanceType<typeof WorkSourcePanel>>()
-const roomPickerOpen = ref(false)
+const roomDialog = ref<InstanceType<typeof CreateRoomDialog>>()
+const catalogSeed = ref<CatalogRoomSeed>()
+const roomPreparing = ref(false)
+const roomError = ref('')
+let roomSeedController: AbortController | undefined
 const workId = computed(() => String(route.params.id))
 const watchRoute = computed(() => ({ name: 'work-watch', params: { id: workId.value } }))
 const onlineLoginLink = computed(() => ({
@@ -32,15 +38,34 @@ async function startWatching(kind: 'online' | 'room') {
     await router.push(watchRoute.value)
     return
   }
-  roomPickerOpen.value = true
-  await nextTick()
-  await sourcePanel.value?.start('room')
+  if (roomPreparing.value || !detail.value) return
+  roomPreparing.value = true
+  roomError.value = ''
+  roomSeedController?.abort()
+  const controller = new AbortController()
+  roomSeedController = controller
+  try {
+    const seed = await resolveDefaultCatalogRoomSeed(workId.value, detail.value.work.title, controller.signal)
+    if (controller.signal.aborted) return
+    catalogSeed.value = seed
+    await nextTick()
+    if (!controller.signal.aborted) roomDialog.value?.open()
+  } catch (cause) {
+    if (!controller.signal.aborted) roomError.value = message(cause)
+  } finally {
+    if (roomSeedController === controller) roomSeedController = undefined
+    if (!controller.signal.aborted) roomPreparing.value = false
+  }
 }
 
 watch([() => route.params.id, retryCount], async (_, __, cleanup) => {
   const controller = new AbortController()
   cleanup(() => controller.abort())
-  roomPickerOpen.value = false
+  roomSeedController?.abort()
+  roomSeedController = undefined
+  roomPreparing.value = false
+  roomError.value = ''
+  catalogSeed.value = undefined
   detail.value = null
   error.value = ''
   isLoading.value = true
@@ -55,6 +80,7 @@ watch([() => route.params.id, retryCount], async (_, __, cleanup) => {
     if (!controller.signal.aborted) isLoading.value = false
   }
 }, { immediate: true })
+onUnmounted(() => roomSeedController?.abort())
 </script>
 
 <template>
@@ -82,33 +108,23 @@ watch([() => route.params.id, retryCount], async (_, __, cleanup) => {
               <div class="watch-actions" role="group" aria-label="观看入口">
                 <template v-if="account.user">
                   <AppButton variant="primary" @click="startWatching('online')">在线观看</AppButton>
-                  <AppButton variant="plain" @click="startWatching('room')">建房观看</AppButton>
+                  <AppButton variant="plain" :busy="roomPreparing" @click="startWatching('room')">建房观看</AppButton>
                 </template>
                 <template v-else>
                   <RouterLink class="app-button" data-variant="primary" :to="onlineLoginLink">登录后在线观看</RouterLink>
                   <RouterLink class="app-button" data-variant="plain" :to="roomLoginLink">登录后建房观看</RouterLink>
                 </template>
               </div>
+              <p v-if="roomError" class="watch-error" role="alert">{{ roomError }}</p>
               <p class="watch-hint">
-                在线观看会进入独立播放页选择数据源、线路和剧集；建房观看会先选择要带入房间的片源。
+                在线观看会进入独立播放页选择数据源、线路和剧集；建房观看会直接打开建房弹框，片源可在进入房间后切换。
               </p>
             </div>
           </div>
         </div>
       </section>
 
-      <section v-if="roomPickerOpen" class="room-picker" aria-label="建房观看片源选择">
-        <div class="room-picker-bar">
-          <p>建房观看 · 选择要带入房间的数据源、线路和剧集。</p>
-          <AppButton variant="plain" @click="roomPickerOpen = false">收起</AppButton>
-        </div>
-        <WorkSourcePanel
-          ref="sourcePanel"
-          :work-id="detail.work.id"
-          :work-title="detail.work.title"
-          purpose="room"
-        />
-      </section>
+      <CreateRoomDialog v-if="account.user" ref="roomDialog" :catalog="catalogSeed" :show-trigger="false" variant="plain" />
 
       <section v-if="detail.recommendations.length" class="recommendations">
         <h2>相似推荐</h2>
@@ -147,10 +163,7 @@ dd { margin: 3px 0 0; font-size: 14px; }
 .watch-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .watch-actions :deep(.app-button) { white-space: nowrap; }
 .watch-hint { margin: 0; color: var(--text-muted); font-size: 13px; line-height: 1.65; }
-.room-picker { margin-top: 28px; }
-.room-picker-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.room-picker-bar p { margin: 0; color: var(--text-muted); font-size: 13px; line-height: 1.6; }
-.room-picker :deep(.source-panel) { margin-top: 12px; }
+.watch-error { margin: 0; color: var(--danger); font-size: 13px; line-height: 1.6; }
 .recommendations { margin-top: 34px; }
 h2 { margin: 0 0 14px; font-size: 18px; }
 .recommendations ul { display: grid; grid-template-columns: repeat(6,1fr); gap: 16px; margin: 0; padding: 0; list-style: none; }
@@ -163,7 +176,6 @@ h2 { margin: 0 0 14px; font-size: 18px; }
   .summary { grid-template-columns: 1fr; gap: 20px; padding: 22px; }
   .poster { max-width: 210px; }
   dl { gap: 18px; flex-wrap: wrap; }
-  .room-picker-bar { align-items: flex-start; flex-wrap: wrap; }
   .recommendations ul { grid-template-columns: repeat(3,1fr); }
 }
 </style>

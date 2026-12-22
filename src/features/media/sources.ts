@@ -1,5 +1,6 @@
 import { csrfToken } from '../auth/account'
 import { isPlaybackResource, read, record, type PlaybackDelivery, type PlaybackResource } from './api'
+import { cmsCatalogSelection, type CatalogRoomSeed } from './catalog'
 
 export type WorkPlaybackStatus = 'matched' | 'ambiguous' | 'unmatched' | 'unavailable'
 export type SourceHealthStatus = 'unknown' | 'healthy' | 'unavailable'
@@ -247,6 +248,32 @@ export async function loadWorkPlaybackSourceDetail(
     { signal: requestSignal(signal, 20000), cache: 'no-store' },
   )
   return parseSourceDetail(await read(response))
+}
+
+export async function resolveDefaultCatalogRoomSeed(
+  workId: string,
+  workTitle: string,
+  signal: AbortSignal,
+): Promise<CatalogRoomSeed> {
+  const options = await loadWorkPlaybackSources(workId, signal)
+  const sourceList = options.sources.filter(isUsableWorkSource)
+  const source = sourceList.find(item => item.status === 'matched' && item.matched)
+    ?? sourceList.find(item => item.status === 'ambiguous' && item.candidates.length > 0)
+  const match = source?.status === 'matched' ? source.matched : source?.candidates[0]
+  if (!source || !match) {
+    throw new Error(options.sources.length
+      ? '当前数据源中未找到匹配此作品的片源'
+      : '服务端尚未配置可用的 CMS 数据源')
+  }
+  const detail = await loadWorkPlaybackSourceDetail(workId, source.source_id, match.vod_id, signal)
+  const line = detail.lines[0]
+  const episode = line?.episodes[0]
+  if (!line || !episode) throw new Error('该片源暂无可播放的线路或剧集')
+  return {
+    workId,
+    workTitle,
+    selection: cmsCatalogSelection(workId, source.source_id, match.vod_id, episode.index, line.name),
+  }
 }
 
 export async function confirmWorkPlaybackSource(
