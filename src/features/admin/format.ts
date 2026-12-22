@@ -231,6 +231,8 @@ export function auditActionLabel(action: string): string {
     'user.role': '调整角色',
     'room.force_end': '强制结束房间',
     'room.force-end': '强制结束房间',
+    'learning.sync': '同步学习资源',
+    'learning_resource.review': '复核学习资源',
     'content.approve': '通过内容审核',
     'content.publish': '通过并发布内容',
     'content.reject': '退回内容',
@@ -285,6 +287,8 @@ export function targetTypeLabel(type: string): string {
     platform_rule: '平台规则',
     term: '分类标签',
     collection: '合集',
+    learning_resource: '学习资源',
+    learning_sync: '学习同步',
     session: '会话',
     system: '系统',
   }
@@ -352,6 +356,7 @@ export function auditTargetLink(entry: { targetType: string; targetId: string })
   if (type === 'platform_rule' || type === 'rule' || type === 'rules') return '/admin/rules'
   if (type === 'term') return '/admin/catalog/terms'
   if (type === 'collection') return '/admin/catalog/collections/' + encodeURIComponent(entry.targetId)
+  if (type === 'learning_resource') return '/admin/learning'
   return ''
 }
 

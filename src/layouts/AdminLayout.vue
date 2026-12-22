@@ -58,6 +58,14 @@ const NAVIGATION_GROUPS: readonly NavigationGroup[] = [
         ],
       },
       {
+        label: '学习资源',
+        to: '/admin/learning',
+        paths: [
+          'M4 5.5h6.5A2.5 2.5 0 0 1 13 8v10.5a2.5 2.5 0 0 0-2.5-2.5H4V5.5Z',
+          'M20 5.5h-6.5A2.5 2.5 0 0 0 11 8v10.5a2.5 2.5 0 0 1 2.5-2.5H20V5.5Z',
+        ],
+      },
+      {
         label: '片源与线路',
         to: '/admin/playback-cms',
         paths: [

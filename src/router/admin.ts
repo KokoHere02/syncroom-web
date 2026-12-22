@@ -87,6 +87,12 @@ export const adminRoutes: RouteRecordRaw[] = [
         meta: adminMeta('公共内容'),
       },
       {
+        path: 'learning',
+        name: 'admin-learning',
+        component: () => import('../pages/admin/AdminLearningResourcesPage.vue'),
+        meta: adminMeta('学习资源'),
+      },
+      {
         path: 'playback-cms',
         name: 'admin-playback-cms',
         component: () => import('../pages/admin/AdminPlaybackCmsPage.vue'),

@@ -50,6 +50,8 @@ const targetTypeOptions: readonly { value: string; label: string }[] = [
   { value: 'term', label: '分类标签' },
   { value: 'collection', label: '合集' },
   { value: 'platform_rule', label: '平台规则' },
+  { value: 'learning_resource', label: '学习资源' },
+  { value: 'learning_sync', label: '学习同步' },
 ]
 
 const resultOptions: readonly { value: string; label: string }[] = [
