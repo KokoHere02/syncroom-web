@@ -225,20 +225,6 @@ onBeforeUnmount(() => {
 <template>
   <main class="learning-index">
     <div class="learning-frame">
-      <header class="learning-intro">
-        <div class="intro-copy">
-          <p class="eyebrow">第三方公开课程</p>
-          <h1>学习资源</h1>
-          <p class="lead">
-            汇集 MIT Learn 与 OERSI 的公开课程元数据。每门课程经人工复核后展示，已解析到 MP4 直链的课程可进入共学房间，由房间播放器同步观看。
-          </p>
-        </div>
-        <div class="intro-note">
-          <strong>来源可追溯</strong>
-          <span>房间播放器加载课程提供的 MP4 文件；具体许可与课程条件仍以来源页为准。</span>
-        </div>
-      </header>
-
       <section class="learning-toolbar" aria-label="学习资源筛选">
         <div class="subject-scroll">
           <SlidingSegmented
@@ -459,67 +445,13 @@ onBeforeUnmount(() => {
   padding: 0 clamp(16px, 3vw, 48px) 72px;
 }
 
-.learning-intro {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 24px;
-  padding: 32px 0 24px;
-  border-bottom: 1px solid var(--divider);
-}
-
-.intro-copy {
-  min-width: 0;
-}
-
-.eyebrow {
-  margin: 0 0 7px;
-  color: var(--link);
-  font-size: 11.5px;
-  font-weight: 650;
-  letter-spacing: .08em;
-}
-
-.learning-intro h1 {
-  margin: 0;
-  font-size: clamp(30px, 4vw, 44px);
-  font-weight: 720;
-  line-height: 1.12;
-  letter-spacing: -.045em;
-}
-
-.lead {
-  max-width: 720px;
-  margin: 10px 0 0;
-  color: var(--text-muted);
-  font-size: 13px;
-  line-height: 1.7;
-}
-
-.intro-note {
-  display: grid;
-  flex: 0 1 260px;
-  gap: 4px;
-  padding-left: 15px;
-  border-left: 2px solid color-mix(in srgb, var(--link) 55%, var(--divider));
-  color: var(--text-muted);
-  font-size: 11.5px;
-  line-height: 1.55;
-}
-
-.intro-note strong {
-  color: var(--text);
-  font-size: 12px;
-  font-weight: 650;
-}
-
 .learning-toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 12px 20px;
-  padding: 16px 0 14px;
+  padding: 28px 0 14px;
   border-bottom: 1px solid var(--divider);
 }
 
@@ -1067,22 +999,11 @@ onBeforeUnmount(() => {
     padding: 0 16px 52px;
   }
 
-  .learning-intro {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 16px;
-    padding: 24px 0 18px;
-  }
-
-  .intro-note {
-    flex: none;
-    max-width: 100%;
-  }
-
   .learning-toolbar {
     align-items: stretch;
     flex-direction: column;
     gap: 10px;
+    padding-top: 20px;
   }
 
   .learning-search {
