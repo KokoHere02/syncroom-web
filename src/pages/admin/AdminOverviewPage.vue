@@ -293,9 +293,7 @@ onUnmounted(() => activeController?.abort())
 <template>
   <main class="admin-page admin-overview-page" :aria-busy="loading">
     <AdminPageHeader
-      eyebrow="运营工作台"
       title="运营总览"
-      lead="掌握平台运行状态，优先处理待审内容、举报与异常任务。"
     >
       <template #meta>
         <p class="admin-date-line">
@@ -328,7 +326,6 @@ onUnmounted(() => activeController?.abort())
       v-if="!overview && loading"
       state="loading"
       title="正在汇总运营总览…"
-      description="正在读取指标、分日趋势和统一处理队列。"
     />
     <AdminStatePanel
       v-else-if="!overview && error"
@@ -359,7 +356,6 @@ onUnmounted(() => activeController?.abort())
           <p class="admin-metric__value">{{ formatCount(overview.metrics.activeRooms) }}<small>间</small></p>
           <p class="admin-metric__foot">
             <span>当前进行中</span>
-            <span>近 {{ days }} 天活跃趋势见下图</span>
           </p>
         </article>
 
@@ -430,7 +426,6 @@ onUnmounted(() => activeController?.abort())
           <header class="admin-panel-head">
             <div>
               <h2 id="admin-todo-heading">待办事项</h2>
-              <p>按责任与等待时长优先处理</p>
             </div>
           </header>
           <div class="admin-todo-list">
@@ -480,7 +475,6 @@ onUnmounted(() => activeController?.abort())
         <header class="admin-panel-head admin-queue-head">
           <div>
             <h2 id="admin-queue-heading">处理队列</h2>
-            <p>跨内容审核、举报受理与异常任务的统一工作入口</p>
           </div>
           <SlidingSegmented
             v-if="overview.queue.length"
@@ -497,14 +491,12 @@ onUnmounted(() => activeController?.abort())
           v-if="overview.queue.length === 0"
           state="empty"
           title="当前没有待处理事项"
-          description="内容审核、举报和媒体任务均暂无积压。"
           compact
         />
         <AdminStatePanel
           v-else-if="filteredQueue.length === 0"
           state="empty"
           title="该分类暂无待处理事项"
-          description="切换到“全部”查看其他事项。"
           compact
         />
         <div v-else class="admin-table-wrap admin-queue-table-wrap">

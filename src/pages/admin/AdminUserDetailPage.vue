@@ -178,9 +178,7 @@ onUnmounted(() => activeController?.abort())
 <template>
   <main class="admin-page admin-user-detail-page" :aria-busy="loading">
     <AdminPageHeader
-      eyebrow="平台治理 · 用户管理"
       :title="detail?.user.nickname || (loading && !error ? '正在读取用户详情' : '用户详情')"
-      lead="核验账号状态；高风险处置需确认后果并写入审计。"
     >
       <template #actions>
         <div class="admin-toolbar">
@@ -208,7 +206,6 @@ onUnmounted(() => activeController?.abort())
       v-if="!detail && loading"
       state="loading"
       title="正在读取用户详情…"
-      description="正在核验账号状态、角色、脱敏联系方式与关联统计。"
     />
     <AdminStatePanel
       v-else-if="!detail && error"
@@ -255,7 +252,6 @@ onUnmounted(() => activeController?.abort())
         </div>
 
         <p v-if="permissions.reason" class="admin-profile-note">{{ permissions.reason }}</p>
-        <p v-else class="admin-profile-note">停用会立即撤销会话；调整角色需复验当前管理员密码。</p>
 
         <div v-if="detail.user.status === 'deleted'" class="admin-inline-banner is-warning">
           <span>该账号已注销，仅保留脱敏记录，不能恢复或调整角色。</span>
@@ -274,7 +270,6 @@ onUnmounted(() => activeController?.abort())
               <dt>脱敏联系方式</dt>
               <dd>
                 <strong class="admin-contact-value">{{ contactText }}</strong>
-                <span>不提供明文查看</span>
               </dd>
             </div>
             <div class="admin-info-item">
@@ -308,7 +303,6 @@ onUnmounted(() => activeController?.abort())
           <header class="admin-panel-head">
             <div>
               <h2 id="admin-count-heading">关联概况</h2>
-              <p>仅聚合计数，不展开私人内容</p>
             </div>
           </header>
           <div class="admin-count-grid">
@@ -325,7 +319,6 @@ onUnmounted(() => activeController?.abort())
         <header class="admin-panel-head">
           <div>
             <h2 id="admin-user-audit-heading">关联操作审计</h2>
-            <p>最近 6 条关联操作</p>
           </div>
           <RouterLink :to="auditLink" class="admin-link-button is-plain">
             查看全部
@@ -350,7 +343,7 @@ onUnmounted(() => activeController?.abort())
           </li>
         </ol>
         <div v-else class="admin-empty-inline">
-          <p>{{ detail.auditAvailable ? '暂无关联审计记录。' : '可在操作审计中按该用户筛选查询。' }}</p>
+          <p>暂无关联审计记录。</p>
           <RouterLink :to="auditLink" class="admin-link-button">前往操作审计</RouterLink>
         </div>
       </section>

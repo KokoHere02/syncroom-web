@@ -204,9 +204,7 @@ onUnmounted(() => activeController?.abort())
 <template>
   <main class="admin-page admin-room-detail-page" :aria-busy="loading">
     <AdminPageHeader
-      eyebrow="平台治理 · 房间管理"
       :title="detail?.name || (loading && !error ? '正在读取房间详情' : '房间详情')"
-      lead="查看房间概况、播放与归档摘要，以及管理员强制结束留痕。"
     >
       <template #actions>
         <div class="admin-toolbar">
@@ -234,7 +232,6 @@ onUnmounted(() => activeController?.abort())
       v-if="!detail && loading"
       state="loading"
       title="正在读取房间详情…"
-      description="正在核对房间概况、成员、播放与结束处置信息。"
     />
     <AdminStatePanel
       v-else-if="!detail && error"
@@ -267,11 +264,8 @@ onUnmounted(() => activeController?.abort())
             >强制结束房间</AppButton>
           </div>
         </div>
-        <p class="admin-profile-note">
-          强制结束会立即结束房间并将所有成员转入只读回顾；操作会进入房间归档与操作审计。
-        </p>
         <div v-if="detail.status !== 'active'" class="admin-inline-banner is-warning">
-          <span>房间已结束，不再提供强制结束操作；下方保留结束处置与归档摘要。</span>
+          <span>房间已结束。</span>
         </div>
         <div v-else-if="!canForceEnd" class="admin-inline-banner is-warning">
           <span>当前账号无权强制结束该房间。</span>
@@ -283,7 +277,6 @@ onUnmounted(() => activeController?.abort())
           <header class="admin-panel-head">
             <div>
               <h2 id="admin-room-basic-heading">房间概况</h2>
-              <p>只展示运营治理所需的概况字段</p>
             </div>
           </header>
           <dl class="admin-info-grid">
@@ -337,7 +330,6 @@ onUnmounted(() => activeController?.abort())
           <header class="admin-panel-head">
             <div>
               <h2 id="admin-room-archive-heading">归档摘要</h2>
-              <p>不包含私人笔记、聊天正文或媒体签名地址</p>
             </div>
           </header>
           <dl v-if="detail.archive" class="admin-kv-list">
@@ -383,7 +375,6 @@ onUnmounted(() => activeController?.abort())
         <header class="admin-panel-head">
           <div>
             <h2 id="admin-room-disposition-heading">结束处置记录</h2>
-            <p>强制结束原因与操作人来自房间服务留痕</p>
           </div>
           <AdminStatusPill
             :label="detail.forceEnd ? '存在强制结束记录' : '无强制结束记录'"

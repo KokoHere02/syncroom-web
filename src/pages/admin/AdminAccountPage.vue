@@ -16,7 +16,6 @@ onBeforeRouteLeave((targetRoute) => {
   <main class="admin-account-page">
     <header class="account-head">
       <h1>账号安全</h1>
-      <p>管理当前账号的登录设备与安全设置。</p>
     </header>
     <section class="account-surface" aria-label="账号安全设置">
       <AccountSecurity />

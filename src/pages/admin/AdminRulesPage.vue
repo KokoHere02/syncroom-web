@@ -270,7 +270,6 @@ onUnmounted(() => activeController?.abort())
     <header class="ax-head">
       <div class="ax-head-copy">
         <h1>规则与配额</h1>
-        <p>集中管理房间容量、邀请期限与存储配额；修改经影响预览确认后生效。</p>
       </div>
       <div class="ax-toolbar">
         <AppButton variant="plain" :busy="loading" @click="retry++">
@@ -301,7 +300,6 @@ onUnmounted(() => activeController?.abort())
           </span>
           <div>
             <h2 id="rules-panel-title">平台规则</h2>
-            <p>填写编辑草稿，再预览受影响范围；确认前不会改动当前生效规则。</p>
           </div>
         </div>
         <span class="ax-pill ax-pill--blue rules-revision">当前修订 {{ current.revision }}</span>
@@ -312,7 +310,6 @@ onUnmounted(() => activeController?.abort())
           <legend class="sr-only">房间与协作</legend>
           <div class="rule-group-head" aria-hidden="true">
             <h3>房间与协作</h3>
-            <p>控制单房间人数、房主可持有的进行中房间数，以及邀请链接的最长有效期。</p>
           </div>
           <div class="rule-list">
             <div
@@ -324,7 +321,7 @@ onUnmounted(() => activeController?.abort())
                   <label for="rule-room-capacity">房间人数上限</label>
                   <span v-if="changedFields.roomCapacity" class="rule-changed">草稿已修改</span>
                 </div>
-                <p id="rule-room-capacity-help">0 表示不设人数上限；填写后按整数人数校验。</p>
+                <p id="rule-room-capacity-help">0 表示不设人数上限。</p>
               </div>
               <div class="rule-control">
                 <div class="rule-input">
@@ -363,7 +360,7 @@ onUnmounted(() => activeController?.abort())
                   <label for="rule-owner-rooms">每位房主进行中房间上限</label>
                   <span v-if="changedFields.ownerRooms" class="rule-changed">草稿已修改</span>
                 </div>
-                <p id="rule-owner-rooms-help">限制同一房主可同时进行的房间数量，至少为 1。</p>
+                <p id="rule-owner-rooms-help">至少为 1。</p>
               </div>
               <div class="rule-control">
                 <div class="rule-input">
@@ -402,7 +399,7 @@ onUnmounted(() => activeController?.abort())
                   <label for="rule-invite-hours">邀请最长有效期</label>
                   <span v-if="changedFields.inviteHours" class="rule-changed">草稿已修改</span>
                 </div>
-                <p id="rule-invite-hours-help">新签发邀请链接的最长有效时间，最多 720 小时（30 天）。</p>
+                <p id="rule-invite-hours-help">最多 720 小时（30 天）。</p>
               </div>
               <div class="rule-control">
                 <div class="rule-input">
@@ -438,7 +435,6 @@ onUnmounted(() => activeController?.abort())
           <legend class="sr-only">媒体与存储</legend>
           <div class="rule-group-head" aria-hidden="true">
             <h3>媒体与存储</h3>
-            <p>输入精确字节数，表单同步换算出常用容量单位；下调后不影响已预留的上传额度。</p>
           </div>
           <div class="rule-list">
             <div
@@ -450,7 +446,7 @@ onUnmounted(() => activeController?.abort())
                   <label for="rule-file-bytes">单文件上限</label>
                   <span v-if="changedFields.fileBytes" class="rule-changed">草稿已修改</span>
                 </div>
-                <p id="rule-file-bytes-help">单个视频文件允许占用的最大体积，按整数字节提交。</p>
+                <p id="rule-file-bytes-help">按整数字节填写。</p>
               </div>
               <div class="rule-control">
                 <div class="rule-input">
@@ -489,7 +485,7 @@ onUnmounted(() => activeController?.abort())
                   <label for="rule-storage-bytes">个人存储上限</label>
                   <span v-if="changedFields.storageBytes" class="rule-changed">草稿已修改</span>
                 </div>
-                <p id="rule-storage-bytes-help">每位用户可用于专属视频的存储空间；0 表示未设置个人上限。</p>
+                <p id="rule-storage-bytes-help">0 表示不设个人上限。</p>
               </div>
               <div class="rule-control">
                 <div class="rule-input">
@@ -523,13 +519,6 @@ onUnmounted(() => activeController?.abort())
 
         <p v-if="error" class="rules-error" role="alert">{{ error }}</p>
         <footer class="rules-actions">
-          <p class="rules-action-note">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="12" cy="12" r="9" />
-              <path d="M12 11v5m0-8h.01" />
-            </svg>
-            确认生效前，会先展示超出新限额的房间、房主、账号与视频数量。
-          </p>
           <div class="rules-action-buttons">
             <AppButton variant="plain" :disabled="isEditDisabled || !isDirty" @click="restoreCurrent">恢复当前值</AppButton>
             <AppButton type="submit" :busy="busy" :disabled="loading || !!validation">预览影响</AppButton>
@@ -695,13 +684,6 @@ onUnmounted(() => activeController?.abort())
   font-size: 13px;
   font-weight: 680;
   line-height: 1.45;
-}
-
-.rule-group-head p {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: 11.5px;
-  line-height: 1.55;
 }
 
 .rule-list {
@@ -889,30 +871,6 @@ onUnmounted(() => activeController?.abort())
   border-top: 1px solid color-mix(in srgb, var(--divider) 76%, transparent);
 }
 
-.rules-action-note {
-  display: flex;
-  align-items: flex-start;
-  flex: 1 1 300px;
-  gap: 7px;
-  min-width: 0;
-  margin: 0;
-  color: var(--text-muted);
-  font-size: 11.5px;
-  line-height: 1.55;
-}
-
-.rules-action-note svg {
-  flex: none;
-  width: 15px;
-  height: 15px;
-  margin-top: 2px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.7;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
 .rules-action-buttons {
   display: flex;
   align-items: center;
@@ -993,10 +951,6 @@ onUnmounted(() => activeController?.abort())
   .rule-control {
     width: 100%;
     justify-self: stretch;
-  }
-
-  .rules-action-note {
-    flex-basis: 100%;
   }
 
   .rules-action-buttons {

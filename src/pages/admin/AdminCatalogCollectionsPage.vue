@@ -70,7 +70,6 @@ watch(retry, load, { immediate: true })
       </div>
       <div v-else-if="!collections.length" class="ax-state ax-state--center">
         <strong>暂无合集</strong>
-        <span>新建合集后即可编排公开作品</span>
       </div>
       <ul v-else class="ax-list ax-stagger">
         <li v-for="(collection, index) in collections" :key="collection.id" :style="{ '--ax-index': index }">

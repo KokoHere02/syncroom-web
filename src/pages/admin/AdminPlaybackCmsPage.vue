@@ -394,7 +394,7 @@ async function confirmToggle() {
     if (pending.action === 'enable') {
       notice.value = healthNotice(updated, '已启用数据源')
     } else {
-      notice.value = '已停用「' + updated.name + '」，客户端将不再查询该数据源；历史播放资源不会被删除。'
+      notice.value = '已停用「' + updated.name + '」。'
     }
     pendingToggle.value = null
   } catch (cause) {
@@ -476,14 +476,7 @@ onUnmounted(() => {
 
 <template>
   <div class="ax-page">
-    <AdminPageHeader
-      title="片源数据源"
-      eyebrow="播放配置"
-      lead="维护 CMS 数据源和媒体域名策略。客户端按作品名称按需匹配，用户确认数据源、线路和集数后，服务端再校验地址并探测可用线路。"
-    >
-      <template #meta>
-        <p class="page-note">不需要逐部作品或逐集人工导入；数据源失效时会显示在健康状态中，并在播放准备时返回具体原因。</p>
-      </template>
+    <AdminPageHeader title="片源数据源">
       <template #actions>
         <AppButton variant="plain" :busy="isRefreshing" :disabled="formSaving" @click="refreshSources">刷新状态</AppButton>
         <AppButton variant="primary" :disabled="formSaving" @click="openCreateForm">添加数据源</AppButton>
@@ -519,7 +512,6 @@ onUnmounted(() => {
       <div class="ax-panel-head">
         <div>
           <h2 id="cms-source-form-title">{{ formTitle }}</h2>
-          <p>接口需要兼容 MacCMS 的 videolist JSON 返回格式。保存后会自动检测一次接口。</p>
         </div>
         <AppButton variant="plain" :disabled="formSaving" @click="closeForm">取消</AppButton>
       </div>
@@ -567,7 +559,7 @@ onUnmounted(() => {
             @input="clearFieldError('baseUrl')"
           />
           <small v-if="fieldErrors.baseUrl" id="cms-base-error" class="field-error">{{ fieldErrors.baseUrl }}</small>
-          <small v-else id="cms-base-hint" class="field-hint">仅允许 HTTPS。服务端会拼接 ac=videolist 等查询参数。</small>
+          <small v-else id="cms-base-hint" class="field-hint">仅允许 HTTPS。</small>
         </label>
         <label class="ax-field is-wide">
           <span>媒体域名白名单</span>
@@ -582,7 +574,7 @@ onUnmounted(() => {
           />
           <small v-if="fieldErrors.mediaHosts" id="cms-hosts-error" class="field-error">{{ fieldErrors.mediaHosts }}</small>
           <small v-else id="cms-hosts-hint" class="field-hint">
-            可用逗号、分号或换行分隔。子域名会自动包含；接口域名默认允许，无需重复填写。只写入播放地址所在域名，不接收第三方页面内容。
+            用逗号、分号或换行分隔；子域名自动包含。
           </small>
         </label>
         <label class="source-toggle is-wide">
@@ -591,7 +583,7 @@ onUnmounted(() => {
             <span>自动学习媒体域名</span>
           </span>
           <small class="field-hint">
-            开启后，线路、跳转和 HLS 分片首次出现的公网媒体域名会自动记录并放行；关闭后只允许接口域名和上方手动白名单。
+            首次出现的公网媒体域名会自动记录并放行。
           </small>
         </label>
         <p v-if="formError" class="form-error is-wide" role="alert">{{ formError }}</p>
@@ -606,7 +598,6 @@ onUnmounted(() => {
       <div class="ax-panel-head">
         <div>
           <h2 id="cms-source-list-title">数据源健康状态</h2>
-          <p>接口正常不代表每个视频都能播放；媒体地址仍会在用户首次观看时逐条校验和探测。</p>
         </div>
         <span class="ax-pill ax-pill--blue">{{ sortedSources.length }} 个数据源</span>
       </div>
@@ -615,7 +606,6 @@ onUnmounted(() => {
         v-if="isLoading && !sources.length"
         state="loading"
         title="正在读取 CMS 数据源…"
-        description="请稍候，正在获取配置与最近一次检测结果。"
       />
       <AdminStatePanel
         v-else-if="loadError && !sources.length"
@@ -628,7 +618,6 @@ onUnmounted(() => {
         v-else-if="!sources.length"
         state="empty"
         title="还没有配置 CMS 数据源"
-        description="添加一个兼容 MacCMS 的接口地址后，可维护手动白名单或开启自动学习媒体域名。"
       >
         <AppButton variant="primary" @click="openCreateForm">添加第一个数据源</AppButton>
       </AdminStatePanel>
@@ -679,10 +668,6 @@ onUnmounted(() => {
                   </li>
                 </ul>
               </div>
-              <p v-else-if="source.auto_learn_hosts" class="source-health-note">尚未自动学习到新域名。</p>
-              <p v-if="source.learned_hosts.length && !source.auto_learn_hosts" class="source-health-note">
-                当前为严格白名单模式，自动学习域名暂不放行；重新开启自动学习后会恢复生效。
-              </p>
               <div class="ax-row-meta">
                 <span>最近检测 {{ lastProbeText(source) }}</span>
                 <span>最近成功 {{ lastSuccessText(source) }}</span>
@@ -690,8 +675,6 @@ onUnmounted(() => {
               <p v-if="source.last_error_message" class="source-health-error">
                 {{ source.last_error_code ? '[' + source.last_error_code + '] ' : '' }}{{ source.last_error_message }}
               </p>
-              <p v-else-if="!source.enabled" class="source-health-note">停用后客户端不会查询此数据源。</p>
-              <p v-else-if="source.health_status === 'unknown'" class="source-health-note">尚未完成接口检测，可点击“检测”立即验证。</p>
             </div>
           </div>
           <div class="ax-row-actions source-actions">
@@ -724,22 +707,6 @@ onUnmounted(() => {
       </ul>
     </section>
 
-    <section class="ax-panel ax-panel-flat explain-panel" aria-labelledby="source-rules-title">
-      <div class="ax-panel-head">
-        <div>
-          <h2 id="source-rules-title">使用说明</h2>
-          <p>后台不保存或展示第三方网页、广告脚本和站点 HTML。</p>
-        </div>
-      </div>
-      <ul class="rule-list">
-        <li><strong>客户端按需匹配：</strong>进入作品详情后，服务端使用标题、原名和别名查询已启用数据源，并展示匹配状态与候选片名。</li>
-        <li><strong>自动学习媒体域名：</strong>对信任的数据源开启后，首次出现的公网媒体域名会随播放探测自动加入允许列表，并记录在数据源下方；私有地址、IP 字面量和非 HTTPS 地址仍会被拒绝。</li>
-        <li><strong>首次播放才探测：</strong>用户选定数据源、线路和集数后，服务端校验媒体域名、HTTPS、MP4/HLS 类型、点播属性和时长一致性，失败线路不会签发播放会话。</li>
-        <li><strong>失败自动切换：</strong>播放会话会携带已探测通过的备用线路；播放器遇到致命错误时切换下一条，并上报失败。连续失败会让对应线路从可用列表中移除。</li>
-        <li><strong>健康检查：</strong>后台会定期检测数据源接口；接口失败会标记为“接口不可用”，但保留启用以便在修复后自动恢复。</li>
-      </ul>
-    </section>
-
     <ConfirmDialog
       :open="Boolean(pendingToggle)"
       :title="toggleDialogTitle"
@@ -765,13 +732,6 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.page-note {
-  margin: 7px 0 0;
-  color: var(--text-muted);
-  font-size: 12px;
-  line-height: 1.6;
-}
-
 .source-metrics {
   margin: 0;
 }
@@ -912,8 +872,7 @@ onUnmounted(() => {
   white-space: nowrap;
 }
 
-.source-health-error,
-.source-health-note {
+.source-health-error {
   margin: 2px 0 0;
   font-size: 11.5px;
   line-height: 1.55;
@@ -924,48 +883,8 @@ onUnmounted(() => {
   color: var(--danger);
 }
 
-.source-health-note {
-  color: var(--text-muted);
-}
-
 .source-actions {
   align-self: center;
-}
-
-.explain-panel {
-  background: color-mix(in srgb, var(--surface-2) 36%, var(--surface));
-}
-
-.rule-list {
-  display: grid;
-  gap: 9px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.rule-list li {
-  position: relative;
-  padding-left: 15px;
-  color: var(--text-muted);
-  font-size: 12.5px;
-  line-height: 1.65;
-}
-
-.rule-list li::before {
-  content: "";
-  position: absolute;
-  top: .68em;
-  left: 0;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--link);
-}
-
-.rule-list strong {
-  color: var(--text);
-  font-weight: 650;
 }
 
 @media (max-width: 720px) {

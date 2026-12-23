@@ -73,7 +73,7 @@ function formatTime(valueMs: number) {
 </script>
 <template>
   <section class="catalog-sync">
-  <AdminPageHeader title="目录同步" description="从 TMDB 更新电影、剧集和动漫的中文资料。" />
+  <AdminPageHeader title="目录同步" />
 
     <div class="sync-panel">
       <label>
@@ -92,15 +92,11 @@ function formatTime(valueMs: number) {
     <AdminStatePanel
       v-if="isLoading || error || !jobs.length"
       :state="isLoading ? 'loading' : error ? 'error' : 'empty'"
-      title="目录同步记录"
+      :title="isLoading ? '正在读取同步记录…' : error ? '无法读取同步记录' : '暂无同步记录'"
       :description="error || undefined"
       :retryable="Boolean(error)"
       @retry="retryCount++"
-    >
-      <template v-if="!isLoading && !error">
-        <p>还没有同步记录。先从上方选择一个数据源。</p>
-      </template>
-    </AdminStatePanel>
+    />
     <div v-else class="table-wrap">
       <table>
         <thead>

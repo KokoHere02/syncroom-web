@@ -265,9 +265,7 @@ onUnmounted(() => activeController?.abort())
 <template>
   <main class="admin-page admin-audit-page" :aria-busy="loading || loadingMore">
     <AdminPageHeader
-      eyebrow="平台治理"
       title="操作审计"
-      lead="检索后台关键操作，核对原因、请求号与脱敏前后值。"
     >
       <template #actions>
         <div class="admin-toolbar">
@@ -349,7 +347,6 @@ onUnmounted(() => activeController?.abort())
         </div>
       </div>
       <p v-if="validationError" class="admin-filter-note is-error" role="alert">{{ validationError }}</p>
-      <p class="admin-filter-note">操作人按账号 ID 精确检索；时间按 Asia/Shanghai 自然日换算。</p>
     </form>
 
     <section class="admin-panel admin-list-panel" aria-label="操作审计列表">
@@ -357,7 +354,6 @@ onUnmounted(() => activeController?.abort())
         v-if="loading"
         state="loading"
         title="正在读取操作审计…"
-        description="正在检索符合筛选条件的审计记录。"
       />
       <AdminStatePanel
         v-else-if="error"
@@ -371,7 +367,6 @@ onUnmounted(() => activeController?.abort())
         v-else-if="entries.length === 0"
         state="empty"
         :title="hasActiveFilters ? '没有符合条件的审计记录' : '暂无操作审计记录'"
-        :description="hasActiveFilters ? '请调整时间范围、操作人或目标条件后重新查询。' : '后台关键操作发生后，会在这里留下统一审计记录。'"
       />
 
       <div v-else class="admin-table-wrap">

@@ -429,7 +429,6 @@ async function submitReview() {
     <header class="ax-head">
       <div class="ax-head-copy">
         <h1>学习资源</h1>
-        <p>接入 MIT Learn 与 OERSI 公开课程元数据；先复核学科、许可和视频证据，再进入后续片库与 COS 导入。</p>
       </div>
       <div class="ax-toolbar">
         <AppButton variant="plain" :busy="isLoading" @click="reloadAll">刷新</AppButton>
@@ -440,7 +439,6 @@ async function submitReview() {
       <div class="sync-heading">
         <div>
           <h2 id="learning-sync-title">同步学习课程目录</h2>
-          <p>同步会更新来源字段并保留已有的人工作者结论；同一来源记录内不会跨来源拼凑封面或简介。</p>
         </div>
         <AdminStatusPill label="第三方课程目录" tone="blue" />
       </div>
@@ -476,9 +474,6 @@ async function submitReview() {
       </div>
 
       <p v-if="syncLimit === null" class="field-error" role="alert">每学科上限必须是 1 到 30 的整数。</p>
-      <p class="sync-hint">
-        OERSI 仅提供聚合元数据，不托管视频；MIT 同步时会尝试从 OCW 课节页解析 MP4 直链，未解析成功的课程保留来源入口。OERSI 连接超时不会丢弃 MIT 已返回的课程。
-      </p>
       <p v-if="syncNotice" class="ax-notice" role="status">{{ syncNotice }}</p>
       <p v-if="syncError" class="sync-error" role="alert">{{ syncError }}</p>
       <p v-if="notice" class="ax-notice" role="status">{{ notice }}</p>
@@ -579,14 +574,13 @@ async function submitReview() {
             当前筛选 {{ pageData.total }} 项 · 视频证据可用 {{ summary.videoAvailable }} 项 · 人工通过 {{ summary.approved }} 项
           </p>
         </div>
-        <span class="list-order">初筛通过优先，其次待复核与已剔除</span>
       </div>
 
       <AdminStatePanel
         v-if="isLoading || error || !pageData || !pageData.items.length"
         :state="isLoading ? 'loading' : error ? 'error' : 'empty'"
-        title="学习资源"
-        :description="error || (pageData ? '可以调整筛选，或先在上方同步学习课程目录。' : undefined)"
+        :title="isLoading ? '正在读取学习资源…' : error ? '无法读取学习资源' : '暂无学习资源'"
+        :description="error || undefined"
         :retryable="Boolean(error)"
         @retry="retry++"
       />
@@ -716,13 +710,12 @@ async function submitReview() {
       <div class="ax-panel-head">
         <div>
           <h2 id="learning-history-title">最近同步记录</h2>
-          <p>记录来源成功、部分失败与错误信息，便于判断是 MIT Learn 还是 OERSI 不可用。</p>
         </div>
         <AppButton variant="plain" :busy="isLoadingJobs" @click="jobsRetry++">刷新记录</AppButton>
       </div>
       <p v-if="jobsError" class="sync-error" role="alert">{{ jobsError }}</p>
       <p v-else-if="isLoadingJobs && !jobs.length" class="history-empty" role="status">正在读取同步记录…</p>
-      <p v-else-if="!jobs.length" class="history-empty">还没有同步记录。点击上方“同步学习资源”开始接入。</p>
+      <p v-else-if="!jobs.length" class="history-empty">暂无同步记录。</p>
       <ul v-else class="sync-history">
         <li v-for="job in jobs.slice(0, 6)" :key="job.id">
           <div class="history-head">
@@ -799,13 +792,6 @@ async function submitReview() {
   line-height: 1.4;
 }
 
-.sync-heading p {
-  margin: 3px 0 0;
-  color: var(--text-muted);
-  font-size: 11.5px;
-  line-height: 1.6;
-}
-
 .sync-controls {
   display: flex;
   align-items: flex-end;
@@ -832,13 +818,6 @@ async function submitReview() {
 .sync-action {
   flex: none;
   padding-bottom: 1px;
-}
-
-.sync-hint {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: 11.5px;
-  line-height: 1.6;
 }
 
 .field-error,
@@ -905,12 +884,6 @@ async function submitReview() {
 
 .learning-list-panel {
   padding: 16px 18px 18px;
-}
-
-.list-order {
-  color: var(--text-muted);
-  font-size: 11px;
-  line-height: 1.5;
 }
 
 .learning-list {

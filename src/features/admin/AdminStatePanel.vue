@@ -25,11 +25,6 @@ const defaultTitle = computed(() => {
   return '暂无符合条件的记录'
 })
 
-const defaultDescription = computed(() => {
-  if (props.state === 'loading') return '请稍候，正在获取最新状态。'
-  if (props.state === 'error') return '请检查网络连接，或稍后重试。'
-  return '调整筛选条件后再试试。'
-})
 </script>
 
 <template>
@@ -56,7 +51,7 @@ const defaultDescription = computed(() => {
     </span>
     <div class="admin-state-card__copy">
       <strong>{{ title || defaultTitle }}</strong>
-      <p>{{ description || defaultDescription }}</p>
+      <p v-if="description">{{ description }}</p>
       <slot />
     </div>
     <AppButton

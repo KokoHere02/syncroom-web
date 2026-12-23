@@ -215,9 +215,7 @@ onUnmounted(() => {
 <template>
   <main class="admin-page admin-rooms-page" :aria-busy="loading || loadingMore">
     <AdminPageHeader
-      eyebrow="平台治理"
       title="房间管理"
-      lead="检索进行中与已结束房间，核对房主、成员和强制结束记录。"
     >
       <template #actions>
         <div class="admin-toolbar">
@@ -261,7 +259,6 @@ onUnmounted(() => {
         <AppButton type="submit" variant="primary" :busy="loading">查询</AppButton>
         <AppButton variant="plain" :disabled="!hasActiveFilters || loading" @click="resetFilters">重置</AppButton>
       </div>
-      <p class="admin-filter-note">房间搜索支持名称包含匹配与完整房间 ID；强制结束仅管理员可执行。</p>
     </form>
 
     <section class="admin-panel admin-list-panel" aria-label="房间列表">
@@ -269,7 +266,6 @@ onUnmounted(() => {
         v-if="loading"
         state="loading"
         title="正在读取房间列表…"
-        description="正在核对房间状态、房主、成员数与处置记录。"
       />
       <AdminStatePanel
         v-else-if="error"
@@ -283,7 +279,6 @@ onUnmounted(() => {
         v-else-if="rooms.length === 0"
         state="empty"
         :title="hasActiveFilters ? '没有符合条件的房间' : '暂无房间记录'"
-        :description="hasActiveFilters ? '请尝试完整房间 ID，或切换房间状态后重新查询。' : '用户创建共学房间后，会在这里显示运行状态与结束记录。'"
       />
 
       <div v-else class="admin-table-wrap">

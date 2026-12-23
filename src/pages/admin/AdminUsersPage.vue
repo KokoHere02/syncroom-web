@@ -213,9 +213,7 @@ onUnmounted(() => {
 <template>
   <main class="admin-page admin-users-page" :aria-busy="loading || loadingMore">
     <AdminPageHeader
-      eyebrow="平台治理"
       title="用户管理"
-      lead="检索账号、核验状态与角色，并追踪高风险治理动作。"
     >
       <template #actions>
         <div class="admin-toolbar">
@@ -266,7 +264,6 @@ onUnmounted(() => {
         <AppButton type="submit" variant="primary" :busy="loading">查询</AppButton>
         <AppButton variant="plain" :disabled="!hasActiveFilters || loading" @click="resetFilters">重置</AppButton>
       </div>
-      <p class="admin-filter-note">账号 ID、完整手机号或邮箱精确匹配；昵称与用户名支持模糊搜索；联系方式仅显示脱敏结果。</p>
     </form>
 
     <section class="admin-panel admin-list-panel" aria-label="用户列表">
@@ -274,7 +271,6 @@ onUnmounted(() => {
         v-if="loading"
         state="loading"
         title="正在读取用户列表…"
-        description="正在按筛选条件查询账号记录。"
       />
       <AdminStatePanel
         v-else-if="error"
@@ -288,10 +284,7 @@ onUnmounted(() => {
         v-else-if="users.length === 0"
         state="empty"
         :title="hasActiveFilters ? '没有符合条件的账号' : '暂无用户记录'"
-        :description="hasActiveFilters ? '请核对手机号、邮箱或用户 ID，或调整状态与角色筛选。' : '用户完成注册后会显示在此处。'"
-      >
-        <p v-if="hasActiveFilters" class="admin-empty-hint">重置筛选后可查看全部用户。</p>
-      </AdminStatePanel>
+      />
 
       <template v-else>
         <div class="admin-table-wrap">
