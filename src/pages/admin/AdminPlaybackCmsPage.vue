@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onUnmounted, ref, type ComponentPublicInstance } from 'vue'
 import AppButton from '../../components/ui/AppButton.vue'
 import ConfirmDialog from '../../components/ui/ConfirmDialog.vue'
 import AdminPageHeader from '../../features/admin/AdminPageHeader.vue'
@@ -11,6 +11,7 @@ import {
   createAdminPlaybackCMSSource,
   fetchAdminPlaybackCMSSources,
   probeAdminPlaybackCMSSource,
+  removeAdminPlaybackCMSSourceLearnedHost,
   setAdminPlaybackCMSSourceState,
   updateAdminPlaybackCMSSource,
   type AdminPlaybackCMSSource,
@@ -23,6 +24,7 @@ interface CMSSourceFormState {
   name: string
   baseUrl: string
   mediaHosts: string
+  autoLearnHosts: boolean
   priority: string
 }
 
@@ -34,6 +36,11 @@ interface PendingCMSSourceToggle {
   action: 'disable' | 'enable'
 }
 
+interface PendingLearnedHostRemoval {
+  source: AdminPlaybackCMSSource
+  host: string
+}
+
 const sources = ref<AdminPlaybackCMSSource[]>([])
 const isLoading = ref(false)
 const isRefreshing = ref(false)
@@ -41,8 +48,11 @@ const loadError = ref('')
 const notice = ref('')
 const actionError = ref('')
 const busySourceId = ref('')
-const busyAction = ref<'' | 'probe' | 'state'>('')
+const busyAction = ref<'' | 'probe' | 'state' | 'remove-host'>('')
+const busyHost = ref('')
 const pendingToggle = ref<PendingCMSSourceToggle | null>(null)
+const pendingLearnedRemoval = ref<PendingLearnedHostRemoval | null>(null)
+const sourceRowElements = new Map<string, HTMLElement>()
 const actionLifetime = new AbortController()
 let loadController: AbortController | undefined
 let loadSequence = 0
@@ -69,7 +79,7 @@ const formTitle = computed(() => editingSourceId.value ? '编辑 CMS 数据源' 
 const formSubmitLabel = computed(() => editingSourceId.value ? '保存并重新检测' : '添加并立即检测')
 
 function emptyForm(): CMSSourceFormState {
-  return { name: '', baseUrl: '', mediaHosts: '', priority: '100' }
+  return { name: '', baseUrl: '', mediaHosts: '', autoLearnHosts: false, priority: '100' }
 }
 
 function healthLabel(status: AdminPlaybackCMSSourceHealth) {
@@ -105,6 +115,10 @@ function sourceHostsText(source: AdminPlaybackCMSSource) {
   return source.media_hosts.length ? source.media_hosts.join('、') : '仅接口域名'
 }
 
+function isRemovingLearnedHost(sourceId: string, host: string) {
+  return busySourceId.value === sourceId && busyAction.value === 'remove-host' && busyHost.value === host
+}
+
 function lastProbeText(source: AdminPlaybackCMSSource) {
   return source.last_probe_at_ms > 0 ? formatDateTime(source.last_probe_at_ms) : '尚未检测'
 }
@@ -118,6 +132,18 @@ function upsertSource(source: AdminPlaybackCMSSource) {
     ...sources.value.filter(item => item.id !== source.id),
     source,
   ]
+}
+
+function setSourceRowElement(sourceId: string, element: Element | ComponentPublicInstance | null) {
+  if (element instanceof HTMLElement) sourceRowElements.set(sourceId, element)
+  else sourceRowElements.delete(sourceId)
+}
+
+function focusLearnedHostFallback(sourceId: string) {
+  const row = sourceRowElements.get(sourceId)
+  const nextRemove = row?.querySelector<HTMLElement>('.learned-host-remove:not(:disabled)')
+  const editButton = row?.querySelector<HTMLElement>('.source-edit-action:not(:disabled)')
+  ;(nextRemove ?? editButton)?.focus()
 }
 
 function healthNotice(source: AdminPlaybackCMSSource, savedLabel: string) {
@@ -199,6 +225,7 @@ function openEditForm(source: AdminPlaybackCMSSource) {
     name: source.name,
     baseUrl: source.base_url,
     mediaHosts: source.media_hosts.join(', '),
+    autoLearnHosts: source.auto_learn_hosts,
     priority: String(source.priority),
   }
   resetFieldErrors()
@@ -278,6 +305,7 @@ function validateForm(): { input: AdminPlaybackCMSSourceInput } | { errors: CMSS
       name,
       base_url: normalizedBaseUrl,
       media_hosts: hosts,
+      auto_learn_hosts: form.value.autoLearnHosts,
       priority,
     },
   }
@@ -380,6 +408,53 @@ async function confirmToggle() {
   }
 }
 
+function requestRemoveLearnedHost(source: AdminPlaybackCMSSource, host: string) {
+  if (busySourceId.value) return
+  pendingLearnedRemoval.value = { source, host }
+  notice.value = ''
+  actionError.value = ''
+}
+
+function closeLearnedRemovalDialog() {
+  if (busySourceId.value) return
+  pendingLearnedRemoval.value = null
+}
+
+async function confirmRemoveLearnedHost() {
+  const pending = pendingLearnedRemoval.value
+  if (!pending || busySourceId.value) return
+  busySourceId.value = pending.source.id
+  busyAction.value = 'remove-host'
+  busyHost.value = pending.host
+  notice.value = ''
+  actionError.value = ''
+  let focusSourceId = ''
+  try {
+    const updated = await removeAdminPlaybackCMSSourceLearnedHost(
+      pending.source.id,
+      pending.host,
+      actionLifetime.signal,
+    )
+    upsertSource(updated)
+    notice.value = '已移除自动学习域名 ' + pending.host + '。'
+    pendingLearnedRemoval.value = null
+    focusSourceId = pending.source.id
+  } catch (cause) {
+    if (!actionLifetime.signal.aborted && !isRequestAborted(cause)) {
+      actionError.value = adminErrorMessage(cause)
+      await loadSources({ silent: true })
+    }
+  } finally {
+    busySourceId.value = ''
+    busyAction.value = ''
+    busyHost.value = ''
+    if (focusSourceId) {
+      await nextTick()
+      focusLearnedHostFallback(focusSourceId)
+    }
+  }
+}
+
 const toggleDialogTitle = computed(() =>
   pendingToggle.value?.action === 'disable' ? '停用 CMS 数据源' : '启用 CMS 数据源')
 const toggleDialogDescription = computed(() => {
@@ -404,7 +479,7 @@ onUnmounted(() => {
     <AdminPageHeader
       title="片源数据源"
       eyebrow="播放配置"
-      lead="只需维护 CMS 数据源和媒体域名白名单。客户端按作品名称按需匹配，用户确认数据源、线路和集数后，服务端再校验地址并探测可用线路。"
+      lead="维护 CMS 数据源和媒体域名策略。客户端按作品名称按需匹配，用户确认数据源、线路和集数后，服务端再校验地址并探测可用线路。"
     >
       <template #meta>
         <p class="page-note">不需要逐部作品或逐集人工导入；数据源失效时会显示在健康状态中，并在播放准备时返回具体原因。</p>
@@ -510,6 +585,15 @@ onUnmounted(() => {
             可用逗号、分号或换行分隔。子域名会自动包含；接口域名默认允许，无需重复填写。只写入播放地址所在域名，不接收第三方页面内容。
           </small>
         </label>
+        <label class="source-toggle is-wide">
+          <span class="source-toggle-line">
+            <input v-model="form.autoLearnHosts" type="checkbox" :disabled="formSaving">
+            <span>自动学习媒体域名</span>
+          </span>
+          <small class="field-hint">
+            开启后，线路、跳转和 HLS 分片首次出现的公网媒体域名会自动记录并放行；关闭后只允许接口域名和上方手动白名单。
+          </small>
+        </label>
         <p v-if="formError" class="form-error is-wide" role="alert">{{ formError }}</p>
         <div class="source-form-actions is-wide">
           <AppButton variant="plain" :disabled="formSaving" @click="closeForm">取消</AppButton>
@@ -544,12 +628,17 @@ onUnmounted(() => {
         v-else-if="!sources.length"
         state="empty"
         title="还没有配置 CMS 数据源"
-        description="添加一个兼容 MacCMS 的接口地址和媒体域名白名单后，客户端就能按需匹配作品。"
+        description="添加一个兼容 MacCMS 的接口地址后，可维护手动白名单或开启自动学习媒体域名。"
       >
         <AppButton variant="primary" @click="openCreateForm">添加第一个数据源</AppButton>
       </AdminStatePanel>
       <ul v-else class="ax-list">
-        <li v-for="source in sortedSources" :key="source.id" class="ax-row source-row">
+        <li
+          v-for="source in sortedSources"
+          :key="source.id"
+          :ref="element => setSourceRowElement(source.id, element)"
+          class="ax-row source-row"
+        >
           <div class="ax-row-main">
             <span class="ax-row-icon" :class="'is-' + sourceIconTone(source)" aria-hidden="true">
               {{ source.enabled ? '源' : '停' }}
@@ -559,6 +648,9 @@ onUnmounted(() => {
                 <strong class="ax-row-title">{{ source.name }}</strong>
                 <AdminStatusPill :label="sourceStateLabel(source)" :tone="sourceStateTone(source)" />
                 <span class="ax-pill">优先级 {{ source.priority }}</span>
+                <span class="ax-pill" :class="{ 'ax-pill--blue': source.auto_learn_hosts }">
+                  {{ source.auto_learn_hosts ? '自动学习媒体域名' : '严格白名单' }}
+                </span>
                 <span v-if="source.enabled && source.consecutive_failures > 0" class="ax-pill ax-pill--warn">
                   连续失败 {{ source.consecutive_failures }} 次
                 </span>
@@ -569,6 +661,28 @@ onUnmounted(() => {
               <div class="ax-row-meta">
                 <span>媒体域名</span><span>{{ sourceHostsText(source) }}</span>
               </div>
+              <div v-if="source.learned_hosts.length" class="learned-hosts-row">
+                <span class="learned-hosts-label">已学习域名</span>
+                <ul class="learned-host-list">
+                  <li v-for="host in source.learned_hosts" :key="host" class="learned-host">
+                    <code>{{ host }}</code>
+                    <AppButton
+                      variant="plain"
+                      class="learned-host-remove"
+                      :aria-label="'移除自动学习域名 ' + host"
+                      :busy="isRemovingLearnedHost(source.id, host)"
+                      :disabled="Boolean(busySourceId) || formSaving"
+                      @click="requestRemoveLearnedHost(source, host)"
+                    >
+                      移除
+                    </AppButton>
+                  </li>
+                </ul>
+              </div>
+              <p v-else-if="source.auto_learn_hosts" class="source-health-note">尚未自动学习到新域名。</p>
+              <p v-if="source.learned_hosts.length && !source.auto_learn_hosts" class="source-health-note">
+                当前为严格白名单模式，自动学习域名暂不放行；重新开启自动学习后会恢复生效。
+              </p>
               <div class="ax-row-meta">
                 <span>最近检测 {{ lastProbeText(source) }}</span>
                 <span>最近成功 {{ lastSuccessText(source) }}</span>
@@ -589,7 +703,14 @@ onUnmounted(() => {
             >
               检测
             </AppButton>
-            <AppButton variant="plain" :disabled="Boolean(busySourceId) || formSaving" @click="openEditForm(source)">编辑</AppButton>
+            <AppButton
+              variant="plain"
+              class="source-edit-action"
+              :disabled="Boolean(busySourceId) || formSaving"
+              @click="openEditForm(source)"
+            >
+              编辑
+            </AppButton>
             <AppButton
               :variant="source.enabled ? 'plain' : 'primary'"
               :busy="isSourceBusy(source.id, 'state')"
@@ -612,6 +733,7 @@ onUnmounted(() => {
       </div>
       <ul class="rule-list">
         <li><strong>客户端按需匹配：</strong>进入作品详情后，服务端使用标题、原名和别名查询已启用数据源，并展示匹配状态与候选片名。</li>
+        <li><strong>自动学习媒体域名：</strong>对信任的数据源开启后，首次出现的公网媒体域名会随播放探测自动加入允许列表，并记录在数据源下方；私有地址、IP 字面量和非 HTTPS 地址仍会被拒绝。</li>
         <li><strong>首次播放才探测：</strong>用户选定数据源、线路和集数后，服务端校验媒体域名、HTTPS、MP4/HLS 类型、点播属性和时长一致性，失败线路不会签发播放会话。</li>
         <li><strong>失败自动切换：</strong>播放会话会携带已探测通过的备用线路；播放器遇到致命错误时切换下一条，并上报失败。连续失败会让对应线路从可用列表中移除。</li>
         <li><strong>健康检查：</strong>后台会定期检测数据源接口；接口失败会标记为“接口不可用”，但保留启用以便在修复后自动恢复。</li>
@@ -627,6 +749,17 @@ onUnmounted(() => {
       :variant="pendingToggle?.action === 'disable' ? 'danger' : 'primary'"
       @update:open="value => { if (!value) closeToggleDialog() }"
       @confirm="confirmToggle"
+    />
+
+    <ConfirmDialog
+      :open="Boolean(pendingLearnedRemoval)"
+      title="移除自动学习域名"
+      :description="pendingLearnedRemoval ? '移除「' + pendingLearnedRemoval.host + '」后，该域名不会被当前数据源放行，除非你把它加入手动白名单或重新自动学习。' : ''"
+      :busy="busyAction === 'remove-host'"
+      confirm-label="移除域名"
+      variant="danger"
+      @update:open="value => { if (!value) closeLearnedRemovalDialog() }"
+      @confirm="confirmRemoveLearnedHost"
     />
   </div>
 </template>
@@ -674,6 +807,26 @@ onUnmounted(() => {
   color: var(--text-muted);
 }
 
+.source-toggle {
+  display: grid;
+  gap: 5px;
+}
+
+.source-toggle-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.source-toggle input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--link);
+}
+
 .ax-field input[aria-invalid="true"],
 .ax-field textarea[aria-invalid="true"] {
   border-color: var(--danger);
@@ -707,6 +860,56 @@ onUnmounted(() => {
 
 .source-copy .ax-row-meta code {
   max-width: min(720px, 100%);
+}
+
+.learned-hosts-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 7px 0 2px;
+  border-top: 1px solid var(--divider);
+}
+
+.learned-hosts-label {
+  flex: 0 0 auto;
+  color: var(--text-muted);
+  font-size: 11.5px;
+  line-height: 1.7;
+}
+
+.learned-host-list {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.learned-host {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 2px 3px 2px 8px;
+  border: 1px solid var(--divider);
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+
+.learned-host code {
+  color: var(--text);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.learned-host-remove {
+  flex: 0 0 auto;
+  padding: 2px 6px;
+  font-size: 11px;
+  white-space: nowrap;
 }
 
 .source-health-error,
@@ -766,6 +969,11 @@ onUnmounted(() => {
 }
 
 @media (max-width: 720px) {
+  .learned-hosts-row {
+    flex-direction: column;
+    gap: 4px;
+  }
+
   .source-actions {
     width: 100%;
     justify-content: flex-start;
@@ -792,6 +1000,10 @@ onUnmounted(() => {
 }
 
 @media (pointer: coarse) {
+  .learned-host-remove {
+    min-height: 32px;
+  }
+
   .source-actions :deep(.app-button),
   .source-form-actions :deep(.app-button) {
     min-height: 42px;

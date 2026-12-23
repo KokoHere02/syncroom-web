@@ -730,7 +730,7 @@ async function refreshIdentityOnDenied(status: number) {
 
 export async function adminRequest(
   path: string,
-  method: 'GET' | 'POST' | 'PATCH' = 'GET',
+  method: 'GET' | 'POST' | 'PATCH' | 'DELETE' = 'GET',
   body?: object,
   signal?: AbortSignal,
   timeoutMs = 15000,

@@ -64,6 +64,8 @@ export interface AdminPlaybackCMSSource {
   name: string
   base_url: string
   media_hosts: string[]
+  auto_learn_hosts: boolean
+  learned_hosts: string[]
   priority: number
   enabled: boolean
   health_status: AdminPlaybackCMSSourceHealth
@@ -80,6 +82,7 @@ export interface AdminPlaybackCMSSourceInput {
   name: string
   base_url: string
   media_hosts: string[]
+  auto_learn_hosts: boolean
   priority: number
 }
 
@@ -325,6 +328,8 @@ function parseCMSSource(value: unknown): AdminPlaybackCMSSource {
     name: requiredString(row, 'name'),
     base_url: requiredString(row, 'base_url'),
     media_hosts: requiredStringArray(row, 'media_hosts'),
+    auto_learn_hosts: requiredBoolean(row, 'auto_learn_hosts'),
+    learned_hosts: requiredStringArray(row, 'learned_hosts'),
     priority,
     enabled: requiredBoolean(row, 'enabled'),
     health_status: parseCMSSourceHealth(row.health_status),
@@ -473,6 +478,16 @@ export async function setAdminPlaybackCMSSourceState(
 export async function probeAdminPlaybackCMSSource(sourceId: string, signal: AbortSignal): Promise<AdminPlaybackCMSSource> {
   const path = '/admin/playback-cms/sources/' + encodeURIComponent(sourceId) + '/probe'
   return parseCMSSource(await adminRequest(path, 'POST', undefined, signal, 35000))
+}
+
+export async function removeAdminPlaybackCMSSourceLearnedHost(
+  sourceId: string,
+  host: string,
+  signal: AbortSignal,
+): Promise<AdminPlaybackCMSSource> {
+  const path = '/admin/playback-cms/sources/' + encodeURIComponent(sourceId)
+    + '/learned-hosts/' + encodeURIComponent(host)
+  return parseCMSSource(await adminRequest(path, 'DELETE', undefined, signal, 35000))
 }
 
 export async function searchAdminPlaybackCMS(
