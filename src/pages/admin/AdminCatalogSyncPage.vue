@@ -146,7 +146,6 @@ const visibleJobs = computed(() => {
   }
   return jobs.value
 })
-const displayedRegion = computed(() => workType.value === 'anime' ? 'JP' : region.value)
 const isPageStepDownDisabled = computed(() =>
   Number.isInteger(pageCount.value) && pageCount.value <= 1,
 )
@@ -168,7 +167,7 @@ const sortDescription = computed(() => {
 
 const searchDescription = computed(() => {
   if (workType.value === 'anime') {
-    return '搜索按 TMDB 相关度返回，仅保留 TMDB 动画且来自日本或日文原制作的作品。'
+    return '搜索按 TMDB 相关度返回，仅保留 TMDB 动画作品。'
   }
   return '搜索按 TMDB 相关度返回，不提供自定义排序或筛选。'
 })
@@ -179,9 +178,7 @@ const executionSummary = computed(() => {
     parts.push(`关键词“${normalizedQuery.value || '待填写'}”`)
   } else {
     parts.push(sortLabels[sort.value])
-    if (workType.value === 'anime') {
-      parts.push('日本动画')
-    } else if (region.value !== 'all') {
+    if (region.value !== 'all') {
       parts.push(regionLabels[region.value] || region.value)
     }
     if (normalizedYearFrom.value || normalizedYearTo.value) {
@@ -218,7 +215,6 @@ function setMode(value: string) {
 function setWorkType(value: string) {
   if (value === 'movie' || value === 'tv' || value === 'anime') {
     workType.value = value
-    if (value === 'anime') region.value = 'all'
   }
 }
 
@@ -277,7 +273,7 @@ async function submitSync() {
   } else {
     input.sort = sort.value
     input.filters = {
-      region: workType.value === 'anime' ? 'JP' : region.value !== 'all' ? region.value : undefined,
+      region: region.value !== 'all' ? region.value : undefined,
       genre: genre.value !== 'all' ? genre.value : undefined,
       year_from: normalizedYearFrom.value || undefined,
       year_to: normalizedYearTo.value || undefined,
@@ -303,7 +299,7 @@ async function submitSync() {
 function describeJob(job: CatalogSyncJob) {
   if (job.mode === 'search') return `关键词“${job.query}”`
   const parts = [sortLabels[job.sort as CatalogSyncSort] || '热门优先']
-  if (job.workType !== 'anime' && job.filters.region) {
+  if (job.filters.region) {
     parts.push(regionLabels[job.filters.region] || job.filters.region)
   }
   if (job.filters.yearFrom || job.filters.yearTo) {
@@ -390,11 +386,9 @@ onUnmounted(() => {
           <div class="labeled-control region-control">
             <span class="control-prefix">地区:</span>
             <AppSelect
-              :value="displayedRegion"
+              :value="region"
               :options="regionOptions"
               label="地区"
-              :disabled="workType === 'anime'"
-              :title="workType === 'anime' ? '动漫固定为日本动画' : undefined"
               @select="region = $event"
             />
           </div>
@@ -859,10 +853,6 @@ onUnmounted(() => {
 .labeled-control :deep(.select-control:focus-visible) {
   outline: none;
   background: transparent;
-}
-
-.region-control:has(:disabled) {
-  opacity: .82;
 }
 
 .search-box {
