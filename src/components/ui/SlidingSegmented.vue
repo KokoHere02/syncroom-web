@@ -11,7 +11,7 @@ const props = defineProps<{
   options: readonly SegmentOption[]
   label: string
   wrap?: boolean
-  variant?: 'pill' | 'plain'
+  variant?: 'pill' | 'plain' | 'compact'
   mode?: 'tabs' | 'toggle'
 }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
@@ -78,7 +78,7 @@ onUnmounted(() => {
   <div
     ref="root"
     class="sliding-segments"
-    :class="{ 'is-wrap': wrap, 'is-plain': variant === 'plain' }"
+    :class="{ 'is-wrap': wrap, 'is-plain': variant === 'plain', 'is-compact': variant === 'compact' }"
     :role="mode === 'toggle' ? 'group' : 'tablist'"
     :aria-label="label"
   >
@@ -164,6 +164,25 @@ onUnmounted(() => {
   background: var(--segment-active-bg, var(--selection));
   box-shadow: var(--segment-active-shadow, none);
 }
+.sliding-segments.is-compact {
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--input-bg);
+}
+.sliding-segments.is-compact .segment-thumb {
+  border-color: var(--divider);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--text) 8%, var(--surface));
+  box-shadow:
+    inset 0 1px 0 var(--button-highlight),
+    0 3px 8px -6px var(--button-shadow);
+}
+.sliding-segments.is-compact .segment-button {
+  min-height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 12px;
+}
 .segment-button {
   position: relative;
   z-index: 1;
@@ -189,6 +208,7 @@ onUnmounted(() => {
 @media (pointer: coarse) {
   .segment-button { min-height: 38px; padding-inline: 15px; }
   .sliding-segments.is-plain .segment-button { min-height: 38px; padding-inline: 14px; }
+  .sliding-segments.is-compact .segment-button { min-height: 36px; padding-inline: 13px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .segment-thumb.is-ready,
