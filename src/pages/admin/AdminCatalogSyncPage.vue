@@ -353,25 +353,25 @@ onUnmounted(() => {
 
     <form class="sync-panel" aria-label="新建同步任务" @submit.prevent="submitSync">
       <div class="sync-topline">
-        <SlidingSegmented
-          :model-value="mode"
-          :options="modeOptions"
-          label="同步方式"
-          variant="compact"
-          @update:model-value="setMode"
-        />
+        <div class="sync-tabs">
+          <SlidingSegmented
+            :model-value="mode"
+            :options="modeOptions"
+            label="同步方式"
+            @update:model-value="setMode"
+          />
+          <span class="topline-divider" aria-hidden="true" />
+          <SlidingSegmented
+            :model-value="workType"
+            :options="typeOptions"
+            label="作品类型"
+            @update:model-value="setWorkType"
+          />
+        </div>
         <p id="catalog-sync-summary" class="execution-summary">{{ executionSummary }}</p>
       </div>
 
       <div class="sync-controls" :class="{ 'is-search': mode === 'search' }">
-        <SlidingSegmented
-          :model-value="workType"
-          :options="typeOptions"
-          label="作品类型"
-          variant="compact"
-          @update:model-value="setWorkType"
-        />
-
         <template v-if="mode === 'discover'">
           <div class="labeled-control sort-control">
             <span class="control-prefix">排序:</span>
@@ -445,46 +445,48 @@ onUnmounted(() => {
           >
         </label>
 
-        <div class="page-stepper" :class="{ 'is-invalid': Boolean(pageError) }">
-          <button
-            type="button"
-            class="stepper-button"
-            aria-label="减少同步页数"
-            :disabled="isPageStepDownDisabled"
-            @click="stepPages(-1)"
-          >
-            −
-          </button>
-          <label class="stepper-value" for="catalog-sync-pages">
-            <input
-              id="catalog-sync-pages"
-              v-model="pages"
-              type="text"
-              inputmode="numeric"
-              maxlength="3"
-              aria-label="最多同步页数"
-              aria-describedby="catalog-sync-summary"
-              :aria-invalid="Boolean(pageError)"
+        <div class="sync-actions">
+          <div class="page-stepper" :class="{ 'is-invalid': Boolean(pageError) }">
+            <button
+              type="button"
+              class="stepper-button"
+              aria-label="减少同步页数"
+              :disabled="isPageStepDownDisabled"
+              @click="stepPages(-1)"
             >
-            <span>页</span>
-          </label>
-          <button
-            type="button"
-            class="stepper-button"
-            aria-label="增加同步页数"
-            :disabled="isPageStepUpDisabled"
-            @click="stepPages(1)"
-          >
-            +
-          </button>
-        </div>
+              −
+            </button>
+            <label class="stepper-value" for="catalog-sync-pages">
+              <input
+                id="catalog-sync-pages"
+                v-model="pages"
+                type="text"
+                inputmode="numeric"
+                maxlength="3"
+                aria-label="最多同步页数"
+                aria-describedby="catalog-sync-summary"
+                :aria-invalid="Boolean(pageError)"
+              >
+              <span>页</span>
+            </label>
+            <button
+              type="button"
+              class="stepper-button"
+              aria-label="增加同步页数"
+              :disabled="isPageStepUpDisabled"
+              @click="stepPages(1)"
+            >
+              +
+            </button>
+          </div>
 
-        <AppButton type="submit" class="submit-button" :busy="isSubmitting" :disabled="!canSubmit">
-          <span>开始同步</span>
-          <svg class="submit-arrow" viewBox="0 0 16 16" aria-hidden="true">
-            <path d="M2.5 8h10M8.5 4l4 4-4 4" />
-          </svg>
-        </AppButton>
+          <AppButton type="submit" class="submit-button" :busy="isSubmitting" :disabled="!canSubmit">
+            <span>开始同步</span>
+            <svg class="submit-arrow" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M2.5 8h10M8.5 4l4 4-4 4" />
+            </svg>
+          </AppButton>
+        </div>
       </div>
 
       <div v-if="queryError || yearError || pageError" class="form-errors">
@@ -508,7 +510,6 @@ onUnmounted(() => {
             :model-value="jobFilter"
             :options="jobFilterOptions"
             label="任务状态筛选"
-            variant="compact"
             @update:model-value="setJobFilter"
           />
           <AppButton
@@ -624,13 +625,13 @@ onUnmounted(() => {
 .catalog-sync {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 20px;
+  gap: 18px;
   min-width: 0;
 }
 
 .catalog-sync :deep(.admin-page-header) {
   align-items: center;
-  gap: 10px 16px;
+  gap: 10px 18px;
 }
 
 .catalog-sync :deep(.admin-page-header__copy) {
@@ -638,7 +639,7 @@ onUnmounted(() => {
   align-items: baseline;
   flex: 1 1 auto;
   flex-wrap: wrap;
-  gap: 6px 14px;
+  gap: 6px 16px;
   min-width: 0;
 }
 
@@ -656,32 +657,52 @@ onUnmounted(() => {
 .page-lead {
   margin: 0;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: 12.5px;
   line-height: 1.5;
 }
 
 .sync-panel {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
+  gap: 14px;
   width: 100%;
-  max-width: 820px;
   min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--divider);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow-soft);
 }
 
 .sync-topline {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 10px 16px;
   min-width: 0;
+}
+
+.sync-tabs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  min-width: 0;
+}
+
+.topline-divider {
+  flex: none;
+  width: 1px;
+  height: 20px;
+  background: var(--divider);
 }
 
 .execution-summary {
   min-width: 0;
   margin: 0 0 0 auto;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: 12.5px;
   line-height: 1.5;
   text-align: right;
   overflow-wrap: anywhere;
@@ -692,13 +713,13 @@ onUnmounted(() => {
   align-items: center;
   flex: 0 0 auto;
   gap: 7px;
-  min-height: 28px;
-  padding: 0 11px;
+  min-height: 30px;
+  padding: 0 12px;
   border: 1px solid var(--divider);
   border-radius: 999px;
   background: var(--input-bg);
   color: var(--text);
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 650;
   letter-spacing: .02em;
 }
@@ -717,30 +738,34 @@ onUnmounted(() => {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 12px;
+  min-height: 36px;
 }
 
 .section-heading h2 {
   margin: 0;
-  font-size: 17px;
-  line-height: 1.35;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.4;
+  letter-spacing: -.02em;
 }
 
 .jobs-title {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
 }
 
 .task-count {
   display: inline-grid;
   place-items: center;
-  min-width: 22px;
-  height: 20px;
-  padding: 0 7px;
+  min-width: 24px;
+  height: 22px;
+  padding: 0 8px;
   border: 1px solid var(--divider);
   border-radius: 999px;
+  background: var(--surface-2);
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 650;
   line-height: 1;
   font-variant-numeric: tabular-nums;
@@ -749,23 +774,23 @@ onUnmounted(() => {
 .job-tools {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   margin-left: auto;
 }
 
 .refresh-button.app-button {
   flex: 0 0 auto;
   align-items: center;
-  gap: 6px;
-  min-height: 32px;
-  padding: 0 10px;
-  border-radius: 8px;
-  font-size: 12px;
+  gap: 7px;
+  min-height: 34px;
+  padding: 0 13px;
+  border-radius: 9px;
+  font-size: 12.5px;
 }
 
 .refresh-button svg {
-  width: 13px;
-  height: 13px;
+  width: 14px;
+  height: 14px;
   flex: none;
   fill: none;
   stroke: currentColor;
@@ -775,38 +800,59 @@ onUnmounted(() => {
 }
 
 .sync-controls {
-  display: grid;
-  grid-template-columns:
-    auto
-    minmax(116px, 1.15fr)
-    minmax(92px, .82fr)
-    minmax(96px, .86fr)
-    minmax(110px, 1fr)
-    96px
-    auto;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 10px 8px;
   min-width: 0;
 }
 
-.sync-controls :deep(.sliding-segments) {
-  justify-self: start;
+.sync-controls > .labeled-control {
+  flex: 1 1 140px;
 }
 
-.sync-controls.is-search {
+.sync-controls .sort-control {
+  flex: 1.15 1 134px;
+  min-width: 130px;
+}
+
+.sync-controls .region-control {
+  flex: .95 1 130px;
+  min-width: 130px;
+}
+
+.sync-controls .genre-control {
+  flex: .95 1 118px;
+  min-width: 117px;
+}
+
+.sync-controls .year-range {
+  flex: 1.25 1 148px;
+  min-width: 144px;
+}
+
+.sync-controls.is-search .search-box {
+  flex: 1 1 280px;
+  min-width: 220px;
+}
+
+.sync-actions {
   display: flex;
   align-items: center;
+  flex: 0 0 auto;
   gap: 8px;
+  margin-left: auto;
 }
 
 .labeled-control {
   display: flex;
   align-items: center;
-  height: 34px;
+  gap: 4px;
+  height: 36px;
   min-width: 0;
-  padding: 0 7px 0 9px;
+  padding: 0 8px 0 10px;
   border: 1px solid var(--divider);
-  border-radius: 8px;
+  border-radius: 9px;
   background: var(--input-bg);
 }
 
@@ -823,23 +869,23 @@ onUnmounted(() => {
 .control-prefix {
   flex: 0 0 auto;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: 12.5px;
   white-space: nowrap;
 }
 
 .labeled-control :deep(.select-control) {
   flex: 1 1 auto;
   width: 100%;
-  height: 32px;
+  height: 34px;
   min-width: 0;
   min-height: 0;
-  gap: 4px;
-  padding: 0 1px 0 3px;
+  gap: 5px;
+  padding: 0 2px 0 4px;
   border: 0;
   border-radius: 0;
   background: transparent;
   box-shadow: none;
-  font-size: 12px;
+  font-size: 13px;
   outline: none;
   white-space: nowrap;
 }
@@ -856,19 +902,19 @@ onUnmounted(() => {
 }
 
 .search-box {
-  flex: 1 1 200px;
+  min-width: 0;
 }
 
 .search-box input {
   width: 100%;
   min-width: 0;
-  height: 30px;
+  height: 32px;
   padding: 0 2px;
   border: 0;
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-size: 12px;
+  font-size: 13px;
   outline: none;
 }
 
@@ -881,12 +927,12 @@ onUnmounted(() => {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  gap: 2px;
-  height: 34px;
+  gap: 4px;
+  height: 36px;
   min-width: 0;
-  padding: 0 7px;
+  padding: 0 8px 0 10px;
   border: 1px solid var(--divider);
-  border-radius: 8px;
+  border-radius: 9px;
   background: var(--input-bg);
 }
 
@@ -906,13 +952,13 @@ onUnmounted(() => {
 
 .year-range input {
   width: 100%;
-  height: 30px;
+  height: 32px;
   padding: 0;
   border: 0;
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-size: 12px;
+  font-size: 13px;
   text-align: center;
 }
 
@@ -928,19 +974,19 @@ onUnmounted(() => {
 
 .year-range > span:not(.control-prefix) {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: 12.5px;
 }
 
 .page-stepper {
   display: grid;
-  grid-template-columns: 30px minmax(0, 1fr) 30px;
+  grid-template-columns: 31px minmax(0, 1fr) 31px;
   align-items: center;
-  width: 96px;
-  height: 34px;
+  width: 102px;
+  height: 36px;
   min-width: 0;
   overflow: hidden;
   border: 1px solid var(--divider);
-  border-radius: 8px;
+  border-radius: 9px;
   background: var(--input-bg);
 }
 
@@ -957,9 +1003,9 @@ onUnmounted(() => {
 .stepper-button {
   display: grid;
   place-items: center;
-  height: 30px;
+  height: 32px;
   color: var(--text-muted);
-  font-size: 15px;
+  font-size: 16px;
   line-height: 1;
 }
 
@@ -979,10 +1025,10 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 3px;
+  gap: 4px;
   min-width: 0;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: 13px;
   white-space: nowrap;
 }
 
@@ -993,7 +1039,7 @@ onUnmounted(() => {
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 650;
   text-align: center;
   font-variant-numeric: tabular-nums;
@@ -1018,9 +1064,10 @@ onUnmounted(() => {
   --label: light-dark(#fff, #121416);
   --button-highlight: light-dark(#ffffff66, #ffffffd9);
   flex: 0 0 auto;
-  min-height: 34px;
-  padding: 0 14px;
-  border-radius: 8px;
+  gap: 7px;
+  min-height: 36px;
+  padding: 0 13px;
+  border-radius: 9px;
   font-size: 13px;
 }
 
@@ -1054,36 +1101,53 @@ onUnmounted(() => {
 .jobs-section {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
+  gap: 14px;
   min-width: 0;
 }
 
 .table-wrap {
+  max-width: 100%;
   overflow-x: auto;
+  overscroll-behavior-x: contain;
+  border: 1px solid var(--divider);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow-soft);
 }
 
 .job-table {
   width: 100%;
-  min-width: 780px;
+  min-width: 740px;
   border-collapse: collapse;
   table-layout: fixed;
   font-size: 13px;
 }
 
 .job-table th {
-  padding: 10px;
+  padding: 13px 16px;
   border-bottom: 1px solid var(--divider);
+  background: color-mix(in srgb, var(--surface-2) 56%, transparent);
   color: var(--text-muted);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 650;
   text-align: left;
   white-space: nowrap;
 }
 
+.job-table th:first-child,
+.job-table td:first-child {
+  padding-left: 18px;
+}
+
+.job-table th:last-child,
+.job-table td:last-child {
+  padding-right: 18px;
+}
+
 .job-table td {
-  padding: 12px 10px;
+  padding: 16px;
   border-bottom: 1px solid color-mix(in srgb, var(--divider) 72%, transparent);
-  line-height: 1.45;
+  line-height: 1.5;
   text-align: left;
   vertical-align: top;
 }
@@ -1093,7 +1157,7 @@ onUnmounted(() => {
 }
 
 .job-table th:nth-child(1) {
-  width: 25%;
+  width: 24%;
 }
 
 .job-table th:nth-child(2) {
@@ -1109,50 +1173,50 @@ onUnmounted(() => {
 }
 
 .job-table th:nth-child(5) {
-  width: 23%;
+  width: 22%;
 }
 
 .job-table th:nth-child(6) {
-  width: 6%;
+  width: 8%;
 }
 
 .job-table td > small {
   display: block;
-  margin-top: 3px;
+  margin-top: 4px;
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: 11.5px;
 }
 
 .job-condition {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 5px 7px;
+  gap: 5px 8px;
   min-width: 0;
 }
 
 .job-condition strong {
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 600;
   overflow-wrap: anywhere;
 }
 
 .job-mode {
   width: fit-content;
-  padding: 2px 6px;
-  border-radius: 5px;
+  padding: 3px 8px;
+  border-radius: 6px;
   background: var(--selection);
   color: var(--link);
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 650;
   white-space: nowrap;
 }
 
 .job-progress {
   display: grid;
-  gap: 5px;
-  width: 100px;
-  margin-top: 6px;
+  gap: 6px;
+  width: 108px;
+  margin-top: 7px;
 }
 
 .progress-track {
@@ -1177,50 +1241,14 @@ onUnmounted(() => {
 
 .error-message {
   display: block;
-  max-width: 220px;
+  max-width: 240px;
   color: var(--error);
   overflow-wrap: anywhere;
 }
 
 time {
   white-space: nowrap;
-}
-
-@media (max-width: 900px) {
-  .sync-controls:not(.is-search) {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .sync-controls:not(.is-search) > :deep(.sliding-segments) {
-    flex: 0 0 auto;
-  }
-
-  .sync-controls:not(.is-search) .sort-control {
-    flex: 1 1 124px;
-  }
-
-  .region-control {
-    flex: 1 1 92px;
-  }
-
-  .genre-control {
-    flex: 1 1 96px;
-  }
-
-  .sync-controls:not(.is-search) .year-range {
-    flex: 1 1 112px;
-  }
-
-  .sync-controls:not(.is-search) .page-stepper {
-    flex: 0 0 96px;
-  }
-
-  .sync-controls:not(.is-search) .submit-button {
-    margin-left: auto;
-  }
+  font-variant-numeric: tabular-nums;
 }
 
 @media (max-width: 760px) {
@@ -1246,7 +1274,7 @@ time {
   }
 
   .job-table tr {
-    padding: 12px 0;
+    padding: 14px 16px;
     border-bottom: 1px solid var(--divider);
   }
 
@@ -1257,9 +1285,15 @@ time {
   .job-table td {
     display: grid;
     grid-template-columns: 82px minmax(0, 1fr);
-    gap: 4px 10px;
-    padding: 4px 0;
+    gap: 4px 12px;
+    padding: 5px 0;
     border: 0;
+  }
+
+  .job-table td:first-child,
+  .job-table td:last-child {
+    padding-left: 0;
+    padding-right: 0;
   }
 
   .job-table td::before {
@@ -1284,36 +1318,35 @@ time {
 }
 
 @media (max-width: 640px) {
-  .sync-controls:not(.is-search),
+  .sync-controls,
   .sync-controls.is-search {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: center;
-    gap: 8px;
+    gap: 10px;
   }
 
-  .sync-controls > :deep(.sliding-segments) {
-    grid-column: 1 / -1;
-    justify-self: start;
-  }
-
-  .sync-controls .labeled-control,
-  .sync-controls .year-range,
-  .sync-controls .page-stepper {
+  .sync-controls > .labeled-control,
+  .sync-controls .year-range {
     width: 100%;
-  }
-
-  .sync-controls .page-stepper {
-    grid-column: 1;
-  }
-
-  .sync-controls .submit-button {
-    grid-column: 2;
-    justify-self: end;
+    min-width: 0;
   }
 
   .sync-controls.is-search .search-box {
     grid-column: 1 / -1;
+  }
+
+  .sync-controls .sync-actions {
+    grid-column: 1 / -1;
+    width: 100%;
+    margin-left: 0;
+    justify-content: space-between;
+  }
+
+  .sync-actions .page-stepper {
+    flex: 1 1 auto;
+    width: auto;
+    max-width: 190px;
   }
 }
 
@@ -1325,6 +1358,15 @@ time {
   .sync-topline {
     align-items: flex-start;
     flex-wrap: wrap;
+  }
+
+  .sync-tabs {
+    flex-basis: 100%;
+    gap: 8px 10px;
+  }
+
+  .topline-divider {
+    display: none;
   }
 
   .execution-summary {
