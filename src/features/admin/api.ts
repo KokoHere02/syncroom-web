@@ -803,31 +803,106 @@ export async function fetchOverview(days: 7 | 30, signal: AbortSignal): Promise<
   return parseOverview(value)
 }
 
+export type CatalogSyncProvider = 'tmdb' | 'anilist'
+export type CatalogSyncMode = 'discover' | 'search'
+export type CatalogSyncWorkType = 'movie' | 'tv' | 'anime'
+export type CatalogSyncSort = 'popularity' | 'rating' | 'latest'
+export type CatalogSyncStatus = 'queued' | 'running' | 'success' | 'failed'
+
+export interface CatalogSyncFilters {
+  region?: string
+  genre?: string
+  yearFrom?: number
+  yearTo?: number
+}
+
+export interface CatalogSyncFilterInput {
+  region?: string
+  genre?: string
+  year_from?: number
+  year_to?: number
+}
+
+export interface CatalogSyncInput {
+  provider: 'tmdb'
+  type: CatalogSyncWorkType
+  mode: CatalogSyncMode
+  query?: string
+  sort?: CatalogSyncSort
+  filters?: CatalogSyncFilterInput
+  pages: number
+}
+
+export interface CatalogSyncAccepted {
+  jobId: string
+  status: 'queued'
+}
+
 export interface CatalogSyncJob {
   id: string
-  provider: 'tmdb' | 'anilist'
-  workType: string
-  status: 'running' | 'success' | 'failed'
+  provider: CatalogSyncProvider
+  workType: CatalogSyncWorkType
+  mode: CatalogSyncMode
+  query: string
+  sort: CatalogSyncSort | ''
+  filters: CatalogSyncFilters
+  status: CatalogSyncStatus
+  pagesRequested: number
   pagesDone: number
+  itemsScanned: number
   worksUpserted: number
+  worksCreated: number
+  worksUpdated: number
   errorMessage: string
   startedAtMs: number
   finishedAtMs: number
 }
 
+function parseCatalogSyncFilters(value: unknown): CatalogSyncFilters {
+  if (value === undefined || value === null) return {}
+  const row = requireRecord(value, '同步条件')
+  return {
+    region: optionalString(row, 'region') || undefined,
+    genre: optionalString(row, 'genre') || undefined,
+    yearFrom: optionalSafeInteger(row, ['year_from']),
+    yearTo: optionalSafeInteger(row, ['year_to']),
+  }
+}
+
 function parseCatalogSyncJob(value: unknown): CatalogSyncJob {
   const row = requireRecord(value, '同步任务')
   const provider = requiredString(row, 'provider')
+  const workType = requiredString(row, 'work_type')
+  const mode = optionalString(row, 'mode') || 'discover'
+  const sort = optionalString(row, 'sort') || (mode === 'discover' ? 'popularity' : '')
   const status = requiredString(row, 'status')
   if (provider !== 'tmdb' && provider !== 'anilist') invalid('同步任务来源')
-  if (status !== 'running' && status !== 'success' && status !== 'failed') invalid('同步任务状态')
+  if (workType !== 'movie' && workType !== 'tv' && workType !== 'anime') invalid('同步任务类型')
+  if (mode !== 'discover' && mode !== 'search') invalid('同步任务方式')
+  let syncSort: CatalogSyncSort | '' = ''
+  if (mode === 'discover') {
+    if (sort !== 'popularity' && sort !== 'rating' && sort !== 'latest') invalid('同步任务排序')
+    syncSort = sort
+  } else if (sort !== '') {
+    invalid('同步任务排序')
+  }
+  if (status !== 'queued' && status !== 'running' && status !== 'success' && status !== 'failed') invalid('同步任务状态')
+  const pagesDone = requiredSafeInteger(row, 'pages_done')
   return {
     id: requiredString(row, 'id'),
     provider,
-    workType: requiredString(row, 'work_type'),
+    workType,
+    mode,
+    query: optionalString(row, 'query'),
+    sort: syncSort,
+    filters: parseCatalogSyncFilters(row.filters),
     status,
-    pagesDone: requiredSafeInteger(row, 'pages_done'),
+    pagesRequested: optionalSafeInteger(row, ['pages_requested']) ?? Math.max(pagesDone, 1),
+    pagesDone,
+    itemsScanned: optionalSafeInteger(row, ['items_scanned']) ?? 0,
     worksUpserted: requiredSafeInteger(row, 'works_upserted'),
+    worksCreated: optionalSafeInteger(row, ['works_created']) ?? 0,
+    worksUpdated: optionalSafeInteger(row, ['works_updated']) ?? 0,
     errorMessage: optionalString(row, 'error_message'),
     startedAtMs: requiredSafeInteger(row, 'started_at_ms'),
     finishedAtMs: optionalSafeInteger(row, ['finished_at_ms']) ?? 0,
@@ -841,10 +916,14 @@ export async function fetchCatalogSyncJobs(signal: AbortSignal): Promise<Catalog
 }
 
 export async function triggerCatalogSync(
-  input: { provider: 'tmdb' | 'anilist'; type?: 'movie' | 'tv' | 'anime'; pages: number },
+  input: CatalogSyncInput,
   signal?: AbortSignal,
-): Promise<unknown> {
-  return adminRequest('/admin/catalog-sync', 'POST', input, signal)
+): Promise<CatalogSyncAccepted> {
+  const value = await adminRequest('/admin/catalog-sync', 'POST', input, signal)
+  const row = requireRecord(value, '同步任务')
+  const status = requiredString(row, 'status')
+  if (status !== 'queued') invalid('同步任务状态')
+  return { jobId: requiredString(row, 'job_id'), status }
 }
 
 export async function fetchUsers(filters: AdminUserFilters, signal: AbortSignal): Promise<AdminCursorPage<AdminUser>> {
