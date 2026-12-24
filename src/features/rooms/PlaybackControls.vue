@@ -6,9 +6,9 @@ import type { Drawing, Mark } from './useRoomAnnotations'
 import AppSelect from '../../components/ui/AppSelect.vue'
 import AppButton from '../../components/ui/AppButton.vue'
 import { message } from '../media/api'
+import { PLAYBACK_RATE_OPTIONS } from '../media/playbackRate'
 import { usePlaybackSync, type SyncProps } from './usePlaybackSync'
 
-const speeds = [0.5,0.75,1,1.25,1.5,2].map(r => ({value:String(r),label:r+'×'}))
 const props = defineProps<SyncProps & {
   marks?: ReadonlyMap<string,Mark>
   menuHost?: HTMLElement
@@ -227,7 +227,7 @@ onUnmounted(() => document.removeEventListener('pointerdown', onDocumentPointerD
       <div class="options">
         <slot name="call"/>
         <slot/>
-        <AppSelect compact dense :menu-host="menuHost" label="房间倍速" :value="String(playback.rate)" :disabled="!allowed('rate')" :title="reason('rate') || '播放倍速'" :options="speeds" @select="v=>submit('rate',{rate:Number(v)})"/>
+        <AppSelect compact dense :menu-host="menuHost" label="房间倍速" :value="String(playback.rate)" :disabled="!allowed('rate')" :title="reason('rate') || '播放倍速'" :options="PLAYBACK_RATE_OPTIONS" @select="v=>submit('rate',{rate:Number(v)})"/>
         <slot name="fullscreen" />
       </div>
     </div>

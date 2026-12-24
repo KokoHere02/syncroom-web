@@ -13,6 +13,8 @@ import PlaybackControls from '../rooms/PlaybackControls.vue'
 import type { Mark } from '../rooms/useRoomAnnotations'
 import type { Snapshot } from '../rooms/api'
 import AppButton from '../../components/ui/AppButton.vue'
+import AppSelect from '../../components/ui/AppSelect.vue'
+import { isPlaybackRate, PLAYBACK_RATE_OPTIONS } from './playbackRate'
 import {
   MediaError,
   createSourceReportId,
@@ -180,6 +182,8 @@ const sourceHost = ref('')
 const sourceStatus = ref('')
 const switchingSource = ref(false)
 const busy = ref(false)
+const rate = ref(1)
+const rateSlot = shallowRef<HTMLElement>()
 const lifetime = new AbortController()
 interface PlaybackCandidate {
   sourceId: string
@@ -205,9 +209,19 @@ function destroyHls() {
 }
 function destroyPlayer() {
   destroyHls()
+  rateSlot.value = undefined
   const current = player
   player = undefined
   current?.destroy()
+}
+function gatePlayerHotkeys(event: KeyboardEvent) {
+  if (event.target instanceof Element && event.target.closest('.local-rate, .app-select-menu')) event.stopPropagation()
+}
+function selectRate(value: string) {
+  const next = Number(value)
+  if (!isPlaybackRate(next)) return
+  rate.value = next
+  if (player) player.playbackRate = next
 }
 function candidateHost(candidate: PlaybackCandidate) {
   const provider = providerLabel(candidate.provider)
@@ -375,7 +389,7 @@ function attachHls(video: HTMLVideoElement, url: string, art: Artplayer) {
 function mountCandidate(candidate: PlaybackCandidate) {
   if (!host.value) throw new Error('播放器容器尚未就绪')
   sourceHost.value = props.peerUrl ? 'P2P' : candidateHost(candidate)
-  const options: PlayerOption = { container: host.value, url: candidate.url, type: candidate.delivery, lang: 'zh-cn', fullscreen: !embedded.value, playbackRate: !props.sync, hotkey: !props.sync, mutex: !props.sync && !props.personalRoom,
+  const options: PlayerOption = { container: host.value, url: candidate.url, type: candidate.delivery, lang: 'zh-cn', fullscreen: !embedded.value, playbackRate: false, hotkey: !props.sync, mutex: !props.sync && !props.personalRoom,
     volume: preferences.settings.volume_percent/100,
     moreVideoAttr: { preload: 'metadata', playsInline: true }, }
   if (candidate.delivery === 'hls') {
@@ -385,6 +399,11 @@ function mountCandidate(candidate: PlaybackCandidate) {
   const art = new Artplayer(options)
   player = art
   failedPlayer = undefined
+  if (!props.sync) {
+    art.controls.add({ name: 'rate', position: 'right', index: 65 })
+    rateSlot.value = art.template.$controlsRight.querySelector<HTMLElement>('.art-control-rate') ?? undefined
+    art.playbackRate = rate.value
+  }
   if (embedded.value) {
     art.video.style.objectFit = 'contain'
     art.video.style.objectPosition = 'center'
@@ -502,7 +521,7 @@ onUnmounted(() => { lifetime.abort(); clearTimeout(renewal); destroyPlayer() })
 <template>
   <section ref="viewer" class="viewer" :class="{ embedded, solo, clean, theater, immersive, idle, screening:!!screening, 'chat-open':chatVisible, playing:sync?.room.playback?.playing }"
     :style="{'--media-ratio':ratio,'--controls-height':controlsHeight+'px','--call-dock-height':callHeight+'px','--stage-bottom-clearance':stageBottomClearance+'px'}" aria-label="视频播放"
-    @pointermove="mouseActivity" @pointerdown.capture="e=>{if(immersive && !idle){holding=true;activity()}}" @focusin="activity">
+    @pointermove="mouseActivity" @pointerdown.capture="e=>{if(immersive && !idle){holding=true;activity()}}" @focusin="activity" @keydown="gatePlayerHotkeys">
     <header v-if="!embedded"><h2>{{ video.title }}</h2><AppButton variant="plain" @click="$emit('close')">关闭播放器</AppButton></header>
     <div v-if="embedded" class="ambient-wash"><AmbientBackdrop :media="element"/></div>
     <p v-if="studyFeedback" role="status">{{ studyFeedback }}</p>
@@ -540,6 +559,11 @@ onUnmounted(() => { lifetime.abort(); clearTimeout(renewal); destroyPlayer() })
         <RoomFullscreenButton v-model:theater="theater" :host="host" />
       </div>
     </div>
+    <Teleport v-if="!sync && rateSlot" :to="rateSlot">
+      <span class="local-rate" @pointerdown.stop @click.stop>
+        <AppSelect compact dense side="top" align="end" :menu-host="viewer" label="播放倍速" title="播放倍速" :value="String(rate)" :options="PLAYBACK_RATE_OPTIONS" @select="selectRate" />
+      </span>
+    </Teleport>
     <div v-if="sync?.room.playback" ref="controls" class="bottom-controls">
     <PlaybackControls :menu-host="viewer" :media="element" :picture="stage" :marks="marks" :playback="sync.room.playback" :live="sync.live" :clock="sync.clock"
       :capabilities="sync.room.self.capabilities" :role="sync.room.self.role" :archived="sync.room.status === 'ended'" :seq="sync.room.last_seq" :source-host="sourceHost" :control="sync.control">
@@ -585,6 +609,16 @@ onUnmounted(() => { lifetime.abort(); clearTimeout(renewal); destroyPlayer() })
 .stage-title button {pointer-events:auto;font-size:24px;line-height:1;padding-inline:7px;}
 .solo-actions {position:absolute;z-index:5;right:max(10px,env(safe-area-inset-right));bottom:max(10px,env(safe-area-inset-bottom));display:flex;align-items:center;padding:0;border:0;background:transparent;box-shadow:none;backdrop-filter:none;color-scheme:dark;color:#f4f7fb;}
 .solo-actions :deep(.fullscreen-button) {display:grid;place-items:center;width:34px;min-height:34px;padding:0;border-radius:0;color:inherit;filter:drop-shadow(0 1px 3px rgba(0,0,0,.72));}
+.screen :deep(.art-control-rate) {min-width:0;opacity:1;cursor:default;}
+.viewer.solo .screen :deep(.art-control-rate) {margin-right:38px;}
+.local-rate {display:inline-flex;align-items:center;}
+.local-rate :deep(.select-control.trigger) {gap:8px;min-width:60px;min-height:30px;padding-inline:10px;border-color:transparent;border-radius:999px;background:rgba(8,21,33,.56);color:#f4f7fb;font-size:12px;font-weight:600;text-shadow:none;box-shadow:0 5px 14px rgba(0,0,0,.26),inset 0 1px 0 rgba(255,255,255,.18);backdrop-filter:blur(16px) saturate(125%);}
+.local-rate :deep(.select-control.trigger:is(:hover,:focus-visible,[data-state=open])) {border-color:rgba(214,230,249,.34);background:rgba(30,52,75,.82);color:#fff;}
+.local-rate :deep(.chevron) {border-color:rgba(244,247,251,.72);}
+@media(max-width:360px){
+  .screen :deep(.art-video-player) {--art-control-height:40px;--art-control-icon-size:32px;}
+  .screen :deep(.art-control-time) {padding-inline:4px;font-size:12px;}
+}
 .viewer:is(:fullscreen,.theater) .stage-title {top:10px;left:12px;}
 .viewer.solo > .player-status {margin:0;padding:8px 14px;background:var(--canvas);color:#f2f7fd;font-size:12px;line-height:1.6;}
 .viewer.solo > .player-status + .player-status {padding-top:0;}
@@ -727,7 +761,7 @@ onUnmounted(() => { lifetime.abort(); clearTimeout(renewal); destroyPlayer() })
   .embedded .bottom-controls :deep(.volume-control.open .volume-slider) {transition:none;}
 }
 .viewer :deep(.review-menu) {
-  z-index:30;color-scheme:dark;color:var(--text);background:linear-gradient(145deg,rgba(46,55,68,.88),rgba(17,23,34,.90));
+  z-index:30;color-scheme:dark;--text:#f1f6fd;--link:#8ecbff;color:var(--text);background:linear-gradient(145deg,rgba(46,55,68,.88),rgba(17,23,34,.90));
   backdrop-filter:blur(24px) saturate(150%);border:1px solid rgb(255 255 255 / .14);border-radius:12px;box-shadow:var(--glass-shadow);
   transform-origin:var(--reka-popper-transform-origin,center bottom);
 }
