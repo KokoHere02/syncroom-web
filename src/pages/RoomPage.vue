@@ -73,10 +73,41 @@ const RoomAnnotationTools = defineAsyncComponent(() => import('../features/rooms
 const { snapshot,connection,error,peer,send,control,clock,chat,managementSeq,shareRevision,annotations,voice,video,screen } = useRoomSession(id)
 const cameras = video.cameras
 const hasShare = computed(() => !!screen.share.value)
+const videoMain = ref(false)
+const cameraMainId = ref('')
+const cameraMain = computed(() => cameras.value.some(camera => camera.user_id === cameraMainId.value))
+const cameraReturnVideo = ref(false)
+const screenDocked = computed(() => hasShare.value && (videoMain.value || cameraMain.value))
+watch(cameraMain, exists => { if (!exists) cameraMainId.value = '' })
+watch(() => screen.share.value?.share_id ?? '', (shareId, before) => {
+  videoMain.value = false
+  if (shareId && shareId !== before) cameraMainId.value = ''
+})
 const canShowPlayer = computed(() => {
   const room = snapshot.value
   return !!(room?.self.can_watch && room.playback_resource_id && (!room.peer_source || peer.url.value))
 })
+watch(canShowPlayer, show => { if (!show) videoMain.value = false })
+function toggleScreenDock() {
+  if (!hasShare.value) return
+  if (screenDocked.value) {
+    cameraMainId.value = ''
+    videoMain.value = false
+    return
+  }
+  if (!canShowPlayer.value) return
+  videoMain.value = true
+}
+function toggleCameraMain(userId: string) {
+  if (cameraMainId.value === userId) {
+    cameraMainId.value = ''
+    videoMain.value = cameraReturnVideo.value && hasShare.value && canShowPlayer.value
+    return
+  }
+  if (!cameraMain.value) cameraReturnVideo.value = canShowPlayer.value && videoMain.value
+  cameraMainId.value = userId
+  videoMain.value = false
+}
 watch(error, reason => {
   if (reason) toast.push({ tone: 'error', title: '无法进入房间', message: reason, timeout: 8000 })
 })
@@ -301,14 +332,14 @@ async function confirm() {
         <div class="watch-pane">
           <ArchivePlayer v-if="snapshot.status==='ended' && account.user" ref="archive" @notes-changed="notesRevision++" @open-chat="tab='chat'" :note-count="noteCount" :room="snapshot" :actor="account.user.id" @reference="reference" @notes-host="notesHost=$event" @notes-visible="notesDrawerOpen=$event" @chat-host="chatHost=$event"/>
           <template v-else>
-            <RoomPlayer v-if="canShowPlayer" ref="player" :note-actor="account.user?.id" :capture-note="capture" :chat-close-signal="chatCloseSignal" @notes-changed="notesRevision++" @chat-host="chatHost=$event" @open-chat="tab='chat'" @chat-will-open="annotationCloseForSidePanel" @note-will-open="annotationCloseForSidePanel" :screening="hasShare" :peer-url="peer.url.value || undefined" :key="snapshot.playback_resource_id + '/' + snapshot.media_epoch + (peer.url.value ?? '')" :room-id="id" :marks="annotations.shown.value ? annotations.marks.value : undefined" :sync="{room:snapshot,live,clock,control}" :video="{ title:snapshot.title,playback_resource_id:snapshot.playback_resource_id ?? '' }">
-              <template #stage="{ full }"><RoomMediaStage :screen="screen" :owner="owner" :cameras="cameras" embedded :fullscreen="full"/></template>
+            <RoomPlayer v-if="canShowPlayer" ref="player" :note-actor="account.user?.id" :capture-note="capture" :chat-close-signal="chatCloseSignal" @notes-changed="notesRevision++" @chat-host="chatHost=$event" @open-chat="tab='chat'" @chat-will-open="annotationCloseForSidePanel" @note-will-open="annotationCloseForSidePanel" :screening="hasShare" :screen-docked="screenDocked" :camera-main="cameraMain" :has-cameras="cameras.length > 0" :peer-url="peer.url.value || undefined" :key="snapshot.playback_resource_id + '/' + snapshot.media_epoch + (peer.url.value ?? '')" :room-id="id" :marks="annotations.shown.value ? annotations.marks.value : undefined" :sync="{room:snapshot,live,clock,control}" :video="{ title:snapshot.title,playback_resource_id:snapshot.playback_resource_id ?? '' }">
+              <template #stage="{ full }"><RoomMediaStage :screen="screen" :owner="owner" :cameras="cameras" embedded :fullscreen="full" :screen-docked="screenDocked" :camera-main-id="cameraMainId" can-swap-video @toggle-screen-dock="toggleScreenDock" @toggle-camera="toggleCameraMain"/></template>
               <template #annotations="{media,host,actionsHost}"><RoomAnnotationTools v-if="account.user" :session="annotations" :note-count="noteCount" :room="snapshot" :actor="account.user.id" :media="media" :host="host" :action-host="actionsHost" :close-signal="annotationCloseSignal" :live="live" :send="send" :locate="locate" @reference="markNote" @notes-host="notesHost=$event" @notes-visible="notesDrawerOpen=$event" @panel-change="annotationPanelChanged" @panel-will-open="annotationWillOpen"/></template>
               <template #picker="{menuHost}"><RoomMediaPicker :change-peer="changePeer" :menu-host="menuHost" v-if="owner && snapshot.status === 'active' && snapshot.media_epoch" :room="snapshot" :live="live" :send="send" /></template>
               <template #call="{ full, menuHost }"><RoomCallBar v-if="account.user && snapshot.status==='active'" :voice="voice" :video="video" :screen="screen" :room="snapshot" :actor="account.user.id" :live="live" :send="send" :show-status="full" :menu-host="menuHost"/></template>
             </RoomPlayer>
-            <div v-else class="room-stage-fallback" :class="{ sharing:hasShare }">
-              <RoomMediaStage :screen="screen" :owner="owner" :cameras="cameras"/>
+            <div v-else class="room-stage-fallback" :class="{ sharing:hasShare, 'screen-docked':screenDocked, 'camera-main':cameraMain }">
+              <RoomMediaStage :screen="screen" :owner="owner" :cameras="cameras" :screen-docked="screenDocked" :camera-main-id="cameraMainId" @toggle-screen-dock="toggleScreenDock" @toggle-camera="toggleCameraMain"/>
               <div v-if="snapshot.peer_source" class="unavailable peer-wait"><strong role="status">{{ peer.status.value }}</strong>
                 <label v-if="owner && !peer.file.value">恢复供片 · 选择原 MP4 文件<input type="file" accept=".mp4,video/mp4" :disabled="peer.checking.value || !live" @change="restoreFile" /></label>
                 <AppButton v-if="live && !peer.checking.value" variant="plain" @click="peer.retry">重试直连</AppButton>
@@ -615,7 +646,8 @@ aside nav button { font-size:14px; }
   background:var(--input-bg);
 }
 .room-stage-fallback > .unavailable { position:absolute; inset:0; z-index:0; aspect-ratio:auto; border:0; border-radius:0; }
-.room-stage-fallback.sharing :deep(.stage-screen) { z-index:1; }
+.room-stage-fallback.sharing:not(.screen-docked) :deep(.stage-screen) { z-index:1; }
+.room-stage-fallback.camera-main > .unavailable { display:none; }
 .room-call-overlay {
   position:absolute;
   z-index:5;

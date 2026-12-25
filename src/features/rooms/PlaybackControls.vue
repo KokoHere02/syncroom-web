@@ -231,7 +231,6 @@ onUnmounted(() => document.removeEventListener('pointerdown', onDocumentPointerD
         <slot name="fullscreen" />
       </div>
     </div>
-    <small v-if="role!=='owner' && (!capabilities.seek || !capabilities.play_pause || !capabilities.rate)">灰色的共同控件需房主授权。</small>
     <p v-if="error" role="alert">{{ error }}</p>
   </div>
 </template>
@@ -290,7 +289,6 @@ dt { color:var(--text-muted); } dd { margin:0; text-align:end; overflow-wrap:any
 .volume-range::-moz-range-track { height:3px; border-radius:999px; background:rgba(255,255,255,.28); }
 .volume-range::-moz-range-progress { height:3px; border-radius:999px; background:currentColor; }
 .volume-range::-moz-range-thumb { width:12px; height:12px; border:0; border-radius:50%; background:#fff; box-shadow:0 1px 4px rgba(0,0,0,.45); }
-.transport small { color:var(--text-muted); }
 @media(max-width:620px){ .sync-label{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;} .diagnosis button{padding-inline:5px;} .reading {gap:2px;} .time {font-size:11px;} .options {flex:1 1 100%; gap:2px;} }
 @media(max-width:520px){
   .options > * {order:4;}

@@ -33,7 +33,7 @@ Artplayer.RECONNECT_TIME_MAX = 0
 type PlayerOption = ConstructorParameters<typeof Artplayer>[0]
 interface PlayerVideo { title: string; playback_resource_id: string }
 
-const props = defineProps<{ studySource?: 'review'; peerUrl?: string; video: PlayerVideo; review?: boolean; roomId?: string; solo?: boolean; personalRoom?: string; noteActor?:string; captureNote?: () => {anchor:Anchor;title:string} | undefined; initialMs?: number; marks?: ReadonlyMap<string,Mark>; chatCloseSignal?:number; screening?:boolean
+const props = defineProps<{ studySource?: 'review'; peerUrl?: string; video: PlayerVideo; review?: boolean; roomId?: string; solo?: boolean; personalRoom?: string; noteActor?:string; captureNote?: () => {anchor:Anchor;title:string} | undefined; initialMs?: number; marks?: ReadonlyMap<string,Mark>; chatCloseSignal?:number; screening?:boolean; screenDocked?:boolean; cameraMain?:boolean; hasCameras?:boolean
   sync?: { room: Snapshot; live: boolean; clock: {offset:number;rtt:number}; control:(kind:string,payload?:object)=>Promise<number | undefined> } }>()
 const emit = defineEmits<{
   close: []; notesChanged: []; chatHost: [host: HTMLElement | undefined]; openChat: [];
@@ -54,6 +54,7 @@ const slots = useSlots()
 const full = computed(() => theater.value || nativeFull.value)
 const immersive = computed(() => full.value && !!props.sync)
 const embedded = computed(() => Boolean(props.roomId || props.solo))
+const videoDocked = computed(() => !!props.cameraMain || (!!props.screening && !props.screenDocked))
 const hasCall = computed(() => Boolean(slots.call))
 const chatVisible = ref(false)
 const idle = ref(false)
@@ -519,7 +520,7 @@ onUnmounted(() => {
 onUnmounted(() => { lifetime.abort(); clearTimeout(renewal); destroyPlayer() })
 </script>
 <template>
-  <section ref="viewer" class="viewer" :class="{ embedded, solo, clean, theater, immersive, idle, screening:!!screening, 'chat-open':chatVisible, playing:sync?.room.playback?.playing }"
+  <section ref="viewer" class="viewer" :class="{ embedded, solo, clean, theater, immersive, idle, screening:!!screening, 'screen-docked':!!screening && !!screenDocked, 'video-docked':videoDocked, 'camera-main':!!cameraMain, 'has-cameras':!!hasCameras, 'chat-open':chatVisible, playing:sync?.room.playback?.playing }"
     :style="{'--media-ratio':ratio,'--controls-height':controlsHeight+'px','--call-dock-height':callHeight+'px','--stage-bottom-clearance':stageBottomClearance+'px'}" aria-label="视频播放"
     @pointermove="mouseActivity" @pointerdown.capture="e=>{if(immersive && !idle){holding=true;activity()}}" @focusin="activity" @keydown="gatePlayerHotkeys">
     <header v-if="!embedded"><h2>{{ video.title }}</h2><AppButton variant="plain" @click="$emit('close')">关闭播放器</AppButton></header>
@@ -596,6 +597,9 @@ onUnmounted(() => { lifetime.abort(); clearTimeout(renewal); destroyPlayer() })
 .viewer.theater,.viewer:fullscreen { position:fixed; inset:0; height:100dvh; z-index:10; background:var(--page-bg); display:flex;flex-direction:column;overflow:clip;overscroll-behavior:contain;container:room-viewer / inline-size; }
 .player-picture {position:relative;isolation:isolate;min-height:0;}
 .embedded .player-picture {aspect-ratio:16/9;container-type:size;overflow:clip;color-scheme:dark;--drawer-space:min(356px,70cqw);--screen-dock:clamp(220px,30cqw,360px);--screen-dock-height:calc(var(--screen-dock) * 0.5625);}
+@media(max-width:767px) {
+  .viewer.embedded.has-cameras:not(.theater):not(:fullscreen) .player-picture {aspect-ratio:4/3;}
+}
 .media-stage {position:relative;}
 .embedded .media-stage {position:absolute;inset:0;margin-inline:auto;width:100%;container-type:size;transform:translateX(0);
   transition:width 380ms var(--panel-ease),transform 380ms var(--panel-ease);}
@@ -805,29 +809,29 @@ onUnmounted(() => { lifetime.abort(); clearTimeout(renewal); destroyPlayer() })
   .viewer.immersive.chat-open .bottom-controls {right:var(--chat-space);}
   .viewer.immersive:has(> .mark-list.is-open) .player-picture {width:calc(100% - var(--side-panel-space));}
   .viewer.immersive:has(> .mark-list.is-open) .bottom-controls {right:var(--side-panel-space);}
-  .viewer.embedded:not(.immersive):not(.screening):has(> .mark-list.is-open) .media-stage {
+  .viewer.embedded:not(.immersive):is(:not(.screening),.screen-docked):not(.camera-main):has(> .mark-list.is-open) .media-stage {
     width:calc(100% - var(--side-panel-space));
     transform:translateX(calc(-.5 * var(--side-panel-space)));
   }
-  .viewer.embedded:not(.immersive):has(> .mark-list.is-open) .video-action-dock {
+  .viewer.embedded:not(.immersive):is(:not(.screening),.screen-docked):not(.camera-main):has(> .mark-list.is-open) .video-action-dock {
     right:calc(var(--side-panel-space) + 10px);
     bottom:74px;
   }
-  .viewer.embedded:not(.immersive):has(> .mark-list.is-open) .bottom-controls {
+  .viewer.embedded:not(.immersive):is(:not(.screening),.screen-docked):not(.camera-main):has(> .mark-list.is-open) .bottom-controls {
     width:calc(100% - var(--side-panel-space));
   }
-  .viewer.embedded:not(.immersive):has(> .mark-list.is-open) .stage-title {
+  .viewer.embedded:not(.immersive):is(:not(.screening),.screen-docked):not(.camera-main):has(> .mark-list.is-open) .stage-title {
     max-width:calc(100% - var(--side-panel-space) - 155px);
   }
-  .viewer.embedded:not(.immersive):has(> .mark-list.is-open) .quick-glass {
+  .viewer.embedded:not(.immersive):is(:not(.screening),.screen-docked):not(.camera-main):has(> .mark-list.is-open) .quick-glass {
     left:calc((100% - var(--side-panel-space)) / 2);
     width:min(520px,calc(100% - var(--side-panel-space) - 24px));
   }
-  .viewer.embedded:not(.immersive):has(> .mark-list.is-open) :deep(.annotation-tools) {
+  .viewer.embedded:not(.immersive):is(:not(.screening),.screen-docked):not(.camera-main):has(> .mark-list.is-open) :deep(.annotation-tools) {
     left:calc((100% - var(--side-panel-space)) / 2);
     max-width:calc(100% - var(--side-panel-space) - 16px);
   }
-  .viewer.embedded:not(.immersive):has(> .mark-list.is-open) :deep(.workspace-head) {
+  .viewer.embedded:not(.immersive):is(:not(.screening),.screen-docked):not(.camera-main):has(> .mark-list.is-open) :deep(.workspace-head) {
     right:calc(var(--side-panel-space) + 8px);
   }
 }
@@ -863,8 +867,8 @@ button { flex:none; }
 .quick-note-enter-from,.quick-note-leave-to {opacity:0;translate:0 12px;}
 @media(prefers-reduced-motion:reduce){.quick-note-enter-active,.quick-note-leave-active {transition:none;}}
 
-.viewer.embedded.screening:not(.clean) .player-picture .media-stage,
-.viewer.screening:is(:fullscreen,.theater) .player-picture .media-stage {
+.viewer.embedded.video-docked:not(.clean) .player-picture .media-stage,
+.viewer.video-docked:is(:fullscreen,.theater) .player-picture .media-stage {
   position:absolute;
   inset:48px auto auto 10px;
   margin:0;
@@ -880,19 +884,30 @@ button { flex:none; }
   box-shadow:0 16px 36px -18px rgba(0,0,0,.82),inset 0 1px 0 rgba(255,255,255,.1);
 }
 @container (min-width:720px) {
-  .viewer.embedded.screening:not(.clean) .player-picture .media-stage,
-  .viewer.screening:is(:fullscreen,.theater) .player-picture .media-stage {
+  .viewer.embedded.video-docked:not(.clean) .player-picture .media-stage,
+  .viewer.video-docked:is(:fullscreen,.theater) .player-picture .media-stage {
     inset:46px 10px auto auto;
     width:var(--screen-dock,280px);
   }
   .viewer.screening .player-picture :deep(.workspace-head) { top:6px; }
 }
+.viewer.embedded.video-docked.screen-docked:not(.clean) .player-picture .media-stage,
+.viewer.video-docked.screen-docked:is(:fullscreen,.theater) .player-picture .media-stage {
+  inset:48px 10px auto auto;
+}
+@container (min-width:720px) {
+  .viewer.embedded.video-docked.screen-docked:not(.clean) .player-picture .media-stage,
+  .viewer.video-docked.screen-docked:is(:fullscreen,.theater) .player-picture .media-stage {
+    inset:46px auto auto 10px;
+  }
+}
 @container (max-width:719.98px) {
   .viewer.screening .player-picture :deep(.workspace-head) { top:46px; }
 }
-.viewer.embedded.screening:not(.immersive) .stage-title { display:none; }
-.viewer.immersive.screening .stage-title { max-width:none; }
-.viewer.immersive.screening .stage-title strong { display:none; }
+.viewer.embedded.video-docked:not(.immersive) .stage-title { display:none; }
+.viewer.camera-main .stage-title { display:none; }
+.viewer.immersive.video-docked:not(.camera-main) .stage-title { max-width:none; }
+.viewer.immersive.video-docked:not(.camera-main) .stage-title strong { display:none; }
 
 .viewer.immersive .call-slot {
   position:absolute;
