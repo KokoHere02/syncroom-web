@@ -30,11 +30,11 @@ const metricFields = [
   { key: 'videos_count', label: '持久作品' },
   { key: 'published_count', label: '已发布作品', source: 'queue' },
   { key: 'ready_versions', label: '就绪版本', source: 'queue' },
-  { key: 'pending_reports', label: '未结举报', source: 'queue' },
-  { key: 'pending_cleanup', label: '待清理任务', source: 'queue' },
   { key: 'used_bytes', label: '专属视频已用', bytes: true },
   { key: 'reserved_bytes', label: '上传预留', bytes: true },
   { key: 'shared_bytes', label: '共享预置文件', source: 'queue', bytes: true },
+  { key: 'pending_reports', label: '未结举报', source: 'queue' },
+  { key: 'pending_cleanup', label: '待清理任务', source: 'queue' },
 ] as const
 
 const flowFields = [
@@ -70,6 +70,11 @@ function metricValue(field: typeof metricFields[number]) {
 function flowValue(day: Record<string, unknown>, key: string) {
   const value = day[key]
   return typeof value === 'number' && Number.isFinite(value) ? value : 0
+}
+
+function barHeight(day: Record<string, unknown>) {
+  const percent = flowValue(day, 'rooms_active') / peakActive.value * 100
+  return Math.max(2, Number(percent.toFixed(1))) + '%'
 }
 
 function dayLabel(ms: number) {
@@ -120,7 +125,7 @@ watch([rangeDays, retry], async (_, __, cleanup) => {
 </script>
 
 <template>
-  <main class="ax-page">
+  <main class="ax-page stats-page">
     <header class="ax-head">
       <div class="ax-head-copy">
         <h1>统计数据</h1>
@@ -132,55 +137,58 @@ watch([rangeDays, retry], async (_, __, cleanup) => {
       </div>
     </header>
 
-    <div v-if="loading" class="ax-state ax-state--center" role="status">正在汇总统计数据…</div>
-    <div v-else-if="error" class="ax-state ax-state--error" role="alert">
+    <div v-if="loading" class="stats-state" role="status">正在汇总统计数据…</div>
+    <div v-else-if="error" class="stats-state stats-state--error" role="alert">
       <span>{{ error }}</span>
       <AppButton variant="plain" @click="retry++">重试</AppButton>
     </div>
     <template v-else>
-      <section class="ax-metrics" aria-label="当前存量">
-        <dl v-for="field in metricFields" :key="field.key" class="ax-metric">
-          <dt class="ax-metric-label">{{ field.label }}</dt>
-          <dd class="ax-metric-value">{{ metricValue(field) }}</dd>
+      <section class="stats-metrics" aria-label="当前存量">
+        <dl v-for="field in metricFields" :key="field.key" class="stats-metric">
+          <dt>{{ field.label }}</dt>
+          <dd>{{ metricValue(field) }}</dd>
         </dl>
       </section>
 
-      <div class="stats-summary">
-        <span><strong>{{ totalActive }}</strong> 期间活跃房间次</span>
-        <span><strong>{{ totalSubmissions }}</strong> 新增版本</span>
-        <span><strong>{{ totalReports }}</strong> 收到举报</span>
-      </div>
-
-      <section class="ax-panel">
-        <div class="ax-panel-head">
-          <h2>活跃房间趋势</h2>
-          <span class="stats-range">{{ wholeDayLabel(fromMs) }} 至 {{ wholeDayLabel(toMs) }}</span>
-        </div>
+      <section class="stats-section" aria-labelledby="stats-trend-heading">
+        <header class="stats-section-head">
+          <div class="stats-section-heading">
+            <h2 id="stats-trend-heading">活跃房间趋势</h2>
+            <span class="stats-range">{{ dayLabel(fromMs) }} 至 {{ wholeDayLabel(toMs) }}</span>
+          </div>
+          <div class="stats-summary">
+            <span><strong>{{ totalActive }}</strong> 期间活跃房间次</span>
+            <span><strong>{{ totalSubmissions }}</strong> 新增版本</span>
+            <span><strong>{{ totalReports }}</strong> 收到举报</span>
+          </div>
+        </header>
         <div class="bar-chart-scroll" tabindex="0" aria-label="活跃房间趋势图">
           <div
             class="bar-chart"
+            :class="{ 'is-dense': days.length > 14 }"
             :style="{ '--bar-count': String(Math.max(1, days.length)) }"
             role="img"
             :aria-label="'每日活跃房间：' + days.map(day => dayLabel(num(day, 'day_start_ms')) + ' ' + flowValue(day, 'rooms_active')).join('，')"
           >
             <div v-for="day in days" :key="num(day, 'day_start_ms')" class="bar-column">
-              <span class="bar-value">{{ flowValue(day, 'rooms_active') }}</span>
-              <span
-                class="bar-fill"
-                :style="{ height: Math.max(2, Math.round(flowValue(day, 'rooms_active') / peakActive * 100)) + '%' }"
-              ></span>
+              <div class="bar-track">
+                <div class="bar-bar" :style="{ height: barHeight(day) }">
+                  <span class="bar-value">{{ flowValue(day, 'rooms_active') }}</span>
+                  <span class="bar-fill"></span>
+                </div>
+              </div>
               <span class="bar-label">{{ dayLabel(num(day, 'day_start_ms')) }}</span>
             </div>
           </div>
         </div>
       </section>
 
-      <section class="ax-panel">
-        <div class="ax-panel-head">
-          <h2>分日明细</h2>
-        </div>
-        <div class="ax-table-wrap" tabindex="0" aria-label="按日统计数据表">
-          <table class="ax-table stats-table">
+      <section class="stats-section" aria-labelledby="stats-daily-heading">
+        <header class="stats-section-head">
+          <h2 id="stats-daily-heading">分日明细</h2>
+        </header>
+        <div class="stats-table-wrap" tabindex="0" aria-label="按日统计数据表">
+          <table class="stats-table">
             <thead>
               <tr>
                 <th scope="col">日期</th>
@@ -208,14 +216,101 @@ watch([rangeDays, retry], async (_, __, cleanup) => {
 </template>
 
 <style scoped>
+.stats-page {
+  gap: 20px;
+}
+
+.stats-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 140px;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  text-align: center;
+}
+
+.stats-state--error {
+  color: var(--error);
+  flex-wrap: wrap;
+}
+
+.stats-metrics {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 18px 20px;
+  margin: 0;
+  padding: 16px 0;
+  border-top: 1px solid var(--divider);
+  border-bottom: 1px solid var(--divider);
+}
+
+.stats-metric {
+  min-width: 0;
+}
+
+.stats-metric dt {
+  color: var(--text-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.stats-metric dd {
+  margin: 6px 0 0;
+  color: var(--text);
+  font-size: clamp(22px, 2.1vw, 28px);
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -.035em;
+  font-variant-numeric: tabular-nums;
+}
+
+.stats-section {
+  min-width: 0;
+  padding-top: 18px;
+  border-top: 1px solid var(--divider);
+}
+
+.stats-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  min-width: 0;
+  margin-bottom: 14px;
+}
+
+.stats-section-heading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  min-width: 0;
+}
+
+.stats-section-head h2 {
+  margin: 0;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 690;
+  line-height: 1.35;
+  letter-spacing: -.015em;
+}
+
+.stats-range {
+  color: var(--text-muted);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
 .stats-summary {
   display: flex;
+  align-items: baseline;
   flex-wrap: wrap;
-  gap: 8px 22px;
-  padding: 12px 15px;
-  border: 1px solid var(--divider);
-  border-radius: 13px;
-  background: var(--surface);
+  gap: 6px 18px;
   color: var(--text-muted);
   font-size: 11.5px;
 }
@@ -223,62 +318,103 @@ watch([rangeDays, retry], async (_, __, cleanup) => {
 .stats-summary strong {
   margin-right: 4px;
   color: var(--text);
-  font-size: 15px;
+  font-size: 14px;
+  font-weight: 680;
   font-variant-numeric: tabular-nums;
 }
 
-.stats-range {
-  color: var(--text-muted);
-  font-size: 11.5px;
-}
-
 .bar-chart-scroll {
+  position: relative;
   width: 100%;
   overflow-x: auto;
-  padding-bottom: 3px;
+  overscroll-behavior-x: contain;
+  padding-bottom: 4px;
 }
 
 .bar-chart {
+  --bar-column: 48px;
+  --bar-gap: 10px;
   display: grid;
-  grid-template-columns: repeat(var(--bar-count), minmax(24px, 1fr));
-  align-items: end;
-  gap: 5px;
-  min-width: calc(var(--bar-count) * 28px);
-  height: 210px;
-  padding-top: 14px;
+  grid-template-columns: repeat(var(--bar-count), minmax(0, var(--bar-column)));
+  justify-content: center;
+  gap: var(--bar-gap);
+  width: max-content;
+  min-width: 100%;
+  height: 232px;
+  margin-inline: auto;
+}
+
+.bar-chart.is-dense {
+  --bar-column: 34px;
+  --bar-gap: 2px;
 }
 
 .bar-column {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  align-items: end;
+  grid-template-rows: minmax(0, 1fr) auto;
   justify-items: center;
-  gap: 5px;
+  gap: 8px;
   height: 100%;
   min-width: 0;
 }
 
+.bar-track {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding-top: 24px;
+}
+
+.bar-bar {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  width: min(40px, 80%);
+  min-height: 3px;
+}
+
 .bar-value {
-  color: var(--text-muted);
-  font-size: 9.5px;
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  margin-bottom: 5px;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 660;
+  line-height: 1;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transform: translateX(-50%);
 }
 
 .bar-fill {
-  width: min(22px, 72%);
+  display: block;
+  width: 100%;
+  height: 100%;
   min-height: 2px;
-  border-radius: 5px 5px 2px 2px;
-  background: linear-gradient(180deg, var(--link), color-mix(in srgb, var(--link) 35%, transparent));
+  border-radius: 6px 6px 2px 2px;
+  background: linear-gradient(180deg, var(--link), color-mix(in srgb, var(--link) 55%, transparent));
   transform-origin: bottom;
   animation: stat-bar-in 480ms var(--ease) both;
 }
 
 .bar-label {
   color: var(--text-muted);
-  font-size: 9px;
-  line-height: 1.2;
+  font-size: 11.5px;
+  line-height: 1.3;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.bar-chart.is-dense .bar-value {
+  font-size: 11px;
+}
+
+.bar-chart.is-dense .bar-label {
+  font-size: 10.5px;
 }
 
 @keyframes stat-bar-in {
@@ -288,10 +424,63 @@ watch([rangeDays, retry], async (_, __, cleanup) => {
   }
 }
 
+.stats-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+
+.stats-table {
+  width: 100%;
+  border-collapse: collapse;
+  color: var(--text);
+  font-size: 12.5px;
+  text-align: left;
+}
+
+.stats-table th,
+.stats-table td {
+  padding: 10px 14px;
+  border-bottom: 1px solid color-mix(in srgb, var(--divider) 68%, transparent);
+  white-space: nowrap;
+}
+
+.stats-table thead th {
+  border-bottom-color: var(--divider);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: .01em;
+}
+
+.stats-table th:first-child,
+.stats-table td:first-child {
+  padding-left: 0;
+}
+
+.stats-table th:last-child,
+.stats-table td:last-child {
+  padding-right: 0;
+  text-align: right;
+}
+
+.stats-table tbody th {
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 620;
+}
+
+.stats-table tbody td {
+  font-variant-numeric: tabular-nums;
+}
+
+.stats-table tbody tr:hover th,
+.stats-table tbody tr:hover td {
+  background: color-mix(in srgb, var(--selection) 38%, transparent);
+}
+
 .stats-table th[scope="row"] {
-  position: static;
-  z-index: auto;
-  background: transparent;
   color: var(--text);
   font-size: 12px;
   font-weight: 600;
@@ -301,13 +490,76 @@ watch([rangeDays, retry], async (_, __, cleanup) => {
   color: var(--text-muted);
 }
 
-@media (max-width: 640px) {
-  .bar-chart {
-    height: 180px;
+@media (max-width: 700px) {
+  .stats-page {
+    gap: 16px;
   }
 
-  .stats-range {
-    width: 100%;
+  .stats-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 15px 18px;
+    padding: 14px 0;
+  }
+
+  .stats-metric dd {
+    font-size: 23px;
+  }
+
+  .stats-section {
+    padding-top: 15px;
+  }
+
+  .stats-section-head {
+    align-items: flex-start;
+    margin-bottom: 12px;
+  }
+
+  .stats-summary {
+    gap: 5px 14px;
+  }
+
+  .bar-chart {
+    --bar-column: 38px;
+    --bar-gap: 6px;
+    height: 204px;
+  }
+
+  .bar-chart.is-dense {
+    --bar-column: 34px;
+    --bar-gap: 2px;
+  }
+
+  .bar-track {
+    padding-top: 22px;
+  }
+
+  .bar-value {
+    font-size: 11.5px;
+  }
+
+  .bar-label {
+    font-size: 11px;
+  }
+
+  .stats-table th,
+  .stats-table td {
+    padding: 9px 11px;
+  }
+}
+
+@media (max-width: 360px) {
+  .stats-metric dd {
+    font-size: 21px;
+  }
+
+  .bar-chart {
+    --bar-column: 36px;
+    --bar-gap: 4px;
+  }
+
+  .bar-chart.is-dense {
+    --bar-column: 34px;
+    --bar-gap: 2px;
   }
 }
 
