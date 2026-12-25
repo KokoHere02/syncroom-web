@@ -287,6 +287,7 @@ export function targetTypeLabel(type: string): string {
     platform_rule: '平台规则',
     term: '分类标签',
     collection: '合集',
+    config: '系统配置',
     learning_resource: '学习资源',
     learning_sync: '学习同步',
     session: '会话',
@@ -356,6 +357,7 @@ export function auditTargetLink(entry: { targetType: string; targetId: string })
   if (type === 'platform_rule' || type === 'rule' || type === 'rules') return '/admin/rules'
   if (type === 'term') return '/admin/catalog/terms'
   if (type === 'collection') return '/admin/catalog/collections/' + encodeURIComponent(entry.targetId)
+  if (type === 'config') return '/admin/catalog/homepage'
   if (type === 'learning_resource') return '/admin/learning'
   return ''
 }

@@ -121,6 +121,15 @@ const NAVIGATION_GROUPS: readonly NavigationGroup[] = [
           'M9 15h6',
         ],
       },
+      {
+        label: '首页编排',
+        to: '/admin/catalog/homepage',
+        paths: [
+          'M4 5.5h16v13H4z',
+          'M4 10h16',
+          'M9.5 10v8.5',
+        ],
+      },
     ],
   },
   {

@@ -76,6 +76,7 @@ export interface HomeSection {
 
 export interface Home {
   hero: CatalogWork
+  heroes: CatalogWork[]
   sections: HomeSection[]
 }
 
@@ -83,7 +84,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }
 
-function isWork(value: unknown): value is CatalogWork {
+export function isCatalogWork(value: unknown): value is CatalogWork {
   return isRecord(value)
     && typeof value.id === 'string'
     && ['movie', 'tv', 'anime'].includes(String(value.type))
@@ -119,7 +120,7 @@ function isFacets(value: unknown): value is CatalogFacets {
 }
 
 function readWorks(value: unknown): WorkPage {
-  if (!isRecord(value) || !Array.isArray(value.items) || !value.items.every(isWork) ||
+  if (!isRecord(value) || !Array.isArray(value.items) || !value.items.every(isCatalogWork) ||
     typeof value.more !== 'boolean' || !isFacets(value.facets)) {
     throw new Error('无法读取作品数据')
   }
@@ -136,20 +137,22 @@ function emptyWork(): CatalogWork {
 
 function readHome(value: unknown): Home {
   if (!isRecord(value) || !Array.isArray(value.sections)) throw new Error('无法读取首页数据')
+  const heroes = value.heroes === undefined ? [] : value.heroes
+  if (!Array.isArray(heroes) || !heroes.every(isCatalogWork)) throw new Error('无法读取首页数据')
   if (!value.sections.every(section => {
     if (!isRecord(section)) return false
     return typeof section.Key === 'string' && typeof section.Title === 'string'
       && typeof section.Subtitle === 'string' && Array.isArray(section.Items)
-      && section.Items.every(isWork)
+      && section.Items.every(isCatalogWork)
   })) throw new Error('无法读取首页数据')
-  return { hero: isWork(value.hero) ? value.hero : emptyWork(), sections: value.sections }
+  return { hero: isCatalogWork(value.hero) ? value.hero : emptyWork(), heroes, sections: value.sections }
 }
 
 function readDetail(value: unknown): CatalogWorkDetail {
-  if (!isRecord(value) || !isWork(value.work)) throw new Error('无法读取作品详情')
+  if (!isRecord(value) || !isCatalogWork(value.work)) throw new Error('无法读取作品详情')
   if (!Array.isArray(value.seasons) || !value.seasons.every(isSeason)
     || !Array.isArray(value.episodes) || !value.episodes.every(isEpisode)
-    || !Array.isArray(value.recommendations) || !value.recommendations.every(isWork)) {
+    || !Array.isArray(value.recommendations) || !value.recommendations.every(isCatalogWork)) {
     throw new Error('无法读取作品详情')
   }
   const resources = value.playback_resources === undefined ? [] : value.playback_resources

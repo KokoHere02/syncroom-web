@@ -2,11 +2,11 @@
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import AppButton from '../components/ui/AppButton.vue'
-import { loadHome, type CatalogWork, type HomeSection } from '../features/discover/api'
+import { loadHome, type CatalogWork, type Home, type HomeSection } from '../features/discover/api'
 
 const router = useRouter()
 const HERO_AUTOPLAY_MS = 2000
-const home = ref<{ hero: CatalogWork; sections: HomeSection[] } | null>(null)
+const home = ref<Home | null>(null)
 const isLoading = ref(false)
 const error = ref('')
 const retryCount = ref(0)
@@ -67,6 +67,7 @@ const featuredWorks = computed(() => {
   return result
 })
 const heroCandidates = computed(() => {
+  if (home.value?.heroes.length) return home.value.heroes.slice(0, 4)
   const result: CatalogWork[] = []
   const seen = new Set<string>()
   const addWork = (work: CatalogWork | undefined) => {
