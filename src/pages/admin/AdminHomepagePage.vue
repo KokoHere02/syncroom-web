@@ -2,7 +2,8 @@
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import AppButton from '../../components/ui/AppButton.vue'
 import { loadHomepageConfig, saveHomepageConfig, type HomepageConfig } from '../../features/admin/homepage'
-import { listWorks, type CatalogWork } from '../../features/discover/api'
+import HomepageWorkPicker from '../../features/admin/HomepageWorkPicker.vue'
+import type { CatalogWork } from '../../features/discover/api'
 import { message } from '../../features/media/api'
 import '../../styles/admin-aux.css'
 
@@ -15,8 +16,25 @@ interface EditableSection {
   items: CatalogWork[]
 }
 
-type PickerTarget = { kind: 'hero' } | { kind: 'section'; key: string }
+interface HomepageTab {
+  key: string
+  label: string
+  count: string
+}
 
+interface OverviewGroup {
+  key: string
+  title: string
+  subtitle: string
+  items: readonly CatalogWork[]
+}
+
+type SlotEntry =
+  | { kind: 'work'; key: string; index: number; work: CatalogWork }
+  | { kind: 'empty'; key: string; index: number }
+
+const HERO_KEY = 'hero'
+const OVERVIEW_KEY = 'overview'
 const HERO_LIMIT = 4
 const typeLabels: Record<string, string> = {
   movie: '电影',
@@ -34,16 +52,13 @@ const error = ref('')
 const notice = ref('')
 const reloadKey = ref(0)
 
-const pickerTarget = ref<PickerTarget | null>(null)
-const pickerQuery = ref('')
-const pickerResults = ref<CatalogWork[]>([])
-const pickerLoading = ref(false)
-const pickerError = ref('')
-const pickerSectionElement = ref<HTMLElement | null>(null)
-const pickerInput = ref<HTMLInputElement | null>(null)
+const activeTab = ref(HERO_KEY)
+const viewMode = ref<'grid' | 'list'>('grid')
+const pickerKey = ref<string | null>(null)
+const pickerTrigger = ref<HTMLElement | null>(null)
+const tablistRef = ref<HTMLElement | null>(null)
 
 let loadController: AbortController | undefined
-let searchController: AbortController | undefined
 let saveController: AbortController | undefined
 
 const serialize = (nextHeroes: CatalogWork[], nextSections: EditableSection[]) => JSON.stringify({
@@ -64,25 +79,120 @@ const dirty = computed(() => {
   )
 })
 
-const pickerSection = computed(() => {
-  const target = pickerTarget.value
-  if (!target || target.kind !== 'section') return undefined
-  return sections.value.find(section => section.key === target.key)
-})
-
-const pickerTitle = computed(() => pickerTarget.value?.kind === 'hero' ? '添加顶部轮播作品' : '添加分区置顶作品')
-const pickerType = computed(() => pickerSection.value?.workType ?? '')
-const pickerResultsEmpty = computed(() => !pickerLoading.value && !pickerError.value && pickerResults.value.length === 0)
 const canSave = computed(() => loaded.value !== null && dirty.value && !busy.value && !loading.value &&
   heroes.value.length <= HERO_LIMIT &&
   sections.value.every(section => section.title.trim().length > 0 && section.title.trim().length <= 60 &&
     section.subtitle.trim().length <= 120 && section.items.length <= section.limit))
+
+const tabs = computed<HomepageTab[]>(() => [
+  { key: HERO_KEY, label: '顶部轮播', count: `${heroes.value.length}/${HERO_LIMIT}` },
+  ...sections.value.map(section => ({
+    key: section.key,
+    label: section.title.trim() || '未命名分区',
+    count: `${section.items.length}/${section.limit}`,
+  })),
+  {
+    key: OVERVIEW_KEY,
+    label: '全部总览',
+    count: String(heroes.value.length + sections.value.reduce((total, section) => total + section.items.length, 0)),
+  },
+])
+
+const activeKey = computed(() => {
+  if (activeTab.value === OVERVIEW_KEY || activeTab.value === HERO_KEY) return activeTab.value
+  return sections.value.some(section => section.key === activeTab.value) ? activeTab.value : HERO_KEY
+})
+const isOverview = computed(() => activeKey.value === OVERVIEW_KEY)
+const isHero = computed(() => activeKey.value === HERO_KEY)
+const activeSection = computed(() => {
+  if (isHero.value || isOverview.value) return undefined
+  return sections.value.find(section => section.key === activeKey.value)
+})
+const activeItems = computed<CatalogWork[]>(() => {
+  if (isHero.value) return heroes.value
+  return activeSection.value?.items ?? []
+})
+const activeLimit = computed(() => {
+  if (isHero.value) return HERO_LIMIT
+  return activeSection.value?.limit ?? 0
+})
+const activeSectionTitle = computed({
+  get: () => activeSection.value?.title ?? '',
+  set: (value: string) => {
+    const section = activeSection.value
+    if (section) section.title = value
+  },
+})
+const activeSectionSubtitle = computed({
+  get: () => activeSection.value?.subtitle ?? '',
+  set: (value: string) => {
+    const section = activeSection.value
+    if (section) section.subtitle = value
+  },
+})
+const titleInvalid = computed(() => activeSection.value !== undefined && activeSectionTitle.value.trim().length === 0)
+
+const activeSlots = computed<SlotEntry[]>(() => {
+  const items = activeItems.value
+  const total = isHero.value || activeSection.value ? Math.max(activeLimit.value, items.length) : 0
+  return Array.from({ length: total }, (_, index) => {
+    const work = items[index]
+    return work
+      ? { kind: 'work', key: work.id, index, work }
+      : { kind: 'empty', key: `empty-${index}`, index }
+  })
+})
+
+const overviewGroups = computed<OverviewGroup[]>(() => [
+  { key: HERO_KEY, title: '顶部轮播', subtitle: '', items: heroes.value },
+  ...sections.value.map(section => ({
+    key: section.key,
+    title: section.title.trim() || '未命名分区',
+    subtitle: section.subtitle.trim(),
+    items: section.items,
+  })),
+])
+
+const pickerSection = computed(() => {
+  const key = pickerKey.value
+  if (!key || key === HERO_KEY) return undefined
+  return sections.value.find(section => section.key === key)
+})
+const pickerTitle = computed(() => {
+  if (pickerKey.value === HERO_KEY) return '添加顶部轮播作品'
+  return `添加${pickerSection.value?.title.trim() || '分区'}作品`
+})
+const pickerWorkType = computed(() => pickerKey.value === HERO_KEY ? '' : pickerSection.value?.workType ?? '')
+const pickerPickedIds = computed<string[]>(() => {
+  if (pickerKey.value === HERO_KEY) return heroes.value.map(work => work.id)
+  return (pickerSection.value?.items ?? []).map(work => work.id)
+})
+const pickerRemaining = computed(() => {
+  if (pickerKey.value === HERO_KEY) return Math.max(0, HERO_LIMIT - heroes.value.length)
+  if (!pickerSection.value) return 0
+  return Math.max(0, pickerSection.value.limit - pickerSection.value.items.length)
+})
+
+function posterUrl(work: CatalogWork) {
+  return work.poster_url || work.backdrop_url
+}
+
+function workInitial(work: CatalogWork) {
+  return work.title.trim().slice(0, 1) || '幕'
+}
+
+function typeLabel(work: CatalogWork) {
+  return typeLabels[work.type] ?? work.type
+}
 
 function applyConfig(data: HomepageConfig) {
   loaded.value = data
   revision.value = data.revision
   heroes.value = [...data.heroes]
   sections.value = data.sections.map(section => ({ ...section, items: [...section.items] }))
+  if (pickerKey.value !== null && pickerKey.value !== HERO_KEY && !sections.value.some(section => section.key === pickerKey.value)) {
+    pickerKey.value = null
+  }
 }
 
 async function load() {
@@ -104,104 +214,120 @@ async function load() {
   }
 }
 
-function targetItems(target: PickerTarget) {
-  if (target.kind === 'hero') return heroes.value
-  return sections.value.find(section => section.key === target.key)?.items ?? []
+function refresh() {
+  notice.value = ''
+  reloadKey.value++
 }
 
-function targetLimit(target: PickerTarget) {
-  if (target.kind === 'hero') return HERO_LIMIT
-  return sections.value.find(section => section.key === target.key)?.limit ?? 0
+function selectTab(key: string) {
+  activeTab.value = key
 }
 
-async function searchPicker() {
-  const target = pickerTarget.value
-  if (!target) return
-  searchController?.abort()
-  const controller = new AbortController()
-  searchController = controller
-  pickerLoading.value = true
-  pickerError.value = ''
-  try {
-    const data = await listWorks({
-      keyword: pickerQuery.value.trim() || undefined,
-      type: pickerType.value || undefined,
-      page: 1,
-    }, controller.signal)
-    if (!controller.signal.aborted && pickerTarget.value === target) {
-      pickerResults.value = data.items.slice(0, 18)
-    }
-  } catch (cause) {
-    if (!controller.signal.aborted && pickerTarget.value === target) {
-      pickerError.value = message(cause)
-      pickerResults.value = []
-    }
-  } finally {
-    if (searchController === controller) {
-      pickerLoading.value = false
-      searchController = undefined
-    }
-  }
-}
-
-function openPicker(target: PickerTarget) {
-  pickerTarget.value = target
-  pickerQuery.value = ''
-  pickerResults.value = []
-  pickerError.value = ''
+function onTabKeydown(event: KeyboardEvent, index: number) {
+  const list = tabs.value
+  if (!list.length) return
+  let nextIndex: number | null = null
+  if (event.key === 'ArrowRight') nextIndex = (index + 1) % list.length
+  else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + list.length) % list.length
+  else if (event.key === 'Home') nextIndex = 0
+  else if (event.key === 'End') nextIndex = list.length - 1
+  if (nextIndex === null) return
+  event.preventDefault()
+  const next = list[nextIndex]
+  if (!next) return
+  activeTab.value = next.key
   void nextTick(() => {
-    pickerSectionElement.value?.scrollIntoView({ block: 'nearest' })
-    pickerInput.value?.focus({ preventScroll: true })
+    const buttons = tablistRef.value?.querySelectorAll<HTMLButtonElement>('[role="tab"]')
+    buttons?.[nextIndex ?? 0]?.focus()
   })
-  void searchPicker()
 }
 
-function closePicker() {
-  searchController?.abort()
-  pickerTarget.value = null
-  pickerResults.value = []
-  pickerError.value = ''
-  pickerLoading.value = false
+function openPicker(key: string, event?: MouseEvent) {
+  if (key === HERO_KEY) {
+    if (heroes.value.length >= HERO_LIMIT) return
+  } else {
+    const section = sections.value.find(item => item.key === key)
+    if (!section || section.items.length >= section.limit) return
+  }
+  const trigger = event?.currentTarget
+  pickerTrigger.value = trigger instanceof HTMLElement
+    ? trigger
+    : document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null
+  pickerKey.value = key
 }
 
-function isPicked(work: CatalogWork) {
-  const target = pickerTarget.value
-  return target ? targetItems(target).some(item => item.id === work.id) : false
+function handlePickerOpen(open: boolean) {
+  if (!open) pickerKey.value = null
+}
+
+function canFocus(element: HTMLElement | null): element is HTMLElement {
+  return element instanceof HTMLElement && element.isConnected && !element.matches(':disabled')
+}
+
+function restorePickerFocus() {
+  const trigger = pickerTrigger.value
+  pickerTrigger.value = null
+  void nextTick(() => {
+    const panel = document.getElementById('hp-panel')
+    const candidates: (HTMLElement | null)[] = [
+      trigger,
+      panel?.querySelector<HTMLElement>('.hp-slot-empty') ?? null,
+      panel?.querySelector<HTMLElement>('.hp-add-row') ?? null,
+      panel?.querySelector<HTMLElement>('.hp-add-btn') ?? null,
+      document.getElementById('hp-tab-' + activeKey.value),
+    ]
+    candidates.find(canFocus)?.focus({ preventScroll: true })
+  })
 }
 
 function addPicked(work: CatalogWork) {
-  const target = pickerTarget.value
-  if (!target || isPicked(work) || targetItems(target).length >= targetLimit(target)) return
-  if (target.kind === 'hero') {
+  const key = pickerKey.value
+  if (!key) return
+  if (key === HERO_KEY) {
+    if (heroes.value.length >= HERO_LIMIT || heroes.value.some(item => item.id === work.id)) return
     heroes.value = [...heroes.value, work]
     return
   }
-  sections.value = sections.value.map(section => section.key === target.key
-    ? { ...section, items: [...section.items, work] }
+  sections.value = sections.value.map((section) => {
+    if (section.key !== key) return section
+    if (section.items.length >= section.limit || work.type !== section.workType || section.items.some(item => item.id === work.id)) {
+      return section
+    }
+    return { ...section, items: [...section.items, work] }
+  })
+}
+
+function moveWork(key: string, index: number, offset: number) {
+  const targetIndex = index + offset
+  if (key === HERO_KEY) {
+    if (targetIndex < 0 || targetIndex >= heroes.value.length) return
+    const next = [...heroes.value]
+    const [entry] = next.splice(index, 1)
+    if (!entry) return
+    next.splice(targetIndex, 0, entry)
+    heroes.value = next
+    return
+  }
+  sections.value = sections.value.map((section) => {
+    if (section.key !== key || targetIndex < 0 || targetIndex >= section.items.length) return section
+    const next = [...section.items]
+    const [entry] = next.splice(index, 1)
+    if (!entry) return section
+    next.splice(targetIndex, 0, entry)
+    return { ...section, items: next }
+  })
+}
+
+function removeWork(key: string, index: number) {
+  if (key === HERO_KEY) {
+    heroes.value = heroes.value.filter((_, itemIndex) => itemIndex !== index)
+    return
+  }
+  sections.value = sections.value.map(section => section.key === key
+    ? { ...section, items: section.items.filter((_, itemIndex) => itemIndex !== index) }
     : section)
-}
-
-function moveWork(target: PickerTarget, index: number, offset: number) {
-  const list = [...targetItems(target)]
-  const nextIndex = index + offset
-  if (nextIndex < 0 || nextIndex >= list.length) return
-  const [entry] = list.splice(index, 1)
-  if (!entry) return
-  list.splice(nextIndex, 0, entry)
-  if (target.kind === 'hero') {
-    heroes.value = list
-    return
-  }
-  sections.value = sections.value.map(section => section.key === target.key ? { ...section, items: list } : section)
-}
-
-function removeWork(target: PickerTarget, index: number) {
-  const list = targetItems(target).filter((_, itemIndex) => itemIndex !== index)
-  if (target.kind === 'hero') {
-    heroes.value = list
-    return
-  }
-  sections.value = sections.value.map(section => section.key === target.key ? { ...section, items: list } : section)
 }
 
 async function save() {
@@ -237,31 +363,42 @@ async function save() {
 }
 
 watch(reloadKey, () => { void load() }, { immediate: true })
-watch(pickerTarget, target => {
-  if (!target) {
-    searchController?.abort()
-    pickerResults.value = []
-    pickerError.value = ''
-    pickerLoading.value = false
-  }
+watch(tabs, (list) => {
+  if (!list.some(tab => tab.key === activeTab.value)) activeTab.value = HERO_KEY
+})
+watch(dirty, (isDirty) => {
+  if (isDirty) notice.value = ''
+})
+watch(pickerKey, (key, previous) => {
+  if (key !== null || previous === null) return
+  restorePickerFocus()
 })
 onUnmounted(() => {
   loadController?.abort()
-  searchController?.abort()
   saveController?.abort()
 })
 </script>
 
 <template>
-  <main class="ax-page homepage-page" :aria-busy="loading || busy">
-    <header class="ax-head">
+  <main class="ax-page hp-page" :aria-busy="loading || busy">
+    <header class="ax-head hp-head">
       <div class="ax-head-copy">
         <h1>首页编排</h1>
-        <p>手动指定作品优先展示，数量不足时由热门目录自动补齐。</p>
       </div>
       <div class="ax-toolbar">
-        <AppButton variant="plain" :busy="loading" :disabled="busy" @click="reloadKey++">刷新</AppButton>
-        <AppButton :busy="busy" :disabled="!canSave" @click="save">保存并生效</AppButton>
+        <AppButton variant="plain" :busy="loading" :disabled="busy" @click="refresh">
+          <svg class="hp-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M20 11a8 8 0 1 1-2.3-5.6" />
+            <path d="M20 4.5V11h-6.5" />
+          </svg>
+          <span>刷新</span>
+        </AppButton>
+        <AppButton :busy="busy" :disabled="!canSave" @click="save">
+          <svg class="hp-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m5 12.5 4.5 4.5L19 7.5" />
+          </svg>
+          <span>保存并生效</span>
+        </AppButton>
       </div>
     </header>
 
@@ -270,395 +407,1003 @@ onUnmounted(() => {
     <div v-if="loading && !loaded" class="ax-state ax-state--center" role="status">正在读取首页配置…</div>
     <div v-else-if="error && !loaded" class="ax-state ax-state--error" role="alert">
       <span>{{ error }}</span>
-      <AppButton variant="plain" @click="reloadKey++">重试</AppButton>
+      <AppButton variant="plain" @click="refresh">重试</AppButton>
     </div>
 
     <template v-else-if="loaded">
-      <p v-if="error" class="homepage-error" role="alert">{{ error }}</p>
+      <p v-if="error" class="hp-error" role="alert">{{ error }}</p>
 
-      <section class="ax-panel" aria-labelledby="homepage-hero-title">
-        <header class="ax-panel-head">
-          <div>
-            <h2 id="homepage-hero-title">顶部轮播</h2>
-            <p>按下列顺序展示；留空时继续使用原来的自动推荐。</p>
-          </div>
-          <span class="ax-pill ax-pill--blue">已指定 {{ heroes.length }} / {{ HERO_LIMIT }}</span>
-        </header>
+      <div ref="tablistRef" class="hp-tabs" role="tablist" aria-label="首页分区">
+        <button
+          v-for="(tab, index) in tabs"
+          :id="'hp-tab-' + tab.key"
+          :key="tab.key"
+          type="button"
+          class="hp-tab"
+          role="tab"
+          :aria-selected="activeKey === tab.key"
+          aria-controls="hp-panel"
+          :tabindex="activeKey === tab.key ? 0 : -1"
+          @click="selectTab(tab.key)"
+          @keydown="onTabKeydown($event, index)"
+        >
+          <span>{{ tab.label }}</span>
+          <span class="hp-tab-count">{{ tab.count }}</span>
+        </button>
+      </div>
 
-        <div v-if="heroes.length" class="homepage-work-list">
-          <article v-for="(work, index) in heroes" :key="work.id" class="homepage-work-card">
-            <span class="homepage-index">{{ index + 1 }}</span>
-            <img v-if="work.poster_url || work.backdrop_url" :src="work.poster_url || work.backdrop_url" alt="" loading="lazy" />
-            <span v-else class="homepage-cover-empty" aria-hidden="true">幕</span>
-            <div class="homepage-work-copy">
-              <strong>{{ work.title }}</strong>
-              <small>{{ typeLabels[work.type] || work.type }} · {{ work.release_year || '年份未知' }} · 热度 {{ work.popularity.toFixed(1) }}</small>
+      <div id="hp-panel" class="hp-panel" role="tabpanel" :aria-labelledby="'hp-tab-' + activeKey">
+        <div v-if="isOverview" class="hp-overview">
+          <section v-for="group in overviewGroups" :key="group.key" class="hp-preview-group">
+            <header class="hp-preview-head">
+              <h2 class="hp-preview-title">{{ group.title }}</h2>
+              <p v-if="group.subtitle" class="hp-preview-subtitle">{{ group.subtitle }}</p>
+            </header>
+            <div v-if="group.items.length" class="hp-grid">
+              <article v-for="work in group.items" :key="work.id" class="hp-slot">
+                <div class="hp-poster">
+                  <img v-if="posterUrl(work)" :src="posterUrl(work)" alt="" loading="lazy" />
+                  <span v-else class="hp-poster-fallback" aria-hidden="true">{{ workInitial(work) }}</span>
+                  <span v-if="work.rating > 0" class="hp-rating">★ {{ work.rating.toFixed(1) }}</span>
+                </div>
+                <div class="hp-slot-copy">
+                  <strong :title="work.title">{{ work.title }}</strong>
+                  <span>{{ typeLabel(work) }} · {{ work.release_year || '年份未知' }}</span>
+                </div>
+              </article>
             </div>
-            <div class="homepage-work-actions">
-              <AppButton variant="plain" :disabled="index === 0" @click="moveWork({ kind: 'hero' }, index, -1)">上移</AppButton>
-              <AppButton variant="plain" :disabled="index === heroes.length - 1" @click="moveWork({ kind: 'hero' }, index, 1)">下移</AppButton>
-              <AppButton variant="danger" @click="removeWork({ kind: 'hero' }, index)">移除</AppButton>
-            </div>
-          </article>
+            <p v-else class="hp-preview-empty">暂无作品</p>
+          </section>
         </div>
-        <div v-else class="homepage-empty">
-          <strong>未手动指定轮播</strong>
-          <span>当前由热门目录自动组合，添加后按人工顺序展示。</span>
-        </div>
-        <div class="homepage-panel-actions">
-          <AppButton variant="plain" :disabled="heroes.length >= HERO_LIMIT" @click="openPicker({ kind: 'hero' })">添加作品</AppButton>
-        </div>
-      </section>
 
-      <section
-        v-if="pickerTarget"
-        ref="pickerSectionElement"
-        class="ax-panel homepage-picker"
-        aria-labelledby="homepage-picker-title"
-      >
-        <header class="ax-panel-head">
-          <div>
-            <h2 id="homepage-picker-title">{{ pickerTitle }}</h2>
-            <p v-if="pickerTarget.kind === 'hero'">可选择任意类型作品，最多 4 部。</p>
-            <p v-else>仅显示可加入当前分区的作品，最多 {{ pickerSection?.limit ?? 12 }} 部。</p>
+        <template v-else>
+          <header class="hp-panel-head">
+            <div class="hp-panel-copy">
+              <h2 v-if="isHero" class="hp-panel-title">顶部轮播</h2>
+              <template v-else>
+                <input
+                  v-model="activeSectionTitle"
+                  class="hp-title-input"
+                  :class="{ 'is-invalid': titleInvalid }"
+                  type="text"
+                  maxlength="60"
+                  placeholder="分区标题"
+                  title="点击编辑分区标题"
+                  aria-label="分区标题"
+                  :aria-invalid="titleInvalid"
+                  :aria-describedby="titleInvalid ? 'hp-title-error' : undefined"
+                />
+                <input
+                  v-model="activeSectionSubtitle"
+                  class="hp-subtitle-input"
+                  type="text"
+                  maxlength="120"
+                  placeholder="分区副标题"
+                  title="点击编辑分区副标题"
+                  aria-label="分区副标题"
+                />
+                <p v-if="titleInvalid" id="hp-title-error" class="hp-field-error" role="alert">分区标题不能为空</p>
+              </template>
+            </div>
+
+            <div class="hp-panel-tools">
+              <span class="hp-status">
+                <i aria-hidden="true"></i>
+                {{ isHero ? '已指定' : '已置顶' }} {{ activeItems.length }}/{{ activeLimit }}<span class="hp-status-extra"> · 其余自动补齐</span>
+              </span>
+
+              <div class="hp-view-switch" role="group" aria-label="展示方式">
+                <AppButton
+                  variant="bare"
+                  class="hp-view-btn"
+                  :aria-pressed="viewMode === 'grid'"
+                  aria-label="网格视图"
+                  title="网格视图"
+                  @click="viewMode = 'grid'"
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <rect x="4" y="4" width="6.5" height="6.5" rx="1.2" />
+                    <rect x="13.5" y="4" width="6.5" height="6.5" rx="1.2" />
+                    <rect x="4" y="13.5" width="6.5" height="6.5" rx="1.2" />
+                    <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.2" />
+                  </svg>
+                </AppButton>
+                <AppButton
+                  variant="bare"
+                  class="hp-view-btn"
+                  :aria-pressed="viewMode === 'list'"
+                  aria-label="列表视图"
+                  title="列表视图"
+                  @click="viewMode = 'list'"
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M5 7h14M5 12h14M5 17h14" />
+                  </svg>
+                </AppButton>
+              </div>
+
+              <AppButton
+                variant="plain"
+                class="hp-add-btn"
+                :disabled="activeItems.length >= activeLimit"
+                @click="openPicker(activeKey, $event)"
+              >
+                <svg class="hp-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+                <span>{{ isHero ? '添加轮播作品' : '添加置顶作品' }}</span>
+              </AppButton>
+            </div>
+          </header>
+
+          <div v-if="viewMode === 'grid'" class="hp-grid">
+            <div v-for="slot in activeSlots" :key="slot.key" class="hp-slot-wrap">
+              <article v-if="slot.kind === 'work'" class="hp-slot">
+                <div class="hp-poster">
+                  <img v-if="posterUrl(slot.work)" :src="posterUrl(slot.work)" alt="" loading="lazy" />
+                  <span v-else class="hp-poster-fallback" aria-hidden="true">{{ workInitial(slot.work) }}</span>
+                  <span class="hp-rank" aria-hidden="true">{{ slot.index + 1 }}</span>
+                  <span v-if="slot.work.rating > 0" class="hp-rating">★ {{ slot.work.rating.toFixed(1) }}</span>
+                </div>
+                <div class="hp-slot-copy">
+                  <strong :title="slot.work.title">{{ slot.work.title }}</strong>
+                  <span>{{ typeLabel(slot.work) }} · {{ slot.work.release_year || '年份未知' }}</span>
+                </div>
+                <div class="hp-slot-actions">
+                  <AppButton
+                    variant="bare"
+                    class="hp-icon-btn"
+                    :disabled="slot.index === 0"
+                    :aria-label="'上移 ' + slot.work.title"
+                    title="上移"
+                    @click="moveWork(activeKey, slot.index, -1)"
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6.5 10.5 12 5l5.5 5.5" /></svg>
+                  </AppButton>
+                  <AppButton
+                    variant="bare"
+                    class="hp-icon-btn"
+                    :disabled="slot.index === activeItems.length - 1"
+                    :aria-label="'下移 ' + slot.work.title"
+                    title="下移"
+                    @click="moveWork(activeKey, slot.index, 1)"
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6.5 13.5 12 19l5.5-5.5" /></svg>
+                  </AppButton>
+                  <AppButton
+                    variant="bare"
+                    class="hp-icon-btn hp-icon-btn--danger"
+                    :aria-label="'移除 ' + slot.work.title"
+                    title="移除"
+                    @click="removeWork(activeKey, slot.index)"
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M5 7h14M10 7V5h4v2M7.5 7l.8 12h7.4l.8-12M10.5 11v4.5M13.5 11v4.5" />
+                    </svg>
+                  </AppButton>
+                </div>
+              </article>
+              <AppButton
+                v-else
+                variant="bare"
+                class="hp-slot-empty"
+                :aria-label="isHero ? '添加轮播作品' : '添加置顶作品'"
+                @click="openPicker(activeKey, $event)"
+              >
+                <span class="hp-slot-plus" aria-hidden="true">
+                  <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>
+                </span>
+                <span>点击添加</span>
+              </AppButton>
+            </div>
           </div>
-          <AppButton variant="plain" @click="closePicker">关闭</AppButton>
-        </header>
-        <form class="homepage-search" role="search" @submit.prevent="searchPicker">
-          <label for="homepage-picker-query">搜索作品</label>
-          <div>
-            <input ref="pickerInput" id="homepage-picker-query" v-model="pickerQuery" maxlength="100" placeholder="输入标题、原名、别名或标签" />
-            <AppButton type="submit" variant="plain" :busy="pickerLoading">搜索</AppButton>
-          </div>
-        </form>
-        <div v-if="pickerLoading" class="ax-state" role="status">正在搜索作品…</div>
-        <div v-else-if="pickerError" class="ax-state ax-state--error" role="alert">{{ pickerError }}</div>
-        <div v-else-if="pickerResultsEmpty" class="ax-state">{{ pickerQuery ? '没有找到匹配作品' : '暂无可添加作品' }}</div>
-        <div v-else class="homepage-picker-grid">
-          <article v-for="work in pickerResults" :key="work.id" class="homepage-picker-card">
-            <img v-if="work.poster_url" :src="work.poster_url" alt="" loading="lazy" />
-            <span v-else class="homepage-cover-empty" aria-hidden="true">幕</span>
-            <strong>{{ work.title }}</strong>
-            <small>{{ typeLabels[work.type] || work.type }} · {{ work.release_year || '年份未知' }}</small>
+
+          <div v-else class="hp-list">
+            <article v-for="(work, index) in activeItems" :key="work.id" class="hp-row">
+              <span class="hp-row-index" aria-hidden="true">{{ index + 1 }}</span>
+              <div class="hp-row-poster">
+                <img v-if="posterUrl(work)" :src="posterUrl(work)" alt="" loading="lazy" />
+                <template v-else>{{ workInitial(work) }}</template>
+              </div>
+              <div class="hp-row-copy">
+                <strong :title="work.title">{{ work.title }}</strong>
+                <span>
+                  {{ typeLabel(work) }} · {{ work.release_year || '年份未知' }}
+                  <span v-if="work.rating > 0" class="hp-rating">★ {{ work.rating.toFixed(1) }}</span>
+                </span>
+              </div>
+              <div class="hp-row-actions">
+                <AppButton
+                  variant="bare"
+                  class="hp-icon-btn"
+                  :disabled="index === 0"
+                  :aria-label="'上移 ' + work.title"
+                  title="上移"
+                  @click="moveWork(activeKey, index, -1)"
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6.5 10.5 12 5l5.5 5.5" /></svg>
+                </AppButton>
+                <AppButton
+                  variant="bare"
+                  class="hp-icon-btn"
+                  :disabled="index === activeItems.length - 1"
+                  :aria-label="'下移 ' + work.title"
+                  title="下移"
+                  @click="moveWork(activeKey, index, 1)"
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6.5 13.5 12 19l5.5-5.5" /></svg>
+                </AppButton>
+                <AppButton
+                  variant="bare"
+                  class="hp-icon-btn hp-icon-btn--danger"
+                  :aria-label="'移除 ' + work.title"
+                  title="移除"
+                  @click="removeWork(activeKey, index)"
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M5 7h14M10 7V5h4v2M7.5 7l.8 12h7.4l.8-12M10.5 11v4.5M13.5 11v4.5" />
+                  </svg>
+                </AppButton>
+              </div>
+            </article>
             <AppButton
-              variant="plain"
-              :disabled="isPicked(work) || (pickerTarget && targetItems(pickerTarget).length >= targetLimit(pickerTarget))"
-              @click="addPicked(work)"
-            >{{ isPicked(work) ? '已添加' : '添加' }}</AppButton>
-          </article>
-        </div>
-      </section>
-
-      <section
-        v-for="section in sections"
-        :key="section.key"
-        class="ax-panel"
-        :aria-labelledby="'homepage-section-' + section.key"
-      >
-        <header class="ax-panel-head">
-          <div>
-            <h2 :id="'homepage-section-' + section.key">{{ section.title || '未命名分区' }}</h2>
-            <p>已置顶 {{ section.items.length }} / {{ section.limit }}，其余 {{ Math.max(0, section.limit - section.items.length) }} 个按热度自动补齐。</p>
+              v-if="activeItems.length < activeLimit"
+              variant="bare"
+              class="hp-add-row"
+              @click="openPicker(activeKey, $event)"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+              <span>{{ isHero ? '添加轮播作品' : '添加置顶作品' }}</span>
+            </AppButton>
           </div>
-          <span class="ax-pill ax-pill--green">自动补齐 {{ Math.max(0, section.limit - section.items.length) }}</span>
-        </header>
-
-        <div class="homepage-section-fields">
-          <label>
-            <span>分区标题</span>
-            <input v-model="section.title" maxlength="60" placeholder="填写分区标题" />
-          </label>
-          <label>
-            <span>副标题</span>
-            <input v-model="section.subtitle" maxlength="120" placeholder="填写分区说明" />
-          </label>
-        </div>
-
-        <div v-if="section.items.length" class="homepage-work-list">
-          <article v-for="(work, index) in section.items" :key="work.id" class="homepage-work-card">
-            <span class="homepage-index">{{ index + 1 }}</span>
-            <img v-if="work.poster_url || work.backdrop_url" :src="work.poster_url || work.backdrop_url" alt="" loading="lazy" />
-            <span v-else class="homepage-cover-empty" aria-hidden="true">幕</span>
-            <div class="homepage-work-copy">
-              <strong>{{ work.title }}</strong>
-              <small>{{ work.release_year || '年份未知' }} · 热度 {{ work.popularity.toFixed(1) }}</small>
-            </div>
-            <div class="homepage-work-actions">
-              <AppButton variant="plain" :disabled="index === 0" @click="moveWork({ kind: 'section', key: section.key }, index, -1)">上移</AppButton>
-              <AppButton variant="plain" :disabled="index === section.items.length - 1" @click="moveWork({ kind: 'section', key: section.key }, index, 1)">下移</AppButton>
-              <AppButton variant="danger" @click="removeWork({ kind: 'section', key: section.key }, index)">移除</AppButton>
-            </div>
-          </article>
-        </div>
-        <div v-else class="homepage-empty">
-          <strong>暂无置顶作品</strong>
-          <span>当前完全按目录热度排序，可添加作品固定到该分区最前面。</span>
-        </div>
-        <div class="homepage-panel-actions">
-          <AppButton
-            variant="plain"
-            :disabled="section.items.length >= section.limit"
-            @click="openPicker({ kind: 'section', key: section.key })"
-          >添加置顶作品</AppButton>
-        </div>
-      </section>
+        </template>
+      </div>
     </template>
+
+    <HomepageWorkPicker
+      :open="pickerKey !== null"
+      :title="pickerTitle"
+      :work-type="pickerWorkType"
+      :remaining="pickerRemaining"
+      :picked-ids="pickerPickedIds"
+      @update:open="handlePickerOpen"
+      @add="addPicked"
+    />
   </main>
 </template>
 
 <style scoped>
-.homepage-page {
-  display: grid;
-  gap: 16px;
+.hp-page {
+  gap: 18px;
 }
 
-.homepage-error,
-.homepage-panel-actions,
-.homepage-empty,
-.homepage-section-fields,
-.homepage-work-list,
-.homepage-work-card {
-  min-width: 0;
+.hp-head {
+  align-items: center;
 }
 
-.homepage-error {
+.hp-icon {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.hp-error {
   margin: 0;
   color: var(--error);
   font-size: 12.5px;
+  line-height: 1.55;
 }
 
-.homepage-work-list {
-  display: grid;
-  gap: 9px;
-  margin-top: 14px;
-}
-
-.homepage-work-card {
-  display: grid;
-  grid-template-columns: 26px 46px minmax(0, 1fr) auto;
+.hp-tabs {
+  display: flex;
   align-items: center;
-  gap: 11px;
-  padding: 10px 12px;
-  border: 1px solid var(--divider);
-  border-radius: 12px;
-  background: var(--surface-2);
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--divider);
+  scrollbar-width: none;
 }
 
-.homepage-work-card img,
-.homepage-cover-empty {
-  width: 46px;
-  height: 62px;
-  border-radius: 8px;
+.hp-tabs::-webkit-scrollbar {
+  display: none;
 }
 
-.homepage-work-card img,
-.homepage-picker-card img {
-  object-fit: cover;
-  background: var(--input-bg);
-}
-
-.homepage-cover-empty {
-  display: grid;
-  place-items: center;
-  background: var(--input-bg);
+.hp-tab {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 7px;
+  min-height: 40px;
+  margin-bottom: -1px;
+  padding: 0 12px 10px;
+  border-bottom: 2px solid transparent;
+  border-radius: 8px 8px 0 0;
   color: var(--text-muted);
-  font-size: 17px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: nowrap;
+  transition: color 160ms ease, border-color 160ms ease, background-color 160ms ease;
 }
 
-.homepage-index {
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
+.hp-tab[aria-selected="true"] {
+  border-bottom-color: var(--link);
+  color: var(--text);
+  font-weight: 680;
+}
+
+.hp-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 19px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 650;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.hp-tab[aria-selected="true"] .hp-tab-count {
   background: var(--selection);
   color: var(--link);
-  font-size: 11px;
-  font-weight: 700;
 }
 
-.homepage-work-copy {
-  display: grid;
-  gap: 4px;
+.hp-tab:focus-visible {
+  outline-offset: -2px;
+}
+
+.hp-panel {
   min-width: 0;
 }
 
-.homepage-work-copy strong,
-.homepage-picker-card strong {
+.hp-panel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  min-width: 0;
+  margin-bottom: 18px;
+}
+
+.hp-panel-copy {
+  display: grid;
+  gap: 2px;
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.hp-panel-title {
+  margin: 0;
+  padding: 2px 0;
+  color: var(--text);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: -.02em;
+}
+
+.hp-title-input,
+.hp-subtitle-input {
+  width: 100%;
+  max-width: 480px;
+  min-width: 0;
+  margin-left: -7px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+
+.hp-title-input {
+  padding: 1px 6px;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: -.02em;
+}
+
+.hp-subtitle-input {
+  padding: 2px 6px;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.hp-title-input:focus,
+.hp-subtitle-input:focus {
+  border-color: var(--link);
+  background: var(--input-bg);
+  outline: 2px solid color-mix(in srgb, var(--link) 20%, transparent);
+  outline-offset: 1px;
+}
+
+.hp-title-input.is-invalid {
+  border-color: var(--error);
+}
+
+.hp-title-input::placeholder,
+.hp-subtitle-input::placeholder {
+  color: var(--text-muted);
+  opacity: .78;
+}
+
+.hp-field-error {
+  margin: 2px 0 0;
+  color: var(--error);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.hp-panel-tools {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.hp-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 3px 10px;
+  border: 1px solid color-mix(in srgb, var(--green) 38%, var(--divider));
+  border-radius: 999px;
+  background: var(--green-bg);
+  color: var(--green);
+  font-size: 11.5px;
+  font-weight: 650;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.hp-status i {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.hp-view-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--divider);
+  border-radius: 9px;
+  background: var(--surface-2);
+}
+
+.hp-view-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  border-radius: 6px;
+  color: var(--text-muted);
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.hp-view-btn svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.hp-view-btn[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 1px 3px light-dark(rgb(15 23 42 / .12), rgb(0 0 0 / .3));
+}
+
+.hp-add-btn {
+  min-height: 34px;
+  padding: 5px 12px;
+  border-radius: 9px;
+  font-size: 12px;
+}
+
+.hp-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px 14px;
+  min-width: 0;
+}
+
+.hp-slot-wrap {
+  min-width: 0;
+}
+
+.hp-slot {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+
+.hp-poster {
+  position: relative;
   overflow: hidden;
+  aspect-ratio: 2 / 3;
+  border: 1px solid color-mix(in srgb, var(--divider) 78%, transparent);
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+
+.hp-poster img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: var(--input-bg);
+  transition: transform 420ms var(--ease);
+}
+
+.hp-poster-fallback {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(150deg, color-mix(in srgb, var(--link) 56%, #111722), #111722);
+  color: #f3f7ff;
+  font-size: 24px;
+  font-weight: 700;
+}
+
+.hp-rank {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  display: grid;
+  place-items: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--divider) 54%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--surface) 84%, transparent);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  backdrop-filter: blur(6px);
+}
+
+.hp-rating {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 21px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--warn-bg);
+  color: var(--warn);
+  font-size: 10.5px;
+  font-weight: 670;
+  line-height: 1.2;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.hp-poster > .hp-rating {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+  backdrop-filter: blur(6px);
+}
+
+.hp-slot-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding: 0 2px;
+}
+
+.hp-slot-copy strong {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 650;
+  line-height: 1.4;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.homepage-work-copy small,
-.homepage-picker-card small,
-.homepage-empty span {
+.hp-slot-copy span {
+  overflow: hidden;
   color: var(--text-muted);
-  font-size: 11.5px;
+  font-size: 11px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.homepage-work-actions {
+.hp-slot-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  margin-top: 1px;
+}
+
+.hp-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  border-radius: 7px;
+  color: var(--text-muted);
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.hp-icon-btn svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.hp-icon-btn:disabled {
+  opacity: .34;
+}
+
+.hp-slot-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  aspect-ratio: 2 / 3;
+  border: 1px dashed var(--divider-strong);
+  border-radius: 14px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  transition: border-color 160ms ease, background-color 160ms ease, color 160ms ease;
+}
+
+.hp-slot-plus {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--divider-strong);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--surface-2) 64%, transparent);
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+
+.hp-slot-plus svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+}
+
+.hp-list {
+  display: grid;
+  gap: 0;
+  min-width: 0;
+}
+
+.hp-row {
+  display: grid;
+  grid-template-columns: 24px 42px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 2px;
+  border-bottom: 1px solid var(--divider);
+}
+
+.hp-row:last-child {
+  border-bottom: 0;
+}
+
+.hp-row-index {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--selection);
+  color: var(--link);
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.hp-row-poster {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  border-radius: 8px;
+  background: linear-gradient(150deg, color-mix(in srgb, var(--link) 56%, #111722), #111722);
+  color: #f3f7ff;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.hp-row-poster img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: var(--input-bg);
+}
+
+.hp-row-copy {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.hp-row-copy strong {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hp-row-copy > span {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 6px;
-}
-
-.homepage-work-actions :deep(.app-button) {
-  min-height: 32px;
-  padding: 4px 10px;
+  gap: 3px 6px;
+  color: var(--text-muted);
   font-size: 11.5px;
+  line-height: 1.4;
 }
 
-.homepage-empty {
-  display: grid;
-  gap: 4px;
-  margin-top: 14px;
-  padding: 18px;
-  border: 1px dashed var(--divider-strong);
-  border-radius: 12px;
-  text-align: center;
-}
-
-.homepage-panel-actions {
+.hp-row-actions {
   display: flex;
-  justify-content: flex-start;
-  margin-top: 12px;
+  align-items: center;
+  gap: 2px;
 }
 
-.homepage-section-fields {
-  display: grid;
-  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
-  gap: 12px;
-  margin-top: 14px;
-}
-
-.homepage-section-fields label,
-.homepage-search {
-  display: grid;
-  gap: 6px;
+.hp-add-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 48px;
+  border: 0;
+  border-top: 1px dashed var(--divider-strong);
+  border-radius: 0;
   color: var(--text-muted);
   font-size: 12px;
+  font-weight: 600;
+  transition: border-color 160ms ease, background-color 160ms ease, color 160ms ease;
 }
 
-.homepage-section-fields input,
-.homepage-search input {
-  width: 100%;
-  min-height: 38px;
-  padding: 0 11px;
-  border: 1px solid var(--divider);
-  border-radius: 10px;
-  background: var(--input-bg);
-  color: var(--text);
-  font: inherit;
+.hp-add-row svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
 }
 
-.homepage-section-fields input:focus-visible,
-.homepage-search input:focus-visible {
-  border-color: var(--link);
-  outline: 2px solid color-mix(in srgb, var(--link) 24%, transparent);
-  outline-offset: 1px;
-}
-
-.homepage-search {
-  margin-top: 14px;
-}
-
-.homepage-search > div {
+.hp-overview {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 8px;
-}
-
-.homepage-picker-grid {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 12px;
-  margin-top: 14px;
-}
-
-.homepage-picker-card {
-  display: grid;
-  gap: 6px;
+  gap: 28px;
   min-width: 0;
-  padding: 9px;
-  border: 1px solid var(--divider);
-  border-radius: 12px;
-  background: var(--surface-2);
 }
 
-.homepage-picker-card > img,
-.homepage-picker-card > .homepage-cover-empty {
-  width: 100%;
-  height: auto;
-  aspect-ratio: 2 / 3;
+.hp-preview-group {
+  min-width: 0;
 }
 
-.homepage-picker-card strong {
+.hp-preview-group + .hp-preview-group {
+  padding-top: 24px;
+  border-top: 1px solid var(--divider);
+}
+
+.hp-preview-head {
+  display: grid;
+  gap: 2px;
+  margin-bottom: 12px;
+}
+
+.hp-preview-title {
+  margin: 0;
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 690;
+  line-height: 1.4;
+  letter-spacing: -.015em;
+}
+
+.hp-preview-subtitle {
+  margin: 0;
+  color: var(--text-muted);
   font-size: 12px;
+  line-height: 1.5;
 }
 
-.homepage-picker-card :deep(.app-button) {
-  width: 100%;
-  min-height: 32px;
-  padding: 4px 8px;
-  font-size: 11.5px;
+.hp-preview-empty {
+  margin: 0;
+  padding: 4px 0 6px;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+@media (hover: hover) {
+  .hp-tab:not([aria-selected="true"]):hover {
+    background: color-mix(in srgb, var(--selection) 44%, transparent);
+    color: var(--text);
+  }
+
+  .hp-title-input:hover,
+  .hp-subtitle-input:hover {
+    border-color: var(--divider);
+  }
+
+  .hp-slot:hover .hp-poster img {
+    transform: scale(1.025);
+  }
+
+  .hp-view-btn:not([aria-pressed="true"]):hover {
+    color: var(--text);
+  }
+
+  .hp-icon-btn:enabled:hover {
+    background: var(--selection);
+    color: var(--text);
+  }
+
+  .hp-icon-btn--danger:enabled:hover {
+    background: var(--danger-bg);
+    color: var(--danger);
+  }
+
+  .hp-slot-empty:enabled:hover,
+  .hp-add-row:enabled:hover {
+    border-color: var(--link);
+    background: color-mix(in srgb, var(--selection) 54%, transparent);
+    color: var(--link);
+  }
 }
 
 @media (max-width: 1100px) {
-  .homepage-picker-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 720px) {
-  .homepage-work-card {
-    grid-template-columns: 26px 42px minmax(0, 1fr);
-  }
-
-  .homepage-work-card img,
-  .homepage-work-card .homepage-cover-empty {
-    width: 42px;
-    height: 56px;
-  }
-
-  .homepage-work-actions {
-    grid-column: 1 / -1;
-    justify-content: flex-start;
-  }
-
-  .homepage-section-fields {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .homepage-picker-grid {
+  .hp-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
-@media (max-width: 460px) {
-  .homepage-picker-grid {
+@media (max-width: 760px) {
+  .hp-panel-head {
+    margin-bottom: 14px;
+  }
+
+  .hp-panel-tools {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .hp-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 10px;
+  }
+
+  .hp-overview {
+    gap: 22px;
+  }
+
+  .hp-preview-group + .hp-preview-group {
+    padding-top: 20px;
+  }
+}
+
+@media (max-width: 560px) {
+  .hp-tabs {
+    flex-wrap: wrap;
+    gap: 2px 4px;
+    overflow-x: visible;
+    border-bottom: 0;
+  }
+
+  .hp-tab {
+    min-height: 34px;
+    margin-bottom: 0;
+    padding: 0 8px 7px;
+    font-size: 12.5px;
+  }
+
+  .hp-status-extra {
+    display: none;
+  }
+
+  .hp-title-input,
+  .hp-subtitle-input {
+    font-size: 16px;
+  }
+
+  .hp-status {
+    font-size: 11px;
+  }
+
+  .hp-row {
+    grid-template-columns: 22px 40px minmax(0, 1fr);
+  }
+
+  .hp-row-actions {
+    grid-column: 2 / -1;
+    justify-content: flex-end;
   }
 }
 
 @media (pointer: coarse) {
-  .homepage-work-actions :deep(.app-button),
-  .homepage-picker-card :deep(.app-button) {
-    min-height: 42px;
+  .hp-tab {
+    min-height: 44px;
   }
 
-  .homepage-section-fields input,
-  .homepage-search input {
-    min-height: 44px;
+  .hp-view-btn {
+    width: 38px;
+    height: 38px;
+    min-height: 38px;
+  }
+
+  .hp-icon-btn {
+    width: 38px;
+    height: 38px;
+    min-height: 38px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .homepage-section-fields input,
-  .homepage-search input {
+  .hp-tab,
+  .hp-title-input,
+  .hp-subtitle-input,
+  .hp-view-btn,
+  .hp-icon-btn,
+  .hp-slot-empty,
+  .hp-slot-plus,
+  .hp-add-row,
+  .hp-poster img {
     transition: none;
+  }
+
+  .hp-slot:hover .hp-poster img {
+    transform: none;
   }
 }
 </style>
