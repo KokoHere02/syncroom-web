@@ -6,6 +6,14 @@ import { loadHome, type CatalogWork, type Home, type HomeSection } from '../feat
 
 const router = useRouter()
 const HERO_AUTOPLAY_MS = 2000
+const RAIL_EDGE_TOLERANCE_PX = 2
+
+interface RailEdges {
+  overflow: boolean
+  left: boolean
+  right: boolean
+}
+
 const home = ref<Home | null>(null)
 const isLoading = ref(false)
 const error = ref('')
@@ -13,6 +21,9 @@ const retryCount = ref(0)
 const featuredRail = ref<HTMLElement | null>(null)
 const heroSlider = ref<HTMLElement | null>(null)
 const featuredEdges = reactive({ left: false, right: false })
+const posterEdges = reactive<Record<string, RailEdges>>({})
+const posterRails = new Map<string, HTMLElement>()
+const posterRailRefSetters = new Map<string, (element: unknown) => void>()
 const heroIndex = ref(0)
 const isHeroHovered = ref(false)
 const isHeroFocused = ref(false)
@@ -99,7 +110,7 @@ watch([retryCount], async (_, __, cleanup) => {
 
 watch(home, () => {
   heroIndex.value = 0
-  void nextTick(syncFeaturedEdges)
+  void nextTick(syncHomeRailEdges)
 })
 watch(heroCandidates, candidates => {
   for (const work of candidates) {
@@ -146,18 +157,96 @@ function openWork(work: CatalogWork) {
   if (work.id) void router.push({ name: 'catalog-work', params: { id: work.id } })
 }
 
+function readRailEdges(rail: HTMLElement): RailEdges {
+  const maxScrollLeft = Math.max(0, rail.scrollWidth - rail.clientWidth)
+  return {
+    overflow: maxScrollLeft > RAIL_EDGE_TOLERANCE_PX,
+    left: rail.scrollLeft > RAIL_EDGE_TOLERANCE_PX,
+    right: rail.scrollLeft < maxScrollLeft - RAIL_EDGE_TOLERANCE_PX,
+  }
+}
+
 function syncFeaturedEdges() {
   const rail = featuredRail.value
   if (!rail) return
-  featuredEdges.left = rail.scrollLeft > 2
-  featuredEdges.right = rail.scrollLeft + rail.clientWidth < rail.scrollWidth - 2
+  const edges = readRailEdges(rail)
+  featuredEdges.left = edges.left
+  featuredEdges.right = edges.right
+}
+
+function syncPosterEdges(key: string) {
+  const rail = posterRails.get(key)
+  if (!rail) return
+  const edges = readRailEdges(rail)
+  const current = posterEdges[key]
+  if (current && current.overflow === edges.overflow && current.left === edges.left && current.right === edges.right) return
+  posterEdges[key] = edges
+  void nextTick(() => restorePosterRailFocus(rail))
+}
+
+function restorePosterRailFocus(rail: HTMLElement) {
+  const controls = rail.previousElementSibling
+  if (!(controls instanceof HTMLElement)) return
+  const active = document.activeElement
+  if (!(active instanceof HTMLButtonElement) || !controls.contains(active) || !active.disabled) return
+  const focusTarget = Array.from(controls.querySelectorAll<HTMLButtonElement>('button')).find(button => !button.disabled)
+  focusTarget?.focus({ preventScroll: true })
+}
+
+function syncPosterEdgesAll() {
+  for (const key of posterRails.keys()) syncPosterEdges(key)
+}
+
+function syncHomeRailEdges() {
+  syncFeaturedEdges()
+  syncPosterEdgesAll()
+}
+
+function posterRailRef(key: string) {
+  const existing = posterRailRefSetters.get(key)
+  if (existing) return existing
+  const setter = (element: unknown) => {
+    if (element instanceof HTMLElement) {
+      posterRails.set(key, element)
+      syncPosterEdges(key)
+      return
+    }
+    posterRails.delete(key)
+    delete posterEdges[key]
+  }
+  posterRailRefSetters.set(key, setter)
+  return setter
+}
+
+function railBatchStep(rail: HTMLElement) {
+  const first = rail.firstElementChild
+  if (!(first instanceof HTMLElement)) return rail.clientWidth
+  const styles = window.getComputedStyle(rail)
+  const gap = Number.parseFloat(styles.columnGap) || Number.parseFloat(styles.gap) || 0
+  const itemWidth = first.getBoundingClientRect().width
+  if (itemWidth <= 0) return rail.clientWidth
+  const pitch = itemWidth + gap
+  const visibleCount = Math.max(1, Math.round((rail.clientWidth + gap) / pitch))
+  return visibleCount * pitch
+}
+
+function scrollRail(rail: HTMLElement, direction: -1 | 1) {
+  rail.scrollBy({
+    left: direction * railBatchStep(rail),
+    behavior: prefersReducedMotion.value ? 'auto' : 'smooth',
+  })
 }
 
 function scrollFeatured(direction: -1 | 1) {
   const rail = featuredRail.value
   if (!rail) return
-  const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
-  rail.scrollBy({ left: direction * rail.clientWidth * 0.9, behavior })
+  scrollRail(rail, direction)
+}
+
+function scrollPoster(key: string, direction: -1 | 1) {
+  const rail = posterRails.get(key)
+  if (!rail) return
+  scrollRail(rail, direction)
 }
 
 function clearHeroAutoplay() {
@@ -212,7 +301,7 @@ function handleHeroMotionPreference(event: MediaQueryListEvent) {
 }
 
 onMounted(() => {
-  window.addEventListener('resize', syncFeaturedEdges)
+  window.addEventListener('resize', syncHomeRailEdges)
   document.addEventListener('visibilitychange', handlePageVisibility)
   isPageHidden.value = document.hidden
   if (typeof window.matchMedia === 'function') {
@@ -224,10 +313,12 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
-  window.removeEventListener('resize', syncFeaturedEdges)
+  window.removeEventListener('resize', syncHomeRailEdges)
   document.removeEventListener('visibilitychange', handlePageVisibility)
   heroMotionQuery?.removeEventListener('change', handleHeroMotionPreference)
   clearHeroAutoplay()
+  posterRails.clear()
+  posterRailRefSetters.clear()
 })
 </script>
 
@@ -338,21 +429,57 @@ onUnmounted(() => {
           </div>
           <RouterLink class="view-all" :to="{ name: 'library', query: { type: sectionType(section.Key) } }">查看全部 ›</RouterLink>
         </header>
-        <ul class="poster-rail">
-          <li v-for="work in section.Items" :key="work.id">
-            <button type="button" class="poster-card" @click="openWork(work)">
-              <span class="poster-cover">
-                <img v-if="work.poster_url" :src="work.poster_url" alt="" loading="lazy" referrerpolicy="no-referrer" />
-                <span v-else class="empty-cover" aria-hidden="true">★</span>
-                <strong v-if="work.rating" class="rating-badge">★ {{ work.rating.toFixed(1) }}</strong>
-              </span>
-              <span class="poster-copy">
-                <strong>{{ work.title }}</strong>
-                <small>{{ posterMeta(work) }}</small>
-              </span>
-            </button>
-          </li>
-        </ul>
+        <div class="poster-rail-shell">
+          <div
+            v-if="posterEdges[section.Key]?.overflow"
+            class="poster-rail-controls"
+            role="group"
+            :aria-label="`${section.Title}翻页`"
+          >
+            <AppButton
+              variant="bare"
+              class="poster-rail-button"
+              :disabled="!posterEdges[section.Key]?.left"
+              :aria-label="`${section.Title}上一批`"
+              @click="scrollPoster(section.Key, -1)"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="m14.5 6-6 6 6 6" />
+              </svg>
+            </AppButton>
+            <AppButton
+              variant="bare"
+              class="poster-rail-button"
+              :disabled="!posterEdges[section.Key]?.right"
+              :aria-label="`${section.Title}下一批`"
+              @click="scrollPoster(section.Key, 1)"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="m9.5 6 6 6-6 6" />
+              </svg>
+            </AppButton>
+          </div>
+          <ul
+            :ref="posterRailRef(section.Key)"
+            class="poster-rail"
+            :aria-label="section.Title"
+            @scroll.passive="syncPosterEdges(section.Key)"
+          >
+            <li v-for="work in section.Items" :key="work.id">
+              <button type="button" class="poster-card" @click="openWork(work)">
+                <span class="poster-cover">
+                  <img v-if="work.poster_url" :src="work.poster_url" alt="" loading="lazy" referrerpolicy="no-referrer" />
+                  <span v-else class="empty-cover" aria-hidden="true">★</span>
+                  <strong v-if="work.rating" class="rating-badge">★ {{ work.rating.toFixed(1) }}</strong>
+                </span>
+                <span class="poster-copy">
+                  <strong>{{ work.title }}</strong>
+                  <small>{{ posterMeta(work) }}</small>
+                </span>
+              </button>
+            </li>
+          </ul>
+        </div>
       </section>
 
       <section v-if="!featuredWorks.length && !posterSections.length" class="status-card" role="status">
@@ -410,6 +537,12 @@ header p { margin: 0; color: var(--text-muted); font-size: 13px; }
 .rail-actions button:disabled { opacity: .35; cursor: default; }
 .view-all { flex: none; padding: 6px 0; color: var(--text-muted); font-size: 13px; text-decoration: none; transition: color 180ms var(--ease); }
 .view-all:hover { color: var(--text); }
+.poster-rail-shell { --poster-caption-height: 46px; position: relative; min-width: 0; }
+.poster-rail-controls { position: absolute; z-index: 3; inset: 0 0 var(--poster-caption-height); display: flex; align-items: center; justify-content: space-between; padding-inline: 12px; pointer-events: none; }
+.poster-rail-button { width: 40px; height: 40px; min-height: 40px; flex: none; display: grid; place-items: center; padding: 0; border: 1px solid rgba(255, 255, 255, .34); border-radius: 50%; background: rgba(10, 14, 20, .74); color: #f4f8ff; box-shadow: 0 4px 12px rgba(0, 0, 0, .24), inset 0 1px 0 rgba(255, 255, 255, .14); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); pointer-events: auto; transition: border-color 180ms var(--ease), background-color 180ms var(--ease), color 180ms var(--ease), transform 200ms var(--ease), box-shadow 220ms var(--ease); }
+.poster-rail-button svg { width: 18px; height: 18px; }
+.poster-rail-controls .poster-rail-button:focus-visible { outline: 2px solid #d6eaff; outline-offset: 3px; border-color: #a9d4ff; background: rgba(10, 14, 20, .92); color: #fff; }
+.poster-rail-controls .poster-rail-button:disabled { opacity: 1; border-color: rgba(255, 255, 255, .18); background: rgba(10, 14, 20, .5); color: rgba(244, 248, 255, .52); box-shadow: none; }
 .wide-rail, .poster-rail { display: grid; grid-auto-flow: column; gap: 16px; overflow-x: auto; overscroll-behavior-x: contain; margin: 0; padding: 0; list-style: none; scrollbar-width: none; }
 .wide-rail::-webkit-scrollbar, .poster-rail::-webkit-scrollbar { display: none; }
 .wide-rail { grid-auto-columns: calc((100% - 32px) / 3); scroll-snap-type: x mandatory; }
@@ -441,6 +574,10 @@ header p { margin: 0; color: var(--text-muted); font-size: 13px; }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
   .wide-card:hover .wide-cover img, .poster-card:hover .poster-cover img { transform: scale(1.03); }
   .wide-cover img, .poster-cover img { transition: transform 320ms var(--ease); }
+  .poster-rail-controls .poster-rail-button:enabled:hover { border-color: #8fc9ff; background: rgba(10, 17, 26, .9); color: #fff; transform: translateY(-1.5px); box-shadow: 0 7px 16px rgba(0, 0, 0, .3), inset 0 1px 0 rgba(255, 255, 255, .18); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .poster-rail-controls .poster-rail-button:enabled:active { transform: translateY(1.5px) scale(.985); }
 }
 @media (max-width: 1280px) {
   .poster-rail { grid-auto-columns: calc((100% - 64px) / 5); }
@@ -472,11 +609,15 @@ header p { margin: 0; color: var(--text-muted); font-size: 13px; }
   header p { display: none; }
   .wide-rail { grid-auto-columns: 100%; }
   .rail-actions button { width: 34px; height: 34px; }
+  .poster-rail-controls { padding-inline: 10px; }
 }
 @media (max-width: 480px) {
   .poster-rail { grid-auto-columns: calc((100% - 12px) / 2); gap: 12px; }
 }
+@media (pointer: coarse) {
+  .poster-rail-button { width: 44px; height: 44px; min-height: 44px; }
+}
 @media (prefers-reduced-motion: reduce) {
-  .rail-actions button, .view-all, .hero-thumb, .hero-dots i, .hero-slide-enter-active, .hero-slide-leave-active { transition: none; }
+  .rail-actions button, .view-all, .poster-rail-button, .hero-thumb, .hero-dots i, .hero-slide-enter-active, .hero-slide-leave-active { transition: none; }
 }
 </style>
