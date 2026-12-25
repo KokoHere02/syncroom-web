@@ -246,7 +246,7 @@ onUnmounted(() => mediaQuery?.removeEventListener('change',updateNarrow))
 
 <template>
   <section class="call-bar" :class="{ live:joined, floating:showStatus }" aria-label="房间通话与媒体">
-    <RoomCallStatus v-if="showStatus" :voice="voice" :video="video" :screen="screen" :room="room" :live="live"/>
+    <div v-if="showStatus" class="call-status-a11y"><RoomCallStatus :voice="voice" :video="video" :screen="screen" :room="room" :live="live"/></div>
     <div class="call-main">
       <AppButton v-if="phase==='idle'" variant="plain" class="call-button join" :disabled="!!blockReason" :aria-label="joinLabel" :title="blockReason || joinLabel" @click="voice.join(takeover)">
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M18.3 14.1v2.5a1.67 1.67 0 0 1-1.82 1.67 16.49 16.49 0 0 1-7.19-2.56 16.49 16.49 0 0 1-5-5A16.49 16.49 0 0 1 1.73 3.48 1.67 1.67 0 0 1 3.4 1.67h2.5a1.67 1.67 0 0 1 1.67 1.43 10.7 10.7 0 0 0 .58 2.34 1.67 1.67 0 0 1-.38 1.76L6.73 8.27a13.33 13.33 0 0 0 5 5l1.06-1.06a1.67 1.67 0 0 1 1.76-.38 10.7 10.7 0 0 0 2.34.58 1.67 1.67 0 0 1 1.43 1.68Z"/></svg>
@@ -300,9 +300,10 @@ onUnmounted(() => mediaQuery?.removeEventListener('change',updateNarrow))
 
 <style scoped>
 .call-bar { display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px; min-width:0; margin:0; color-scheme:dark; }
-.call-bar.floating { flex-direction:column; align-items:stretch; gap:8px; }
+.call-bar.floating { flex-direction:column; align-items:flex-end; gap:0; }
 .call-main { display:flex; align-items:center; gap:3px; min-width:0; }
-.call-bar.floating .call-main { flex-wrap:wrap; gap:5px; }
+.call-bar.floating .call-main { flex-wrap:wrap; justify-content:flex-end; gap:6px; }
+.call-status-a11y { position:absolute; width:1px; height:1px; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
 .call-bar .call-button { position:relative; isolation:isolate; display:inline-flex; align-items:center; justify-content:center; flex:none; width:34px; min-height:34px; padding:0; border:1px solid transparent; border-radius:999px; color:#f4f7fb; background:var(--media-control-bg); box-shadow:var(--media-control-shadow); backdrop-filter:blur(16px) saturate(125%); font-size:12px; font-weight:600; line-height:1.35; transition:color 150ms,transform 150ms,box-shadow 160ms; }
 .call-bar .call-button svg { display:block; width:18px; height:18px; flex:none; fill:none; stroke:currentColor; stroke-width:1.65; stroke-linecap:round; stroke-linejoin:round; pointer-events:none; }
 .call-bar .call-button.join { width:auto; padding:0 12px 0 10px; gap:6px; }
@@ -314,6 +315,11 @@ onUnmounted(() => mediaQuery?.removeEventListener('change',updateNarrow))
 .call-bar .call-button[data-state=open] { color:#fff; background:var(--media-control-hover-bg); }
 .call-bar .call-button:not([aria-pressed=true]):is(:hover,:focus-visible):enabled { background:var(--media-control-hover-bg); color:#fff; }
 .call-bar .call-button:active:enabled { transform:scale(.94); }
+.call-bar.floating .call-button { border:0; background:var(--media-control-bg); color:#f4f7fb; box-shadow:var(--media-control-shadow); }
+.call-bar.floating .call-button.media-button[aria-pressed=true] { border:0; color:#fff; background:var(--media-control-hover-bg); box-shadow:var(--media-control-hover-shadow); }
+.call-bar.floating .call-button:disabled,
+.call-bar.floating .call-button.media-button[aria-pressed=true]:disabled { border-color:rgba(255,255,255,.10); color:rgba(244,247,251,.56); background:var(--media-control-disabled-bg); box-shadow:none; }
+.call-bar.floating .call-button.leave-quick { color:var(--danger-text); }
 .settings { display:grid; gap:12px; min-width:min(248px,calc(100vw - 50px)); }
 .settings label { display:grid; gap:6px; color:var(--text-muted); font-size:12px; }
 .settings :deep(.select-control) { width:100%; }
@@ -322,6 +328,7 @@ onUnmounted(() => mediaQuery?.removeEventListener('change',updateNarrow))
 @media(hover:hover) {
   .call-bar .call-button:enabled:hover { box-shadow:var(--media-control-hover-shadow); }
   .call-bar .call-button.media-button[aria-pressed=true]:enabled:hover { background:color-mix(in srgb,var(--allow-bottom) 94%,#10241f); color:var(--allow-text); }
+  .call-bar.floating .call-button.media-button[aria-pressed=true]:enabled:hover { background:var(--media-control-hover-bg); color:#fff; }
 }
 @media(pointer:coarse) {
   .call-bar .call-button { width:44px; min-height:44px; }

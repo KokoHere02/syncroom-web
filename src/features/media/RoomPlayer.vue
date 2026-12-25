@@ -912,9 +912,10 @@ button { flex:none; }
 .viewer.immersive .call-slot {
   position:absolute;
   z-index:4;
-  right:max(12px,env(safe-area-inset-right));
+  right:max(10px,env(safe-area-inset-right));
   bottom:calc(var(--controls-height) + 10px);
-  width:min(360px,calc(100% - 24px));
+  width:auto;
+  max-width:calc(100% - 20px);
   max-height:calc(100% - var(--controls-height) - 24px);
   overflow:auto;
   overscroll-behavior:contain;
@@ -926,15 +927,6 @@ button { flex:none; }
   --glass:rgba(3,12,20,.72);
   transition:opacity 220ms ease-out,transform 320ms var(--panel-ease),visibility 220ms;
 }
-.viewer.immersive .call-slot :deep(.call-bar) {
-  margin:0;
-  padding:8px;
-  border-color:rgba(198,224,246,.16);
-  border-radius:14px;
-  background:var(--media-control-panel-bg);
-  box-shadow:0 18px 44px -16px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.22);
-  backdrop-filter:blur(24px) saturate(138%);
-}
 .viewer.immersive.idle .call-slot { opacity:0; visibility:hidden; transform:translateY(8px); pointer-events:none; }
 .viewer.clean .call-slot { opacity:0; visibility:hidden; pointer-events:none; }
 .viewer.immersive:has(.call-slot) .video-action-dock {
@@ -943,14 +935,13 @@ button { flex:none; }
 @media(min-width:721px){
   .viewer.immersive.chat-open .call-slot {
     right:calc(var(--chat-space) + 12px);
-    width:min(360px,calc(100% - var(--chat-space) - 24px));
   }
   .viewer.immersive:has(> .mark-list.is-open) .call-slot {
     right:calc(var(--side-panel-space) + 12px);
-    width:min(360px,calc(100% - var(--side-panel-space) - 24px));
   }
 }
 @media(max-width:620px){
+  .viewer.immersive .call-slot { right:max(7px,env(safe-area-inset-right)); }
   .viewer.immersive.chat-open .call-slot,
   .viewer.immersive:has(> .mark-list.is-open) .call-slot {
     opacity:0;
