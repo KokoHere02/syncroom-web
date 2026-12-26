@@ -111,7 +111,7 @@ const todoItems = computed<TodoDisplayItem[]>(() => {
       count: todos.abnormalTasks,
       tone: 'danger',
       icon: 'alert',
-      to: '/admin/statistics',
+      to: '/admin/content?status=failed',
     },
   ]
   if (todos.overdueContent > 0 || todos.overdueReports > 0) {

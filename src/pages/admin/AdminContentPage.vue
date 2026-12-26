@@ -15,7 +15,7 @@ import {
 } from '../../features/admin-content/content'
 import '../../styles/admin-aux.css'
 
-type Scope = 'pending' | 'published' | 'rejected' | 'offline'
+type Scope = 'pending' | 'published' | 'rejected' | 'offline' | 'failed'
 type KindFilter = 'all' | 'asset' | 'version'
 
 interface ContentRow {
@@ -26,6 +26,7 @@ interface ContentRow {
   title: string
   provider: string
   status: string
+  failed: boolean
   createdAtMs: number
   durationMs: number
   sizeBytes: number
@@ -40,6 +41,7 @@ const scopes: readonly { value: Scope; label: string }[] = [
   { value: 'published', label: '已发布' },
   { value: 'rejected', label: '已退回' },
   { value: 'offline', label: '已下架' },
+  { value: 'failed', label: '上传失败' },
 ]
 function queryText(value: unknown) {
   return typeof value === 'string' ? value : ''
@@ -53,17 +55,24 @@ const rawKind = computed<KindFilter>(() => {
   const value = queryText(route.query.kind) || queryText(route.query.type)
   return ['all', 'asset', 'version'].includes(value) ? value as KindFilter : 'all'
 })
-const kind = computed<KindFilter>(() => scope.value !== 'pending' && rawKind.value === 'version' ? 'all' : rawKind.value)
-const kindOptions = computed(() => scope.value === 'pending'
-  ? [
+const kind = computed<KindFilter>(() => {
+  if (scope.value === 'failed') return 'all'
+  return scope.value !== 'pending' && rawKind.value === 'version' ? 'all' : rawKind.value
+})
+const kindOptions = computed(() => {
+  if (scope.value === 'pending') {
+    return [
       { value: 'all', label: '全部类型' },
       { value: 'asset', label: '首次投稿' },
       { value: 'version', label: '替换版本' },
     ]
-  : [
-      { value: 'all', label: '全部类型' },
-      { value: 'asset', label: '首次投稿' },
-    ])
+  }
+  if (scope.value === 'failed') return [{ value: 'all', label: '全部类型' }]
+  return [
+    { value: 'all', label: '全部类型' },
+    { value: 'asset', label: '首次投稿' },
+  ]
+})
 const appliedKeyword = computed(() => queryText(route.query.q).trim())
 const keyword = ref(appliedKeyword.value)
 
@@ -107,19 +116,23 @@ function search() {
 }
 
 function rowLink(row: ContentRow) {
-  if (row.kind === 'version') return '/admin/content/assets/' + encodeURIComponent(row.assetId) + '/versions/' + encodeURIComponent(row.versionId)
+  if (row.failed || row.kind === 'version') {
+    return '/admin/content/assets/' + encodeURIComponent(row.assetId) + '/versions/' + encodeURIComponent(row.versionId)
+  }
   return '/admin/content/assets/' + encodeURIComponent(row.assetId)
 }
 
 function fromCatalog(item: CatalogItem): ContentRow {
+  const failed = item.status === 'failed'
   return {
-    key: 'asset:' + item.id,
+    key: failed ? 'failed:' + item.id + ':' + item.version_id : 'asset:' + item.id,
     kind: 'asset',
     assetId: item.id,
     versionId: item.version_id,
     title: item.title,
     provider: item.provider,
-    status: item.publication_status,
+    status: failed ? 'failed' : item.publication_status,
+    failed,
     createdAtMs: item.created_at_ms ?? 0,
     durationMs: item.duration_ms,
     sizeBytes: item.size_bytes,
@@ -137,6 +150,7 @@ function fromVersion(item: PendingVersion): ContentRow {
     title: item.title,
     provider: item.provider,
     status: 'pending',
+    failed: false,
     createdAtMs: item.submittedAtMs,
     durationMs: item.durationMs,
     sizeBytes: item.sizeBytes,
@@ -252,16 +266,19 @@ async function loadMore() {
 }
 
 function statusLabel(value: string) {
+  if (value === 'failed') return '上传失败'
   return publicationLabel(value)
 }
 
 function statusTone(value: string) {
+  if (value === 'failed') return 'ax-pill--danger'
   if (value === 'pending') return 'ax-pill--warn'
   if (value === 'published') return 'ax-pill--green'
   return 'ax-pill--danger'
 }
 
 function rowIconTone(row: ContentRow) {
+  if (row.failed) return 'is-danger'
   if (row.kind === 'version') return 'is-violet'
   return statusTone(row.status) === 'ax-pill--warn' ? 'is-warn' : ''
 }
@@ -330,12 +347,12 @@ const summaryText = computed(() => {
           <article class="ax-row">
             <div class="ax-row-main">
               <span class="ax-row-icon" :class="rowIconTone(item)" aria-hidden="true">
-                {{ item.kind === 'version' ? 'V' + (item.versionNo || '') : '稿' }}
+                {{ item.failed ? '!' : item.kind === 'version' ? 'V' + (item.versionNo || '') : '稿' }}
               </span>
               <div class="ax-row-copy">
                 <RouterLink class="ax-row-title" :to="rowLink(item)">{{ item.title || '未命名内容' }}</RouterLink>
                 <div class="ax-row-meta">
-                  <span>{{ contentTypeLabel(item.kind) }}</span>
+                  <span>{{ item.failed ? '失败上传' : contentTypeLabel(item.kind) }}</span>
                   <span aria-hidden="true">·</span>
                   <span>{{ item.provider || '未知提供者' }}</span>
                   <template v-if="item.versionNo > 1">
@@ -361,9 +378,9 @@ const summaryText = computed(() => {
             <div class="ax-row-actions">
               <span class="ax-pill" :class="statusTone(item.status)">{{ statusLabel(item.status) }}</span>
               <AppButton
-                :variant="item.status === 'pending' ? 'primary' : 'plain'"
+                :variant="item.status === 'pending' || item.failed ? 'primary' : 'plain'"
                 @click="router.push(rowLink(item))"
-              >{{ item.status === 'pending' ? '审核' : '查看' }}</AppButton>
+              >{{ item.failed ? '处理' : item.status === 'pending' ? '审核' : '查看' }}</AppButton>
             </div>
           </article>
         </li>

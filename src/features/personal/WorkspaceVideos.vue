@@ -2,8 +2,10 @@
 import { computed, defineAsyncComponent, nextTick, onUnmounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import AppButton from '../../components/ui/AppButton.vue'
+import ConfirmDialog from '../../components/ui/ConfirmDialog.vue'
 import { useAccountStore } from '../auth/account'
 import {
+  deleteFailedVideo,
   listVideos,
   mediaPost,
   message,
@@ -39,6 +41,9 @@ const playerRegion = ref<HTMLElement>()
 const formRegion = ref<HTMLElement>()
 const picker = ref<HTMLInputElement>()
 const resume = ref<Video | null>(null)
+const deleteTarget = ref<Video>()
+const deleteBusy = ref(false)
+const deleteError = ref('')
 const error = ref('')
 const notice = ref('')
 const loading = ref(false)
@@ -78,6 +83,9 @@ function reset() {
   playing.value = null
   editor.value = null
   resume.value = null
+  deleteTarget.value = undefined
+  deleteBusy.value = false
+  deleteError.value = ''
   videos.value = []
   error.value = ''
   notice.value = ''
@@ -169,6 +177,30 @@ async function edit(video: Video) {
   editor.value = video
   await nextTick()
   formRegion.value?.focus()
+}
+
+function askDelete(video: Video) {
+  if (busy.value || deleteBusy.value) return
+  deleteError.value = ''
+  deleteTarget.value = video
+}
+
+async function confirmDelete() {
+  const target = deleteTarget.value
+  if (!target || deleteBusy.value) return
+  deleteBusy.value = true
+  deleteError.value = ''
+  try {
+    await deleteFailedVideo(target.id, target.revision, page.signal)
+    if (page.signal.aborted) return
+    deleteTarget.value = undefined
+    notice.value = '失败记录已删除，临时文件将在后台清理'
+    await refresh()
+  } catch (cause) {
+    if (!page.signal.aborted) deleteError.value = message(cause)
+  } finally {
+    deleteBusy.value = false
+  }
 }
 
 async function play(video: Video) {
@@ -405,15 +437,38 @@ function metaLine(video: Video) {
               重试校验
             </AppButton>
             <RouterLink
+              v-if="video.status === 'ready'"
               class="app-button secondary"
               data-variant="plain"
               :to="'/me/videos/' + video.id"
             >发布与授权</RouterLink>
             <AppButton class="secondary" variant="plain" :disabled="busy" @click="edit(video)">编辑信息</AppButton>
+            <AppButton
+              v-if="video.status === 'failed'"
+              class="secondary"
+              variant="danger"
+              :disabled="busy"
+              @click="askDelete(video)"
+            >
+              删除记录
+            </AppButton>
           </footer>
         </article>
       </li>
     </ul>
+
+    <ConfirmDialog
+      :open="!!deleteTarget"
+      title="删除失败记录"
+      :description="'删除「' + (deleteTarget?.title || '') + '」后，这条失败记录会从列表移除，已上传的临时文件将在后台清理。'"
+      :busy="deleteBusy"
+      confirm-label="删除"
+      variant="danger"
+      @update:open="value => { if (!value && !deleteBusy) deleteTarget = undefined }"
+      @confirm="confirmDelete"
+    >
+      <p v-if="deleteError" class="dialog-error" role="alert">{{ deleteError }}</p>
+    </ConfirmDialog>
   </section>
 </template>
 
@@ -624,6 +679,13 @@ function metaLine(video: Video) {
 .feedback--error {
   border-color: color-mix(in srgb, var(--error) 24%, var(--ws-border, var(--divider)));
   color: var(--error);
+}
+
+.dialog-error {
+  margin: 0;
+  color: var(--error);
+  font-size: 12px;
+  line-height: 1.6;
 }
 
 .feedback :deep(.app-button) {

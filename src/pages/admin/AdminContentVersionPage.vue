@@ -14,7 +14,7 @@ import {
 } from '../../features/admin-content/content'
 import '../../styles/admin-aux.css'
 
-type VersionAction = 'publish' | 'reject' | 'block'
+type VersionAction = 'publish' | 'reject' | 'block' | 'cancel' | 'delete'
 
 const route = useRoute()
 const router = useRouter()
@@ -39,23 +39,44 @@ const actionLabels: Record<VersionAction, string> = {
   publish: '发布为新版',
   reject: '退回替换版本',
   block: '禁播此版本',
-}
-
-const actionDescriptions: Record<VersionAction, string> = {
-  publish: '通过后，新打开的访问将使用该版本；历史房间与记录继续引用原版本。',
-  reject: '退回后不会影响当前公开版本，投稿人可修改后重新提交。',
-  block: '禁播后该版本不可再播放或签发新的播放地址。',
+  cancel: '清理失败版本',
+  delete: '删除失败视频',
 }
 
 const canReview = computed(() => selected.value?.lifecycle === 'pending' && selected.value.status === 'ready' && !selected.value.blocked)
 const canBlock = computed(() => {
   const version = selected.value
-  if (!version || version.blocked) return false
+  if (!version || version.blocked || version.status !== 'ready') return false
   return version.wasPublic || (version.lifecycle === 'pending' && item.value?.publication_status === 'published')
+})
+const canCleanFailed = computed(() => selected.value?.status === 'failed'
+  && ['candidate', 'pending', 'rejected'].includes(selected.value.lifecycle))
+const canDeleteFailed = computed(() => selected.value?.status === 'failed'
+  && selected.value.lifecycle === 'active' && item.value?.status === 'failed')
+const actionDescription = computed(() => {
+  switch (action.value) {
+    case 'cancel':
+      return '清理后该失败版本会从列表隐藏，已上传的临时文件将在后台删除；当前可用版本不受影响，后台清理完成前仍会占用存储额度。'
+    case 'delete':
+      return '删除后这条失败视频记录会从用户端和后台队列移除，并清理已上传的临时文件；后台清理完成前仍会占用存储额度。'
+    case 'publish':
+      return '通过后，新打开的访问将使用该版本；历史房间与记录继续引用原版本。'
+    case 'reject':
+      return '退回后不会影响当前公开版本，投稿人可修改后重新提交。'
+    case 'block':
+      return '禁播后该版本不可再播放或签发新的播放地址。'
+    default:
+      return ''
+  }
+})
+const confirmVariant = computed(() => {
+  if (['block', 'cancel', 'delete'].includes(action.value)) return 'danger'
+  if (action.value === 'reject') return 'caution'
+  return 'primary'
 })
 
 function stageTone(version: AssetVersion) {
-  if (version.blocked || version.lifecycle === 'rejected') return 'ax-pill--danger'
+  if (version.status === 'failed' || version.blocked || version.lifecycle === 'rejected') return 'ax-pill--danger'
   if (version.lifecycle === 'pending') return 'ax-pill--warn'
   if (version.lifecycle === 'active') return 'ax-pill--green'
   if (version.lifecycle === 'history') return 'ax-pill--blue'
@@ -67,9 +88,14 @@ function statusLabel(version: AssetVersion) {
     ready: '媒体就绪',
     uploading: '待完成上传',
     processing: '校验中',
-    failed: '处理失败',
+    failed: '上传失败',
   }
   return status[version.status] ?? version.status
+}
+
+function displayVersionLabel(version: AssetVersion) {
+  if (version.status === 'failed') return '上传失败'
+  return versionStageLabel(version.lifecycle, version.blocked)
 }
 
 function openVersion(id: string) {
@@ -79,7 +105,11 @@ function openVersion(id: string) {
 
 function ask(next: VersionAction) {
   actionError.value = ''
-  note.value = ''
+  note.value = next === 'cancel'
+    ? '清理上传失败版本'
+    : next === 'delete'
+      ? '清理上传失败视频'
+      : ''
   action.value = next
 }
 
@@ -93,12 +123,23 @@ async function submitAction() {
   actionError.value = ''
   const currentAction = action.value
   try {
+    const path = currentAction === 'delete'
+      ? '/media/' + encodeURIComponent(item.value.id) + '/actions/delete'
+      : '/media/' + encodeURIComponent(item.value.id) + '/versions/' + encodeURIComponent(selected.value.versionId) + '/' + currentAction
     await spaceRequest(
-      '/media/' + encodeURIComponent(item.value.id) + '/versions/' + encodeURIComponent(selected.value.versionId) + '/' + currentAction,
+      path,
       'POST',
       { revision: item.value.revision, note: note.value.trim() },
     )
     action.value = ''
+    if (currentAction === 'delete') {
+      await router.push({ path: '/admin/content', query: { status: 'failed' } })
+      return
+    }
+    if (currentAction === 'cancel') {
+      await router.replace('/admin/content/assets/' + encodeURIComponent(assetId.value))
+      return
+    }
     notice.value = actionLabels[currentAction] + '成功'
     retry.value++
   } catch (cause) {
@@ -150,7 +191,7 @@ watch([assetId, versionId, retry], async (_, __, cleanup) => {
         <h1>{{ item?.title || '版本审核' }}</h1>
       </div>
       <div class="ax-toolbar" v-if="selected">
-        <span class="ax-pill" :class="stageTone(selected)">{{ versionStageLabel(selected.lifecycle, selected.blocked) }}</span>
+        <span class="ax-pill" :class="stageTone(selected)">{{ displayVersionLabel(selected) }}</span>
         <AppButton v-if="selected.status === 'ready'" variant="plain" @click="previewing = !previewing">
           {{ previewing ? '收起预览' : '预览该版本' }}
         </AppButton>
@@ -183,7 +224,7 @@ watch([assetId, versionId, retry], async (_, __, cleanup) => {
           <dl class="version-meta">
             <div>
               <dt>版本状态</dt>
-              <dd>{{ versionStageLabel(selected.lifecycle, selected.blocked) }}</dd>
+              <dd>{{ versionStageLabel(selected.lifecycle, selected.blocked) }} · {{ statusLabel(selected) }}</dd>
             </div>
             <div>
               <dt>文件大小</dt>
@@ -215,12 +256,21 @@ watch([assetId, versionId, retry], async (_, __, cleanup) => {
             </div>
           </dl>
 
+          <p v-if="selected.status === 'failed'" class="version-failed-note">
+            {{
+              selected.lifecycle === 'active'
+                ? '首次上传失败，可删除整条失败视频记录并清理临时文件。'
+                : '替换版本上传失败，可清理该失败版本，当前可用版本不受影响。'
+            }}
+          </p>
           <div class="version-actions">
             <template v-if="canReview">
               <AppButton variant="allow" @click="ask('publish')">发布为新版</AppButton>
               <AppButton variant="caution" @click="ask('reject')">退回版本</AppButton>
             </template>
             <AppButton v-if="canBlock" variant="danger" @click="ask('block')">禁播此版本</AppButton>
+            <AppButton v-if="canCleanFailed" variant="danger" @click="ask('cancel')">清理失败版本</AppButton>
+            <AppButton v-if="canDeleteFailed" variant="danger" @click="ask('delete')">删除失败视频</AppButton>
             <AppButton v-if="selected.blocked" disabled>已禁播</AppButton>
           </div>
           <p v-if="error" role="alert">{{ error }}</p>
@@ -242,7 +292,7 @@ watch([assetId, versionId, retry], async (_, __, cleanup) => {
               >
                 <span class="version-number">V{{ version.versionNo }}</span>
                 <span class="version-copy">
-                  <strong>{{ versionStageLabel(version.lifecycle, version.blocked) }}</strong>
+                  <strong>{{ displayVersionLabel(version) }}</strong>
                   <small>{{ statusLabel(version) }} · {{ version.durationMs > 0 ? duration(version.durationMs) : '时长未知' }}</small>
                 </span>
                 <span class="version-dot" aria-hidden="true"></span>
@@ -256,18 +306,24 @@ watch([assetId, versionId, retry], async (_, __, cleanup) => {
     <ConfirmDialog
       :open="!!action"
       :title="action ? actionLabels[action] : '版本操作'"
-      :description="action ? actionDescriptions[action] : ''"
+      :description="actionDescription"
       :busy="busy"
       :disabled="!note.trim()"
       :confirm-label="action ? actionLabels[action] : '确认'"
-      :variant="action === 'block' ? 'danger' : action === 'reject' ? 'caution' : 'primary'"
+      :variant="confirmVariant"
       @update:open="value => { if (!value && !busy) action = '' }"
       @confirm="submitAction"
     >
       <div class="version-confirm-field">
         <label class="ax-field">
           处理说明
-          <textarea v-model="note" maxlength="500" rows="3" :disabled="busy" placeholder="填写授权核对结论或处理原因" />
+          <textarea
+            v-model="note"
+            maxlength="500"
+            rows="3"
+            :disabled="busy"
+            :placeholder="action === 'delete' ? '说明清理失败记录的原因' : action === 'cancel' ? '说明清理失败版本的原因' : '填写授权核对结论或处理原因'"
+          />
         </label>
         <p v-if="actionError" class="version-confirm-error" role="alert">{{ actionError }}</p>
       </div>
@@ -343,6 +399,17 @@ watch([assetId, versionId, retry], async (_, __, cleanup) => {
   margin-top: 15px;
   padding-top: 13px;
   border-top: 1px solid var(--divider);
+}
+
+.version-failed-note {
+  margin: 14px 0 0;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--error) 26%, var(--divider));
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--error) 7%, var(--surface));
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.6;
 }
 
 .ax-count {

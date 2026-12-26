@@ -40,9 +40,17 @@ function ask(action: string, person?: Person) {
   error.value = ''
   target.value = person
   pending.value = action
-  note.value = action === 'submit' ? props.item.rights_source ?? '' : ''
+  note.value = action === 'submit'
+    ? props.item.rights_source ?? ''
+    : action === 'delete' && props.review && props.item.status === 'failed'
+      ? '清理上传失败视频'
+      : ''
 }
-const needsNote = computed(() => ['submit', 'reject', 'takedown'].includes(pending.value))
+const needsNote = computed(() => ['submit', 'reject', 'takedown'].includes(pending.value)
+  || pending.value === 'delete' && props.review && props.item.status === 'failed')
+const pendingTitle = computed(() => pending.value === 'delete' && props.review && props.item.status === 'failed'
+  ? '删除失败视频'
+  : actionLabels[pending.value] ?? '')
 const confirmVariant = computed(() => {
   if (['delete', 'takedown'].includes(pending.value)) return 'danger'
   if (['grant', 'grant_room', 'publish'].includes(pending.value)) return 'allow'
@@ -54,7 +62,9 @@ const explanation = computed(() => {
   switch (pending.value) {
     case 'grant_room': return '允许「' + target.value?.nickname + '」房间的成员观看《' + props.item.title + '》。'
     case 'revoke_room': return '撤销「' + target.value?.nickname + '」的片源观看权。' + limit
-    case 'delete': return '删除《' + props.item.title + '》后将从片库移除，同时解除 ' + props.management.grants.length + ' 项用户授权。' + limit
+    case 'delete': return props.item.status === 'failed'
+      ? '删除「' + props.item.title + '」后将从列表移除，并清理已上传的临时文件；后台清理完成前仍会占用存储额度。'
+      : '删除《' + props.item.title + '》后将从片库移除，同时解除 ' + props.management.grants.length + ' 项用户授权。' + limit
     case 'revoke': return '撤销 ' + target.value?.nickname + ' 的定向观看权。' + limit
     case 'grant': return '允许 ' + target.value?.nickname + ' 登录后在私有片库中观看此视频。'
     case 'submit': return '请填写授权来源，审核人员将核对视频与发布信息。'
@@ -84,6 +94,7 @@ async function confirm() {
     <div class="actions" v-if="review">
       <template v-if="status === 'pending'"><AppButton variant="allow" @click="ask('publish')">通过并发布</AppButton><AppButton variant="caution" @click="ask('reject')">退回投稿</AppButton></template>
       <AppButton v-if="status === 'published'" variant="danger" @click="ask('takedown')">下架视频</AppButton>
+      <AppButton v-if="item.status === 'failed'" variant="danger" @click="ask('delete')">删除失败视频</AppButton>
     </div>
     <template v-else>
       <div class="actions">
@@ -108,7 +119,7 @@ async function confirm() {
     </template>
     <p v-if="error && !pending" role="alert">{{ error }}</p>
     <details v-if="management.events.length"><summary>操作记录</summary><ul><li v-for="entry in management.events" :key="entry.id"><strong>{{ actionLabels[entry.action] ?? entry.action }}</strong> · {{ entry.actor }} · {{ new Date(entry.at_ms).toLocaleString() }}<p v-if="entry.note">{{ entry.note }}</p></li></ul></details>
-    <ConfirmDialog :variant="confirmVariant" :open="!!pending" :busy="busy" :title="actionLabels[pending] ?? ''" :description="explanation" @update:open="value => { if (!value) pending = '' }" @confirm="confirm">
+    <ConfirmDialog :variant="confirmVariant" :open="!!pending" :busy="busy" :title="pendingTitle" :confirm-label="pendingTitle" :description="explanation" @update:open="value => { if (!value) pending = '' }" @confirm="confirm">
       <label v-if="needsNote">{{ pending === 'submit' ? '授权来源' : '原因' }}<textarea v-model="note" maxlength="500" rows="3" /></label>
       <p v-if="error" role="alert">{{ error }}</p>
     </ConfirmDialog>

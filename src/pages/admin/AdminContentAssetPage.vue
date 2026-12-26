@@ -26,8 +26,10 @@ const coverUrl = computed(() => item.value?.has_cover && !coverFailed.value
   ? '/api/v1/media/' + encodeURIComponent(item.value.id) + '/cover?review=1'
   : '')
 const canPreview = computed(() => !!item.value && item.value.status === 'ready' && !item.value.playback_blocked)
+const displayStatus = computed(() => item.value?.status === 'failed' ? 'failed' : item.value?.publication_status ?? '')
 
 function statusTone(status: string) {
+  if (status === 'failed') return 'ax-pill--danger'
   if (status === 'pending') return 'ax-pill--warn'
   if (status === 'published') return 'ax-pill--green'
   if (status === 'rejected' || status === 'offline') return 'ax-pill--danger'
@@ -39,12 +41,22 @@ function actionLabel(action: string) {
     publish: '已通过并发布',
     reject: '已退回投稿',
     takedown: '已下架内容',
+    delete: '已删除失败视频',
   }
   return labels[action] ?? '操作已完成'
 }
 
 function changed(action: string) {
+  if (action === 'delete') {
+    void router.push({ path: '/admin/content', query: { status: 'failed' } })
+    return
+  }
   notice.value = actionLabel(action)
+  retry.value++
+}
+
+function versionsChanged(message?: string) {
+  if (message) notice.value = message
   retry.value++
 }
 
@@ -82,13 +94,13 @@ watch([assetId, retry], async (_, __, cleanup) => {
         <div class="ax-back-row">
           <AppButton variant="plain" class="ax-back" @click="router.push('/admin/content')">返回内容队列</AppButton>
           <span aria-hidden="true">/</span>
-          <span>首次投稿</span>
+          <span>{{ item?.status === 'failed' ? '失败上传' : '首次投稿' }}</span>
         </div>
         <h1>{{ item?.title || '内容审核' }}</h1>
       </div>
       <div class="ax-toolbar" v-if="item">
-        <span class="ax-pill" :class="statusTone(item.publication_status)">
-          {{ publicationLabels[item.publication_status] }}
+        <span class="ax-pill" :class="statusTone(displayStatus)">
+          {{ displayStatus === 'failed' ? '上传失败' : publicationLabels[item.publication_status] }}
         </span>
         <AppButton v-if="canPreview" variant="plain" @click="previewing = !previewing">
           {{ previewing ? '收起预览' : '预览视频' }}
@@ -156,7 +168,7 @@ watch([assetId, retry], async (_, __, cleanup) => {
 
       <div class="content-review-grid">
         <PublicationPanel :item="item" :management="info" review @changed="changed" />
-        <VersionPanel :item="item" :review="true" @changed="retry++" />
+        <VersionPanel :item="item" :review="true" @changed="versionsChanged" />
       </div>
     </template>
   </main>

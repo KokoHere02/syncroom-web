@@ -117,6 +117,10 @@ function changed(action: string) {
   notice.value = actionLabels[action] + '成功'
   retry.value++
 }
+function versionsChanged(message?: string) {
+  if (message) notice.value = message
+  retry.value++
+}
 </script>
 <template>
   <main class="video-page">
@@ -197,7 +201,7 @@ function changed(action: string) {
       <VideoActivity v-if="!review" :item="item" :actor-id="account.user?.id" :can-create="canCreate" :can-play="canPlay"
         @create="createRoom?.show($event)" @play="play" @count="recordCount = $event" />
       <CollectionView v-if="typeof route.query.collection==='string'" :id="route.query.collection" :current="item.id"/>
-      <VersionPanel v-if="info" :item="item" :review="review" @changed="retry++"/>
+      <VersionPanel v-if="info" :item="item" :review="review" @changed="versionsChanged"/>
       <PublicationPanel v-if="info" :item="item" :management="info" :review="review" @changed="changed" />
     </template>
   </main>

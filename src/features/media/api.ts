@@ -174,6 +174,9 @@ export async function listVideos(library: boolean, signal: AbortSignal) {
   if (!Array.isArray(data) || !data.every(isVideo)) throw new Error('无法读取片库数据')
   return data
 }
+export async function deleteFailedVideo(id: string, revision: number, signal: AbortSignal) {
+  await mediaPost(encodeURIComponent(id) + '/actions/delete', { revision, note: '' }, signal)
+}
 export async function mediaPost(path: string, payload: unknown, signal: AbortSignal, token?: string) {
   const headers = new Headers({ 'X-CSRF-Token': token ?? await csrfToken(signal) })
   const binary = payload instanceof Blob
