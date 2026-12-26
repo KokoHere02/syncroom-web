@@ -18,6 +18,7 @@ import { useTheme } from '../composables/useTheme'
 import { useAccountStore } from '../features/auth/account'
 import { activeDrafts, clearDrafts, draftCount } from '../features/notes/drafts'
 import { settlePageTransition } from '../router/pageScroll'
+import { useSlidingNavIndicator } from '../composables/useSlidingNavIndicator'
 
 interface NavigationItem {
   label: string
@@ -211,6 +212,18 @@ const logoutBusy = ref(false)
 const logoutError = ref('')
 const confirmDraftsOpen = ref(false)
 const pendingActorId = ref('')
+const sidebarNavRef = ref<HTMLElement | null>(null)
+const drawerNavRef = ref<HTMLElement | null>(null)
+const {
+  isReady: isSidebarIndicatorReady,
+  indicatorStyle: sidebarIndicatorStyle,
+  schedule: scheduleSidebarIndicator,
+} = useSlidingNavIndicator(sidebarNavRef)
+const {
+  isReady: isDrawerIndicatorReady,
+  indicatorStyle: drawerIndicatorStyle,
+  schedule: scheduleDrawerIndicator,
+} = useSlidingNavIndicator(drawerNavRef)
 
 const canAccessAdmin = computed(() => account.user?.role === 'operator' || account.user?.role === 'admin')
 const isAdmin = computed(() => account.user?.role === 'admin')
@@ -236,6 +249,11 @@ watch(() => route.fullPath, () => {
   accountMenuOpen.value = false
   logoutError.value = ''
 })
+
+watch([() => route.fullPath, navigationGroups], () => {
+  scheduleSidebarIndicator()
+  scheduleDrawerIndicator()
+}, { flush: 'post' })
 
 watch(accountMenuOpen, (isOpen) => {
   if (isOpen) logoutError.value = ''
@@ -327,7 +345,13 @@ async function confirmSignOut() {
         </span>
       </RouterLink>
 
-      <nav class="sidebar-nav" aria-label="管理后台导航">
+      <nav ref="sidebarNavRef" class="sidebar-nav" aria-label="管理后台导航">
+        <span
+          class="nav-highlight"
+          :class="{ 'is-ready': isSidebarIndicatorReady }"
+          :style="sidebarIndicatorStyle"
+          aria-hidden="true"
+        ></span>
         <section v-for="group in navigationGroups" :key="group.title" class="nav-group">
           <h2>{{ group.title }}</h2>
           <RouterLink
@@ -381,7 +405,13 @@ async function confirmSignOut() {
                       </AppButton>
                     </DialogClose>
                   </header>
-                  <nav class="drawer-nav" aria-label="管理后台导航">
+                  <nav ref="drawerNavRef" class="drawer-nav" aria-label="管理后台导航">
+                    <span
+                      class="nav-highlight"
+                      :class="{ 'is-ready': isDrawerIndicatorReady }"
+                      :style="drawerIndicatorStyle"
+                      aria-hidden="true"
+                    ></span>
                     <section v-for="group in navigationGroups" :key="group.title" class="nav-group">
                       <h2>{{ group.title }}</h2>
                       <RouterLink
@@ -568,6 +598,7 @@ async function confirmSignOut() {
 
 .sidebar-nav,
 .drawer-nav {
+  position: relative;
   display: grid;
   align-content: start;
   gap: 19px;
@@ -575,6 +606,7 @@ async function confirmSignOut() {
   padding: 19px 12px 22px;
   overflow-y: auto;
   scrollbar-width: thin;
+  isolation: isolate;
 }
 
 .sidebar-nav {
@@ -588,6 +620,8 @@ async function confirmSignOut() {
 }
 
 .nav-group h2 {
+  position: relative;
+  z-index: 1;
   margin: 0 0 5px;
   padding: 0 10px;
   color: var(--admin-muted);
@@ -596,8 +630,42 @@ async function confirmSignOut() {
   letter-spacing: .09em;
 }
 
+.nav-highlight {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  width: 0;
+  height: 0;
+  border: 1px solid color-mix(in srgb, var(--link) 16%, var(--admin-border));
+  border-radius: 10px;
+  background: var(--selection);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.nav-highlight::before {
+  content: '';
+  position: absolute;
+  top: 9px;
+  bottom: 9px;
+  left: -1px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--link);
+}
+
+.nav-highlight.is-ready {
+  transition:
+    transform 260ms var(--ease),
+    width 260ms var(--ease),
+    height 260ms var(--ease),
+    opacity 160ms ease;
+}
+
 .nav-link {
   position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -624,21 +692,8 @@ async function confirmSignOut() {
 }
 
 .nav-link.is-active {
-  border-color: color-mix(in srgb, var(--link) 16%, var(--admin-border));
-  background: var(--selection);
   color: var(--link);
   font-weight: 680;
-}
-
-.nav-link.is-active::before {
-  content: '';
-  position: absolute;
-  top: 9px;
-  bottom: 9px;
-  left: -1px;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: currentColor;
 }
 
 .admin-workspace {
@@ -860,7 +915,7 @@ async function confirmSignOut() {
 }
 
 @media (hover: hover) {
-  .nav-link:hover {
+  .nav-link:not(.is-active):hover {
     background: var(--admin-hover);
     color: var(--text);
   }
@@ -978,6 +1033,7 @@ async function confirmSignOut() {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .nav-highlight.is-ready,
   .admin-page-enter-active,
   .admin-page-leave-active {
     transition: none;
