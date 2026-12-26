@@ -9,14 +9,21 @@ import SlidingSegmented from '../../components/ui/SlidingSegmented.vue'
 import {
   adminErrorMessage,
   fetchCatalogSyncJobs,
+  importCatalogSelection,
   isRequestAborted,
+  searchCatalogCandidates,
   triggerCatalogSync,
+  type CatalogCandidate,
+  type CatalogImportResult,
+  type CatalogSearchResult,
   type CatalogSyncInput,
   type CatalogSyncJob,
   type CatalogSyncMode,
   type CatalogSyncSort,
   type CatalogSyncWorkType,
 } from '../../features/admin/api'
+
+const catalogSearchMaxSelection = 50
 
 const modeOptions = [
   { value: 'discover', label: '按条件发现' },
@@ -102,8 +109,26 @@ const isSubmitting = ref(false)
 const loadError = ref('')
 const submitError = ref('')
 const notice = ref('')
+const searchResult = ref<CatalogSearchResult | null>(null)
+const searchPage = ref(1)
+const searchedQuery = ref('')
+const searchedType = ref<CatalogSyncWorkType>('movie')
+const hasSearched = ref(false)
+const searchBusy = ref(false)
+const searchError = ref('')
+const searchTouched = ref(false)
+const selectedIds = ref<ReadonlySet<string>>(new Set())
+const candidateIndex = ref<ReadonlyMap<string, CatalogCandidate>>(new Map())
+const failedImageUrls = ref<ReadonlySet<string>>(new Set())
+const importBusy = ref(false)
+const importError = ref('')
+const importReport = ref<CatalogImportResult | null>(null)
 const retryCount = ref(0)
 let pollTimer: number | undefined
+let searchController: AbortController | undefined
+let importController: AbortController | undefined
+let searchToken = 0
+let importToken = 0
 
 const pageCount = computed(() => parseWholeNumber(pages.value))
 const pageError = computed(() => {
@@ -113,12 +138,13 @@ const pageError = computed(() => {
   return ''
 })
 const normalizedQuery = computed(() => query.value.trim())
-const queryError = computed(() => {
+const rawQueryError = computed(() => {
   if (mode.value !== 'search') return ''
   if (!normalizedQuery.value) return '请输入要搜索的片名、剧名或原名'
   if ([...normalizedQuery.value].length > 100) return '关键词不能超过 100 个字符'
   return ''
 })
+const queryError = computed(() => searchTouched.value ? rawQueryError.value : '')
 const normalizedYearFrom = computed(() => parseOptionalYear(yearFrom.value))
 const normalizedYearTo = computed(() => parseOptionalYear(yearTo.value))
 const yearError = computed(() => {
@@ -133,9 +159,10 @@ const yearError = computed(() => {
   }
   return ''
 })
-const canSubmit = computed(() =>
-  !isSubmitting.value && !pageError.value && !queryError.value && !yearError.value,
-)
+const canSubmit = computed(() => {
+  if (mode.value === 'search') return !searchBusy.value && !importBusy.value
+  return !isSubmitting.value && !pageError.value && !queryError.value && !yearError.value
+})
 const activeJobCount = computed(() =>
   jobs.value.filter(job => job.status === 'queued' || job.status === 'running').length,
 )
@@ -152,6 +179,33 @@ const isPageStepDownDisabled = computed(() =>
 const isPageStepUpDisabled = computed(() =>
   Number.isInteger(pageCount.value) && pageCount.value >= 500,
 )
+const searchItems = computed(() => searchResult.value?.items ?? [])
+const selectedCount = computed(() => selectedIds.value.size)
+const selectedExistingCount = computed(() => {
+  let count = 0
+  for (const id of selectedIds.value) {
+    if (candidateIndex.value.get(id)?.alreadyImported) count++
+  }
+  return count
+})
+const isSelectionLimitReached = computed(() => selectedCount.value >= catalogSearchMaxSelection)
+const allPageSelected = computed(() =>
+  searchItems.value.length > 0 && searchItems.value.every(item => selectedIds.value.has(item.externalId)),
+)
+const displayedTotalPages = computed(() => Math.max(1, searchResult.value?.totalPages ?? 0))
+const resultCountLabel = computed(() => {
+  const result = searchResult.value
+  if (!result) return ''
+  if (result.workType === 'anime') return `本页 ${result.items.length} 部动画`
+  return `共 ${result.totalResults} 条`
+})
+const canGoPrevPage = computed(() =>
+  !searchBusy.value && !importBusy.value && searchResult.value !== null && searchResult.value.page > 1,
+)
+const canGoNextPage = computed(() =>
+  !searchBusy.value && !importBusy.value && searchResult.value !== null &&
+  searchResult.value.page < displayedTotalPages.value,
+)
 
 const sortDescription = computed(() => {
   if (sort.value === 'rating') {
@@ -167,25 +221,40 @@ const sortDescription = computed(() => {
 
 const searchDescription = computed(() => {
   if (workType.value === 'anime') {
-    return '搜索按 TMDB 相关度返回，仅保留 TMDB 动画作品。'
+    return '按 TMDB 相关度搜索，仅展示 TMDB 动画作品，勾选后手动导入。'
   }
-  return '搜索按 TMDB 相关度返回，不提供自定义排序或筛选。'
+  return '按 TMDB 相关度搜索，结果不会自动导入，由你勾选后再导入。'
 })
 
 const executionSummary = computed(() => {
   const parts = [typeLabels[workType.value]]
   if (mode.value === 'search') {
-    parts.push(`关键词“${normalizedQuery.value || '待填写'}”`)
-  } else {
-    parts.push(sortLabels[sort.value])
-    if (region.value !== 'all') {
-      parts.push(regionLabels[region.value] || region.value)
+    if (!hasSearched.value) {
+      parts.push('搜索后勾选要导入的作品')
+    } else {
+      parts.push(`关键词“${searchedQuery.value}”`)
+      if (searchBusy.value) {
+        parts.push('正在搜索…')
+      } else if (searchResult.value) {
+        const result = searchResult.value
+        parts.push(`第 ${result.page} / ${displayedTotalPages.value} 页`)
+        parts.push(result.workType === 'anime'
+          ? `本页 ${result.items.length} 部动画`
+          : `共 ${result.totalResults} 条`)
+      } else if (searchError.value) {
+        parts.push('搜索失败')
+      }
     }
-    if (normalizedYearFrom.value || normalizedYearTo.value) {
-      parts.push(formatYearRange(normalizedYearFrom.value, normalizedYearTo.value))
-    }
-    if (genre.value !== 'all') parts.push(genreLabels[genre.value] || genre.value)
+    return parts.join(' · ')
   }
+  parts.push(sortLabels[sort.value])
+  if (region.value !== 'all') {
+    parts.push(regionLabels[region.value] || region.value)
+  }
+  if (normalizedYearFrom.value || normalizedYearTo.value) {
+    parts.push(formatYearRange(normalizedYearFrom.value, normalizedYearTo.value))
+  }
+  if (genre.value !== 'all') parts.push(genreLabels[genre.value] || genre.value)
   if (!pageError.value) parts.push(`约 ${pageCount.value * 20} 条`)
   return parts.join(' · ')
 })
@@ -209,12 +278,21 @@ function formatYearRange(from: number, to: number) {
 }
 
 function setMode(value: string) {
-  if (value === 'discover' || value === 'search') mode.value = value
+  if (importBusy.value) return
+  if ((value === 'discover' || value === 'search') && value !== mode.value) {
+    mode.value = value
+  }
 }
 
 function setWorkType(value: string) {
-  if (value === 'movie' || value === 'tv' || value === 'anime') {
-    workType.value = value
+  if (importBusy.value) return
+  if (value !== 'movie' && value !== 'tv' && value !== 'anime') return
+  if (workType.value === value) return
+  workType.value = value
+  cancelSearch()
+  resetSearchState()
+  if (mode.value === 'search' && normalizedQuery.value && !rawQueryError.value) {
+    void executeSearch(1, { resetSelection: true })
   }
 }
 
@@ -232,6 +310,252 @@ function stepPages(delta: -1 | 1) {
     return
   }
   pages.value = String(Math.min(500, Math.max(1, pageCount.value + delta)))
+}
+
+function cancelSearch() {
+  searchController?.abort()
+  searchController = undefined
+  searchToken++
+  searchBusy.value = false
+}
+
+function resetSearchState() {
+  searchResult.value = null
+  searchPage.value = 1
+  searchedQuery.value = ''
+  searchedType.value = workType.value
+  hasSearched.value = false
+  searchBusy.value = false
+  searchError.value = ''
+  selectedIds.value = new Set()
+  candidateIndex.value = new Map()
+  failedImageUrls.value = new Set()
+  importError.value = ''
+  importReport.value = null
+}
+
+async function executeSearch(
+  page: number,
+  options: { resetSelection: boolean; query?: string; type?: CatalogSyncWorkType },
+) {
+  const queryText = options.query ?? normalizedQuery.value
+  const searchType = options.type ?? workType.value
+  if (!queryText) return
+  searchController?.abort()
+  const controller = new AbortController()
+  searchController = controller
+  const token = ++searchToken
+  searchPage.value = page
+  searchedQuery.value = queryText
+  searchedType.value = searchType
+  hasSearched.value = true
+  searchBusy.value = true
+  searchError.value = ''
+  searchResult.value = null
+  if (options.resetSelection) {
+    selectedIds.value = new Set()
+    candidateIndex.value = new Map()
+    failedImageUrls.value = new Set()
+    importError.value = ''
+    importReport.value = null
+  }
+  try {
+    const result = await searchCatalogCandidates(
+      { type: searchType, query: queryText, page },
+      controller.signal,
+    )
+    if (token !== searchToken) return
+    searchResult.value = result
+    searchPage.value = result.page
+    const nextIndex = new Map(candidateIndex.value)
+    for (const item of result.items) nextIndex.set(item.externalId, item)
+    candidateIndex.value = nextIndex
+  } catch (cause) {
+    if (token !== searchToken || isRequestAborted(cause)) return
+    searchError.value = adminErrorMessage(cause)
+  } finally {
+    if (token === searchToken) {
+      searchBusy.value = false
+      searchController = undefined
+    }
+  }
+}
+
+function submitSearch() {
+  searchTouched.value = true
+  if (rawQueryError.value || searchBusy.value || importBusy.value) return
+  void executeSearch(1, { resetSelection: true })
+}
+
+function retrySearch() {
+  if (searchBusy.value || importBusy.value) return
+  void executeSearch(searchPage.value, {
+    resetSelection: false,
+    query: searchedQuery.value,
+    type: searchedType.value,
+  })
+}
+
+function goToSearchPage(page: number) {
+  if (searchBusy.value || importBusy.value) return
+  if (page < 1 || page > displayedTotalPages.value) return
+  if (searchResult.value && page === searchResult.value.page) return
+  void executeSearch(page, {
+    resetSelection: false,
+    query: searchedQuery.value,
+    type: searchedType.value,
+  })
+}
+
+function handleFormSubmit() {
+  if (mode.value === 'search') {
+    submitSearch()
+    return
+  }
+  void submitSync()
+}
+
+function isSelected(id: string) {
+  return selectedIds.value.has(id)
+}
+
+function toggleCandidate(id: string) {
+  if (importBusy.value || searchBusy.value) return
+  const current = selectedIds.value
+  if (current.has(id)) {
+    const next = new Set(current)
+    next.delete(id)
+    selectedIds.value = next
+    return
+  }
+  if (current.size >= catalogSearchMaxSelection) {
+    importError.value = `一次最多导入 ${catalogSearchMaxSelection} 部作品，请先取消部分已选项。`
+    return
+  }
+  const next = new Set(current)
+  next.add(id)
+  selectedIds.value = next
+}
+
+function toggleAllPage() {
+  if (importBusy.value || searchBusy.value) return
+  const items = searchItems.value
+  if (!items.length) return
+  const next = new Set(selectedIds.value)
+  if (allPageSelected.value) {
+    for (const item of items) next.delete(item.externalId)
+    selectedIds.value = next
+    return
+  }
+  let truncated = false
+  for (const item of items) {
+    if (next.has(item.externalId)) continue
+    if (next.size >= catalogSearchMaxSelection) {
+      truncated = true
+      break
+    }
+    next.add(item.externalId)
+  }
+  selectedIds.value = next
+  if (truncated) importError.value = `一次最多导入 ${catalogSearchMaxSelection} 部作品，已选满上限。`
+}
+
+function clearSelection() {
+  if (importBusy.value) return
+  selectedIds.value = new Set()
+  importError.value = ''
+}
+
+async function importSelected() {
+  const target = searchResult.value
+  if (!target || importBusy.value || searchBusy.value || selectedIds.value.size === 0) return
+  const ids = [...selectedIds.value]
+  importController?.abort()
+  const controller = new AbortController()
+  importController = controller
+  const token = ++importToken
+  importBusy.value = true
+  importError.value = ''
+  importReport.value = null
+  try {
+    const outcome = await importCatalogSelection(
+      { type: target.workType, externalIds: ids },
+      controller.signal,
+    )
+    if (token !== importToken || controller.signal.aborted) return
+    const importedSet = new Set(outcome.importedIds)
+    const failedSet = new Set(outcome.failed.map(failure => failure.externalId))
+    const failed = outcome.failed.map(failure => failure.title
+      ? failure
+      : { ...failure, title: candidateIndex.value.get(failure.externalId)?.title ?? '' })
+    importReport.value = { ...outcome, failed }
+    if (importedSet.size) {
+      const nextIndex = new Map(candidateIndex.value)
+      for (const [id, candidate] of nextIndex) {
+        if (importedSet.has(id)) nextIndex.set(id, { ...candidate, alreadyImported: true })
+      }
+      candidateIndex.value = nextIndex
+      const current = searchResult.value
+      if (current) {
+        searchResult.value = {
+          ...current,
+          items: current.items.map(item => importedSet.has(item.externalId)
+            ? { ...item, alreadyImported: true }
+            : item),
+        }
+      }
+    }
+    const nextSelected = new Set<string>()
+    for (const id of selectedIds.value) {
+      if (!importedSet.has(id) && !failedSet.has(id)) nextSelected.add(id)
+    }
+    for (const id of failedSet) {
+      if (selectedIds.value.has(id)) nextSelected.add(id)
+    }
+    selectedIds.value = nextSelected
+  } catch (cause) {
+    if (token !== importToken || isRequestAborted(cause)) return
+    importError.value = adminErrorMessage(cause)
+  } finally {
+    if (token === importToken) {
+      importBusy.value = false
+      importController = undefined
+    }
+  }
+}
+
+function candidateImageUrl(candidate: CatalogCandidate) {
+  for (const url of [candidate.posterUrl, candidate.backdropUrl]) {
+    if (url && !failedImageUrls.value.has(url)) return url
+  }
+  return ''
+}
+
+function markImageFailed(url: string) {
+  if (!url || failedImageUrls.value.has(url)) return
+  const next = new Set(failedImageUrls.value)
+  next.add(url)
+  failedImageUrls.value = next
+}
+
+function candidateInitial(candidate: CatalogCandidate) {
+  return [...candidate.title.trim()][0] || '幕'
+}
+
+function candidateAriaLabel(candidate: CatalogCandidate) {
+  const parts = [`选择《${candidate.title}》`]
+  if (candidate.releaseYear) parts.push(`${candidate.releaseYear} 年`)
+  parts.push(candidate.alreadyImported ? '已收录，导入时将更新元数据' : '尚未收录')
+  return parts.join('，')
+}
+
+function candidateDisabledHint(candidate: CatalogCandidate) {
+  if (importBusy.value) return '正在导入所选作品'
+  if (searchBusy.value) return '正在搜索作品'
+  if (!isSelected(candidate.externalId) && isSelectionLimitReached.value) {
+    return `一次最多导入 ${catalogSearchMaxSelection} 部作品`
+  }
+  return undefined
 }
 
 function schedulePoll() {
@@ -261,23 +585,19 @@ watch(retryCount, async (_, __, cleanup) => {
 }, { immediate: true })
 
 async function submitSync() {
-  if (!canSubmit.value) return
+  if (mode.value !== 'discover' || !canSubmit.value) return
   const input: CatalogSyncInput = {
     provider: 'tmdb',
     type: workType.value,
-    mode: mode.value,
+    mode: 'discover',
     pages: pageCount.value,
-  }
-  if (mode.value === 'search') {
-    input.query = normalizedQuery.value
-  } else {
-    input.sort = sort.value
-    input.filters = {
+    sort: sort.value,
+    filters: {
       region: region.value !== 'all' ? region.value : undefined,
       genre: genre.value !== 'all' ? genre.value : undefined,
       year_from: normalizedYearFrom.value || undefined,
       year_to: normalizedYearTo.value || undefined,
-    }
+    },
   }
   isSubmitting.value = true
   submitError.value = ''
@@ -334,6 +654,8 @@ function formatTime(valueMs: number) {
 
 onUnmounted(() => {
   if (pollTimer !== undefined) window.clearTimeout(pollTimer)
+  searchController?.abort()
+  importController?.abort()
 })
 </script>
 
@@ -351,13 +673,14 @@ onUnmounted(() => {
       </template>
     </AdminPageHeader>
 
-    <form class="sync-panel" aria-label="新建同步任务" @submit.prevent="submitSync">
+    <form class="sync-panel" aria-label="目录同步" @submit.prevent="handleFormSubmit">
       <div class="sync-topline">
         <div class="sync-tabs">
           <SlidingSegmented
             :model-value="mode"
             :options="modeOptions"
             label="同步方式"
+            :disabled="importBusy"
             @update:model-value="setMode"
           />
           <span class="topline-divider" aria-hidden="true" />
@@ -365,6 +688,7 @@ onUnmounted(() => {
             :model-value="workType"
             :options="typeOptions"
             label="作品类型"
+            :disabled="importBusy"
             @update:model-value="setWorkType"
           />
         </div>
@@ -438,6 +762,7 @@ onUnmounted(() => {
             type="search"
             maxlength="100"
             autocomplete="off"
+            enterkeyhint="search"
             placeholder="输入片名、剧名或原名"
             :title="searchDescription"
             :aria-invalid="Boolean(queryError)"
@@ -446,7 +771,11 @@ onUnmounted(() => {
         </label>
 
         <div class="sync-actions">
-          <div class="page-stepper" :class="{ 'is-invalid': Boolean(pageError) }">
+          <div
+            v-if="mode === 'discover'"
+            class="page-stepper"
+            :class="{ 'is-invalid': Boolean(pageError) }"
+          >
             <button
               type="button"
               class="stepper-button"
@@ -480,24 +809,239 @@ onUnmounted(() => {
             </button>
           </div>
 
-          <AppButton type="submit" class="submit-button" :busy="isSubmitting" :disabled="!canSubmit">
-            <span>开始同步</span>
-            <svg class="submit-arrow" viewBox="0 0 16 16" aria-hidden="true">
+          <AppButton
+            type="submit"
+            class="submit-button"
+            :busy="mode === 'search' ? searchBusy : isSubmitting"
+            :disabled="!canSubmit"
+          >
+            <span>{{ mode === 'search' ? '搜索' : '开始同步' }}</span>
+            <svg v-if="mode === 'discover'" class="submit-arrow" viewBox="0 0 16 16" aria-hidden="true">
               <path d="M2.5 8h10M8.5 4l4 4-4 4" />
+            </svg>
+            <svg v-else class="submit-arrow" viewBox="0 0 16 16" aria-hidden="true">
+              <circle cx="7" cy="7" r="4.1" />
+              <path d="m10.1 10.1 3.1 3.1" />
             </svg>
           </AppButton>
         </div>
       </div>
 
-      <div v-if="queryError || yearError || pageError" class="form-errors">
+      <p v-if="mode === 'search' && !hasSearched" class="mode-hint">
+        输入片名、剧名或原名搜索 TMDB 候选作品。结果会先列在这里，由你勾选后再导入目录。
+      </p>
+
+      <div v-if="queryError || (mode === 'discover' && (yearError || pageError))" class="form-errors">
         <p v-if="queryError" id="catalog-sync-query-error" role="alert">{{ queryError }}</p>
-        <p v-if="yearError" id="catalog-sync-year-error" role="alert">{{ yearError }}</p>
-        <p v-if="pageError" id="catalog-sync-page-error" role="alert">{{ pageError }}</p>
+        <p v-if="mode === 'discover' && yearError" id="catalog-sync-year-error" role="alert">{{ yearError }}</p>
+        <p v-if="mode === 'discover' && pageError" id="catalog-sync-page-error" role="alert">{{ pageError }}</p>
       </div>
 
-      <p v-if="notice" class="feedback is-success" role="status">{{ notice }}</p>
-      <p v-if="submitError" class="feedback is-error" role="alert">{{ submitError }}</p>
+      <p v-if="notice && mode === 'discover'" class="feedback is-success" role="status">{{ notice }}</p>
+      <p v-if="submitError && mode === 'discover'" class="feedback is-error" role="alert">{{ submitError }}</p>
     </form>
+
+    <section
+      v-if="mode === 'search' && hasSearched"
+      class="results-panel"
+      aria-labelledby="catalog-sync-results-title"
+    >
+      <div class="results-head">
+        <div class="results-heading">
+          <h2 id="catalog-sync-results-title">检索结果</h2>
+          <span v-if="searchResult" class="task-count">{{ resultCountLabel }}</span>
+          <span v-if="searchedQuery" class="results-query">“{{ searchedQuery }}”</span>
+        </div>
+        <div
+          v-if="searchResult && (selectedCount > 0 || searchItems.length > 0)"
+          class="selection-bar"
+        >
+          <span class="selection-count" aria-live="polite">已选 {{ selectedCount }} 项</span>
+          <span v-if="selectedExistingCount" class="selection-note">
+            含 {{ selectedExistingCount }} 项已收录，导入时将更新
+          </span>
+          <div class="selection-actions">
+            <AppButton
+              variant="plain"
+              class="selection-button"
+              :disabled="!searchItems.length || searchBusy || importBusy"
+              @click="toggleAllPage"
+            >
+              {{ allPageSelected ? '取消本页' : '全选本页' }}
+            </AppButton>
+            <AppButton
+              variant="plain"
+              class="selection-button"
+              :disabled="selectedCount === 0 || importBusy"
+              @click="clearSelection"
+            >
+              清空
+            </AppButton>
+            <AppButton
+              type="button"
+              class="import-button"
+              :busy="importBusy"
+              :disabled="selectedCount === 0 || searchBusy"
+              @click="importSelected"
+            >
+              <svg v-if="!importBusy" class="import-icon" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M8 2.6v7.2M5.2 7.2 8 10l2.8-2.8M3 13.1h10" />
+              </svg>
+              <span>{{ importBusy ? '正在导入…' : `导入所选（${selectedCount}）` }}</span>
+            </AppButton>
+          </div>
+        </div>
+      </div>
+
+      <div v-if="importReport" class="import-feedback">
+        <p v-if="importReport.importedIds.length" class="import-success" role="status">
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d="m3.4 8.4 3 3 6.2-6.8" />
+          </svg>
+          已导入 {{ importReport.importedIds.length }} 部作品：新增 {{ importReport.created }} 部，更新 {{ importReport.updated }} 部。
+        </p>
+        <div v-if="importReport.failed.length" class="import-failures" role="alert">
+          <p>{{ importReport.failed.length }} 部作品未能导入，失败项已保留选中，可重试。</p>
+          <ul>
+            <li v-for="failure in importReport.failed" :key="failure.externalId">
+              <strong>{{ failure.title || `TMDB #${failure.externalId}` }}</strong>
+              <span>{{ failure.message }}</span>
+            </li>
+          </ul>
+        </div>
+      </div>
+      <p v-if="importError" class="feedback is-error results-error" role="alert">{{ importError }}</p>
+
+      <div class="results-content">
+        <AdminStatePanel
+          v-if="searchBusy"
+          state="loading"
+          title="正在搜索 TMDB 候选作品…"
+          description="搜索只读取候选信息，不会自动写入目录。"
+          compact
+        />
+        <AdminStatePanel
+          v-else-if="searchError"
+          state="error"
+          title="搜索失败"
+          :description="searchError"
+          retry-label="重新搜索"
+          compact
+          @retry="retrySearch"
+        />
+        <AdminStatePanel
+          v-else-if="!searchItems.length"
+          state="empty"
+          title="没有找到匹配作品"
+          :description="searchResult?.workType === 'anime'
+            ? '当前仅展示 TMDB 动画作品，可换一个关键词或翻到下一页查看。'
+            : '换一个更短的片名、原名或调整作品类型再试试。'"
+          compact
+        />
+        <ul v-else class="candidate-grid">
+          <li v-for="item in searchItems" :key="item.externalId" class="candidate-item">
+            <label
+              class="candidate-card"
+              :class="{
+                'is-selected': isSelected(item.externalId),
+                'is-locked': importBusy || searchBusy || (!isSelected(item.externalId) && isSelectionLimitReached),
+              }"
+              :title="candidateDisabledHint(item)"
+            >
+              <input
+                class="candidate-check"
+                type="checkbox"
+                :checked="isSelected(item.externalId)"
+                :disabled="importBusy || searchBusy || (!isSelected(item.externalId) && isSelectionLimitReached)"
+                :aria-label="candidateAriaLabel(item)"
+                @change="toggleCandidate(item.externalId)"
+              >
+              <span class="candidate-visual">
+                <img
+                  v-if="candidateImageUrl(item)"
+                  :src="candidateImageUrl(item)"
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                  @error="markImageFailed(candidateImageUrl(item))"
+                >
+                <span v-else class="candidate-fallback" aria-hidden="true">
+                  {{ candidateInitial(item) }}
+                </span>
+                <span class="candidate-select-mark" aria-hidden="true">
+                  <svg viewBox="0 0 16 16">
+                    <path d="m3.4 8.4 3 3 6.2-6.8" />
+                  </svg>
+                </span>
+                <span v-if="item.rating > 0" class="candidate-rating">
+                  <span aria-hidden="true">★</span>
+                  {{ item.rating.toFixed(1) }}
+                </span>
+              </span>
+              <span class="candidate-copy">
+                <strong class="candidate-title">{{ item.title }}</strong>
+                <span
+                  v-if="item.originalTitle && item.originalTitle !== item.title"
+                  class="candidate-original"
+                >
+                  {{ item.originalTitle }}
+                </span>
+                <span class="candidate-meta">
+                  <span v-if="item.alreadyImported" class="candidate-imported">已收录</span>
+                  <span v-if="item.releaseYear" class="meta-fact">{{ item.releaseYear }}</span>
+                  <span class="meta-fact">{{ typeLabels[item.workType] }}</span>
+                  <span v-if="item.region" class="meta-fact">{{ item.region }}</span>
+                  <span v-if="item.episodeCount > 0" class="meta-fact">{{ item.episodeCount }} 集</span>
+                </span>
+                <span v-if="item.genres.length" class="candidate-genres">
+                  <span
+                    v-for="genre in item.genres.slice(0, 3)"
+                    :key="genre"
+                    class="genre-chip"
+                  >
+                    {{ genre }}
+                  </span>
+                  <span v-if="item.genres.length > 3" class="genre-more">
+                    +{{ item.genres.length - 3 }}
+                  </span>
+                </span>
+                <span class="candidate-overview" :class="{ 'is-placeholder': !item.overview }">
+                  {{ item.overview || '暂无简介' }}
+                </span>
+              </span>
+            </label>
+          </li>
+        </ul>
+      </div>
+
+      <div v-if="searchResult && displayedTotalPages > 1" class="results-foot">
+        <p class="page-status">第 {{ searchResult.page }} / {{ displayedTotalPages }} 页</p>
+        <div class="page-actions">
+          <AppButton
+            variant="plain"
+            class="page-button"
+            :disabled="!canGoPrevPage"
+            @click="goToSearchPage(searchResult.page - 1)"
+          >
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="m9.8 3.6-4.4 4.4 4.4 4.4" />
+            </svg>
+            上一页
+          </AppButton>
+          <AppButton
+            variant="plain"
+            class="page-button"
+            :disabled="!canGoNextPage"
+            @click="goToSearchPage(searchResult.page + 1)"
+          >
+            下一页
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="m6.2 3.6 4.4 4.4-4.4 4.4" />
+            </svg>
+          </AppButton>
+        </div>
+      </div>
+    </section>
 
     <section class="jobs-section" aria-labelledby="catalog-sync-jobs-title">
       <div class="section-heading">
@@ -547,7 +1091,7 @@ onUnmounted(() => {
         v-else-if="!jobs.length"
         state="empty"
         title="暂无同步任务"
-        description="在上方选择条件后，可以创建第一次目录同步。"
+        description="按条件发现会创建后台同步任务；关键词搜索可在候选结果中勾选作品手动导入。"
       />
       <AdminStatePanel
         v-else-if="!visibleJobs.length"
@@ -1098,6 +1642,555 @@ onUnmounted(() => {
   color: var(--error);
 }
 
+.mode-hint {
+  margin: -2px 0 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.results-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  width: 100%;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--divider);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow-soft);
+}
+
+.results-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  min-width: 0;
+}
+
+.results-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  min-width: 0;
+}
+
+.results-heading h2 {
+  margin: 0;
+  color: var(--text);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.4;
+  letter-spacing: -.02em;
+}
+
+.results-query {
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.selection-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 7px 10px;
+  min-width: 0;
+  margin-left: auto;
+}
+
+.selection-count {
+  display: inline-flex;
+  align-items: center;
+  min-height: 25px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--selection);
+  color: var(--link);
+  font-size: 12px;
+  font-weight: 680;
+  line-height: 1.3;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.selection-note {
+  color: var(--text-muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.selection-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-left: auto;
+}
+
+.selection-actions .selection-button.app-button {
+  min-height: 34px;
+  padding: 0 11px;
+  border-radius: 9px;
+  font-size: 12.5px;
+}
+
+.import-button.app-button[data-variant='primary'] {
+  --face: linear-gradient(180deg, light-dark(#26384f, #f7f8fa), light-dark(#142332, #e2e6ea));
+  --bottom: light-dark(#142332, #e2e6ea);
+  --edge: light-dark(#142332, #fff);
+  --label: light-dark(#fff, #121416);
+  --button-highlight: light-dark(#ffffff66, #ffffffd9);
+  flex: 0 0 auto;
+  gap: 7px;
+  min-height: 36px;
+  padding: 0 13px;
+  border-radius: 9px;
+  font-size: 13px;
+}
+
+.import-icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.import-feedback {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.import-success {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  padding: 9px 12px;
+  border: 1px solid color-mix(in srgb, var(--green) 26%, var(--divider));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--green-bg) 62%, transparent);
+  color: var(--green);
+  font-size: 12.5px;
+  font-weight: 620;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.import-success svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.import-failures {
+  padding: 9px 12px;
+  border: 1px solid color-mix(in srgb, var(--error) 28%, var(--divider));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--error) 7%, var(--surface));
+  color: var(--error);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.import-failures > p {
+  margin: 0;
+  font-weight: 620;
+}
+
+.import-failures ul {
+  display: grid;
+  gap: 3px;
+  max-height: 128px;
+  margin: 6px 0 0;
+  padding: 0 4px 0 16px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  list-style: disc;
+}
+
+.import-failures li {
+  overflow-wrap: anywhere;
+}
+
+.import-failures li strong {
+  font-weight: 680;
+}
+
+.import-failures li span {
+  margin-left: 6px;
+  opacity: .92;
+}
+
+.results-error {
+  margin: -4px 0 0;
+  padding: 8px 11px;
+  border: 1px solid color-mix(in srgb, var(--error) 28%, var(--divider));
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--error) 7%, var(--surface));
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.results-content {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.candidate-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 12px;
+  align-items: stretch;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.candidate-item {
+  display: flex;
+  min-width: 0;
+}
+
+.candidate-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: clamp(84px, 24%, 108px) minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--divider);
+  border-radius: 13px;
+  background: var(--surface);
+  box-shadow: 0 1px 2px light-dark(rgb(29 46 68 / .05), rgb(0 0 0 / .16));
+  cursor: pointer;
+  transition:
+    transform 200ms var(--ease),
+    border-color 180ms ease,
+    background-color 180ms ease,
+    box-shadow 200ms var(--ease);
+}
+
+.candidate-card.is-selected {
+  border-color: var(--link);
+  background: color-mix(in srgb, var(--selection) 42%, var(--surface));
+  box-shadow: 0 0 0 1px var(--link), 0 6px 16px -10px light-dark(rgb(34 92 156 / .55), rgb(0 0 0 / .6));
+}
+
+.candidate-card.is-locked {
+  cursor: default;
+}
+
+.candidate-card:has(.candidate-check:focus-visible) {
+  outline: 2px solid var(--link);
+  outline-offset: 2px;
+}
+
+.candidate-check {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.candidate-visual {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  border-radius: 10px;
+  background: linear-gradient(155deg, color-mix(in srgb, var(--link) 54%, #111722), #111722);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / .07);
+}
+
+.candidate-visual img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: var(--input-bg);
+  transition: transform 260ms var(--ease);
+}
+
+.candidate-fallback {
+  color: rgb(243 247 255 / .94);
+  font-size: 24px;
+  font-weight: 720;
+  line-height: 1;
+  text-shadow: 0 2px 8px rgb(0 0 0 / .28);
+}
+
+.candidate-select-mark {
+  position: absolute;
+  top: 7px;
+  left: 7px;
+  display: grid;
+  place-items: center;
+  width: 23px;
+  height: 23px;
+  border: 1.5px solid rgb(255 255 255 / .86);
+  border-radius: 7px;
+  background: rgb(12 18 28 / .48);
+  color: transparent;
+  box-shadow: 0 2px 6px rgb(0 0 0 / .28);
+  backdrop-filter: blur(5px);
+  transition:
+    transform 160ms var(--ease),
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease;
+}
+
+.candidate-select-mark svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.candidate-card.is-selected .candidate-select-mark {
+  border-color: rgb(255 255 255 / .92);
+  background: linear-gradient(180deg, #52a8ff, #1e7bff 36%, #0e5ce6);
+  color: #fff;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .42), 0 2px 6px rgb(0 0 0 / .32);
+  transform: scale(1.04);
+}
+
+.candidate-rating {
+  position: absolute;
+  bottom: 7px;
+  left: 7px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgb(12 18 28 / .7);
+  color: #ffda8f;
+  font-size: 10.5px;
+  font-weight: 690;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  backdrop-filter: blur(5px);
+}
+
+.candidate-rating span {
+  font-size: 9px;
+}
+
+.candidate-copy {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  min-width: 0;
+}
+
+.candidate-title {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 680;
+  line-height: 1.38;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.candidate-original {
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 11.5px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.candidate-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px 6px;
+  min-height: 19px;
+  color: var(--text-muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+
+.candidate-imported {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 19px;
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: var(--teal-bg);
+  color: var(--teal);
+  font-size: 10.5px;
+  font-weight: 680;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.candidate-imported::before {
+  content: '';
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.meta-fact {
+  white-space: nowrap;
+}
+
+.meta-fact + .meta-fact::before {
+  content: '·';
+  margin-right: 5px;
+  opacity: .55;
+}
+
+.candidate-genres {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.genre-chip {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--surface-2);
+  color: var(--text-soft);
+  font-size: 10.5px;
+  font-weight: 560;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.genre-more {
+  padding: 0 2px;
+  color: var(--text-muted);
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+.candidate-overview {
+  display: -webkit-box;
+  margin-top: 1px;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+
+.candidate-overview.is-placeholder {
+  opacity: .64;
+}
+
+.results-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding-top: 12px;
+  border-top: 1px solid color-mix(in srgb, var(--divider) 68%, transparent);
+}
+
+.page-status {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+
+.page-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.page-actions .page-button.app-button {
+  align-items: center;
+  gap: 5px;
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 9px;
+  font-size: 12.5px;
+}
+
+.page-button svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+@media (hover: hover) {
+  .candidate-card:not(.is-locked):hover {
+    transform: translateY(-1.5px);
+    box-shadow: 0 8px 20px -12px light-dark(rgb(29 46 68 / .42), rgb(0 0 0 / .72));
+  }
+
+  .candidate-card.is-selected:not(.is-locked):hover {
+    box-shadow: 0 0 0 1px var(--link), 0 8px 20px -12px light-dark(rgb(34 92 156 / .55), rgb(0 0 0 / .68));
+  }
+
+  .candidate-card:not(.is-selected):not(.is-locked):hover {
+    border-color: color-mix(in srgb, var(--link) 44%, var(--divider));
+  }
+
+  .candidate-card:not(.is-locked):hover .candidate-visual img {
+    transform: scale(1.025);
+  }
+}
+
 .jobs-section {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -1348,6 +2441,10 @@ time {
     width: auto;
     max-width: 190px;
   }
+
+  .sync-controls.is-search .sync-actions .submit-button {
+    flex: 1 1 auto;
+  }
 }
 
 @media (max-width: 520px) {
@@ -1383,11 +2480,39 @@ time {
     width: 100%;
     justify-content: space-between;
   }
+
+  .results-head {
+    align-items: flex-start;
+  }
+
+  .selection-bar {
+    width: 100%;
+    justify-content: flex-start;
+    margin-left: 0;
+  }
+
+  .selection-actions {
+    margin-left: 0;
+  }
 }
 
 @media (max-width: 380px) {
   .job-table td {
     grid-template-columns: 72px minmax(0, 1fr);
+  }
+
+  .candidate-card {
+    grid-template-columns: 82px minmax(0, 1fr);
+    gap: 10px;
+    padding: 9px;
+  }
+
+  .selection-actions {
+    width: 100%;
+  }
+
+  .selection-actions .import-button {
+    flex: 1 1 100%;
   }
 }
 
@@ -1418,11 +2543,34 @@ time {
   .refresh-button.app-button {
     min-height: 38px;
   }
+
+  .selection-actions .selection-button.app-button,
+  .page-actions .page-button.app-button,
+  .import-button.app-button[data-variant='primary'] {
+    min-height: 44px;
+  }
+
+  .candidate-select-mark {
+    width: 28px;
+    height: 28px;
+  }
+
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .progress-track span {
+  .progress-track span,
+  .candidate-card,
+  .candidate-visual img,
+  .candidate-select-mark {
     transition: none;
+  }
+
+  .candidate-card:not(.is-locked):hover {
+    transform: none;
+  }
+
+  .candidate-card:not(.is-locked):hover .candidate-visual img {
+    transform: none;
   }
 }
 </style>

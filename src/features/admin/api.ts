@@ -858,6 +858,147 @@ export interface CatalogSyncJob {
   finishedAtMs: number
 }
 
+export interface CatalogCandidate {
+  externalId: string
+  workType: CatalogSyncWorkType
+  title: string
+  originalTitle: string
+  overview: string
+  releaseYear: number
+  releaseDate: string
+  posterUrl: string
+  backdropUrl: string
+  popularity: number
+  rating: number
+  genres: string[]
+  region: string
+  airStatus: string
+  episodeCount: number
+  sourceUrl: string
+  alreadyImported: boolean
+  workId: string
+}
+
+export interface CatalogSearchResult {
+  provider: 'tmdb'
+  workType: CatalogSyncWorkType
+  query: string
+  page: number
+  totalPages: number
+  totalResults: number
+  items: CatalogCandidate[]
+}
+
+export interface CatalogImportFailure {
+  externalId: string
+  title: string
+  message: string
+}
+
+export interface CatalogImportResult {
+  requested: number
+  created: number
+  updated: number
+  importedIds: string[]
+  failed: CatalogImportFailure[]
+}
+
+function isCatalogWorkType(value: string): value is CatalogSyncWorkType {
+  return value === 'movie' || value === 'tv' || value === 'anime'
+}
+
+function optionalFiniteNumber(row: Record<string, unknown>, key: string): number {
+  const value = row[key]
+  if (value === undefined || value === null) return 0
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) invalid('服务器返回的数值')
+  return value
+}
+
+function optionalBoolean(row: Record<string, unknown>, key: string): boolean {
+  const value = row[key]
+  if (value === undefined || value === null) return false
+  if (typeof value !== 'boolean') invalid('服务器返回的标记')
+  return value
+}
+
+function stringList(value: unknown, label: string): string[] {
+  if (value === undefined || value === null) return []
+  if (!Array.isArray(value)) invalid(label)
+  return value.map((item) => {
+    if (typeof item !== 'string') invalid(label)
+    return item
+  })
+}
+
+function parseCatalogCandidate(value: unknown): CatalogCandidate {
+  const row = requireRecord(value, '候选作品')
+  const workType = requiredString(row, 'work_type')
+  if (!isCatalogWorkType(workType)) invalid('候选作品类型')
+  return {
+    externalId: requiredString(row, 'external_id'),
+    workType,
+    title: requiredString(row, 'title'),
+    originalTitle: optionalString(row, 'original_title'),
+    overview: optionalString(row, 'overview'),
+    releaseYear: optionalSafeInteger(row, ['release_year']) ?? 0,
+    releaseDate: optionalString(row, 'release_date'),
+    posterUrl: optionalString(row, 'poster_url'),
+    backdropUrl: optionalString(row, 'backdrop_url'),
+    popularity: optionalFiniteNumber(row, 'popularity'),
+    rating: optionalFiniteNumber(row, 'rating'),
+    genres: stringList(row.genres, '候选作品题材'),
+    region: optionalString(row, 'region'),
+    airStatus: optionalString(row, 'air_status'),
+    episodeCount: optionalSafeInteger(row, ['episode_count']) ?? 0,
+    sourceUrl: optionalString(row, 'source_url'),
+    alreadyImported: optionalBoolean(row, 'already_imported'),
+    workId: optionalString(row, 'work_id'),
+  }
+}
+
+function parseCatalogSearchResult(value: unknown): CatalogSearchResult {
+  const row = requireRecord(value, 'TMDB 搜索结果')
+  const provider = requiredString(row, 'provider')
+  if (provider !== 'tmdb') invalid('搜索来源')
+  const workType = requiredString(row, 'work_type')
+  if (!isCatalogWorkType(workType)) invalid('搜索作品类型')
+  if (!Array.isArray(row.items)) invalid('TMDB 搜索结果')
+  return {
+    provider,
+    workType,
+    query: optionalString(row, 'query'),
+    page: requiredSafeInteger(row, 'page', 1),
+    totalPages: requiredSafeInteger(row, 'total_pages'),
+    totalResults: requiredSafeInteger(row, 'total_results'),
+    items: row.items.map(parseCatalogCandidate),
+  }
+}
+
+function parseCatalogImportFailure(value: unknown): CatalogImportFailure {
+  const row = requireRecord(value, '导入失败项')
+  return {
+    externalId: requiredString(row, 'external_id'),
+    title: optionalString(row, 'title'),
+    message: requiredString(row, 'message'),
+  }
+}
+
+function parseCatalogImportResult(value: unknown): CatalogImportResult {
+  const row = requireRecord(value, '导入结果')
+  if (!Array.isArray(row.failed)) invalid('导入失败项')
+  if (!Array.isArray(row.imported_ids)) invalid('导入结果')
+  return {
+    requested: requiredSafeInteger(row, 'requested'),
+    created: requiredSafeInteger(row, 'created'),
+    updated: requiredSafeInteger(row, 'updated'),
+    importedIds: row.imported_ids.map((item) => {
+      if (typeof item !== 'string') invalid('导入结果')
+      return item
+    }),
+    failed: row.failed.map(parseCatalogImportFailure),
+  }
+}
+
 function parseCatalogSyncFilters(value: unknown): CatalogSyncFilters {
   if (value === undefined || value === null) return {}
   const row = requireRecord(value, '同步条件')
@@ -924,6 +1065,38 @@ export async function triggerCatalogSync(
   const status = requiredString(row, 'status')
   if (status !== 'queued') invalid('同步任务状态')
   return { jobId: requiredString(row, 'job_id'), status }
+}
+
+export async function searchCatalogCandidates(
+  input: { type: CatalogSyncWorkType; query: string; page: number },
+  signal?: AbortSignal,
+): Promise<CatalogSearchResult> {
+  const query = queryString({
+    provider: 'tmdb',
+    type: input.type,
+    query: input.query,
+    page: input.page,
+  })
+  const value = await adminRequest('/admin/catalog-sync/search' + query, 'GET', undefined, signal, 60_000)
+  return parseCatalogSearchResult(value)
+}
+
+export async function importCatalogSelection(
+  input: { type: CatalogSyncWorkType; externalIds: readonly string[] },
+  signal?: AbortSignal,
+): Promise<CatalogImportResult> {
+  const value = await adminRequest(
+    '/admin/catalog-sync/import',
+    'POST',
+    {
+      provider: 'tmdb',
+      type: input.type,
+      external_ids: [...input.externalIds],
+    },
+    signal,
+    90_000,
+  )
+  return parseCatalogImportResult(value)
 }
 
 export async function fetchUsers(filters: AdminUserFilters, signal: AbortSignal): Promise<AdminCursorPage<AdminUser>> {
