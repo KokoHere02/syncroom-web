@@ -11,8 +11,8 @@ import {
   DialogTitle,
   DialogTrigger,
 } from 'reka-ui'
+import AccountIdentity from '../features/auth/AccountIdentity.vue'
 import AppButton from '../components/ui/AppButton.vue'
-import AppPopover from '../components/ui/AppPopover.vue'
 import ConfirmDialog from '../components/ui/ConfirmDialog.vue'
 import { useTheme } from '../composables/useTheme'
 import { useAccountStore } from '../features/auth/account'
@@ -224,7 +224,6 @@ const currentGroup = computed(() => NAVIGATION_GROUPS.find(group =>
 )?.title ?? '')
 const currentTitle = computed(() => route.meta.title)
 const nickname = computed(() => account.user?.nickname || '后台账号')
-const initials = computed(() => [...nickname.value].slice(0, 2).join(''))
 const roleLabel = computed(() => {
   if (account.user?.role === 'admin') return '平台管理员'
   if (account.user?.role === 'operator') return '运营人员'
@@ -346,14 +345,6 @@ async function confirmSignOut() {
           </RouterLink>
         </section>
       </nav>
-
-      <div class="sidebar-account">
-        <span class="avatar" aria-hidden="true">{{ initials }}</span>
-        <span class="sidebar-account-copy">
-          <strong :title="nickname">{{ nickname }}</strong>
-          <small>{{ roleLabel }}</small>
-        </span>
-      </div>
     </aside>
 
     <div class="admin-workspace">
@@ -409,13 +400,6 @@ async function confirmSignOut() {
                       </RouterLink>
                     </section>
                   </nav>
-                  <footer class="drawer-account">
-                    <span class="avatar" aria-hidden="true">{{ initials }}</span>
-                    <span class="sidebar-account-copy">
-                      <strong>{{ nickname }}</strong>
-                      <small>{{ roleLabel }}</small>
-                    </span>
-                  </footer>
                 </DialogContent>
               </DialogPortal>
             </DialogRoot>
@@ -442,59 +426,17 @@ async function confirmSignOut() {
               </svg>
             </AppButton>
 
-            <AppPopover
+            <AccountIdentity
+              :key="account.user?.id || 'admin'"
               v-model:open="accountMenuOpen"
-              label="账号菜单"
-              side="bottom"
-              align="end"
-              content-class="admin-account-popover"
-            >
-              <template #trigger>
-                <AppButton class="account-trigger" variant="bare" :aria-label="nickname + '的账号菜单'">
-                  <span class="avatar" aria-hidden="true">{{ initials }}</span>
-                  <span class="account-meta">
-                    <strong>{{ nickname }}</strong>
-                    <small>{{ roleLabel }}</small>
-                  </span>
-                  <svg class="account-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="m7 9.5 5 5 5-5" />
-                  </svg>
-                </AppButton>
-              </template>
-              <div class="account-menu">
-                <div class="account-summary">
-                  <strong :title="nickname">{{ nickname }}</strong>
-                  <span>{{ roleLabel }}</span>
-                </div>
-                <div class="menu-divider" aria-hidden="true"></div>
-                <RouterLink to="/admin/account" class="menu-item" @click="accountMenuOpen = false">
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M12 3 4.5 6v5.5c0 4.5 3.1 7.8 7.5 9.5 4.4-1.7 7.5-5 7.5-9.5V6L12 3Z" />
-                    <path d="M9 12l2 2 4-4" />
-                  </svg>
-                  <span>账号安全</span>
-                </RouterLink>
-                <RouterLink to="/library" class="menu-item" @click="accountMenuOpen = false">
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1v-9.5Z" />
-                  </svg>
-                  <span>返回用户端</span>
-                </RouterLink>
-                <div class="menu-divider" aria-hidden="true"></div>
-                <AppButton
-                  class="menu-item menu-item--danger"
-                  variant="bare"
-                  :busy="logoutBusy"
-                  @click="signOut"
-                >
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M10 5H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h4M14.5 8.5 18 12l-3.5 3.5M18 12H9" />
-                  </svg>
-                  <span>{{ logoutBusy ? '正在退出…' : '退出登录' }}</span>
-                </AppButton>
-                <p v-if="logoutError" class="menu-error" role="alert">{{ logoutError }}</p>
-              </div>
-            </AppPopover>
+              realm="admin"
+              :id="account.user?.id || ''"
+              :nickname="nickname"
+              :role-label="roleLabel"
+              :logout-busy="logoutBusy"
+              :error-message="logoutError"
+              @logout="signOut"
+            />
           </div>
         </div>
       </header>
@@ -699,60 +641,6 @@ async function confirmSignOut() {
   background: currentColor;
 }
 
-.sidebar-account,
-.drawer-account {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  min-width: 0;
-}
-
-.sidebar-account {
-  flex: none;
-  margin: 0 12px 14px;
-  padding: 11px 10px;
-  border: 1px solid color-mix(in srgb, var(--admin-border) 72%, transparent);
-  border-radius: 13px;
-  background: color-mix(in srgb, var(--surface) 62%, transparent);
-}
-
-.avatar {
-  display: inline-grid;
-  flex: none;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 10px;
-  background: linear-gradient(145deg, #395f8e, #284566);
-  color: #edf5ff;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: -.02em;
-  line-height: 1;
-}
-
-.sidebar-account-copy {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-
-.sidebar-account-copy strong {
-  overflow: hidden;
-  color: var(--text);
-  font-size: 12.5px;
-  font-weight: 650;
-  line-height: 1.35;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.sidebar-account-copy small {
-  color: var(--admin-muted);
-  font-size: 10.5px;
-  line-height: 1.35;
-}
-
 .admin-workspace {
   min-width: 0;
 }
@@ -846,129 +734,6 @@ async function confirmSignOut() {
   align-items: center;
   gap: 6px;
   flex: none;
-}
-
-.account-trigger {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 40px;
-  padding: 3px 8px 3px 4px;
-  border-radius: 11px;
-  color: var(--text);
-}
-
-.account-meta {
-  display: grid;
-  gap: 1px;
-  min-width: 0;
-  text-align: left;
-  line-height: 1.25;
-}
-
-.account-meta strong {
-  max-width: 110px;
-  overflow: hidden;
-  font-size: 12px;
-  font-weight: 650;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.account-meta small {
-  color: var(--text-muted);
-  font-size: 10px;
-  font-weight: 550;
-}
-
-.account-chevron {
-  width: 13px;
-  height: 13px;
-  flex: none;
-  color: var(--text-muted);
-}
-
-.account-menu {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-  color: var(--text);
-}
-
-.account-summary {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-  padding: 8px 9px 9px;
-}
-
-.account-summary strong {
-  overflow: hidden;
-  font-size: 13.5px;
-  font-weight: 680;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.account-summary span {
-  color: var(--text-muted);
-  font-size: 11px;
-}
-
-.menu-divider {
-  height: 1px;
-  margin: 4px 2px;
-  background: color-mix(in srgb, var(--divider) 72%, transparent);
-}
-
-.menu-item {
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 8px;
-  width: 100%;
-  min-height: 36px;
-  padding: 7px 9px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text);
-  box-shadow: none;
-  font-size: 12.5px;
-  font-weight: 560;
-  line-height: 1.35;
-  text-align: left;
-  text-decoration: none;
-}
-
-.menu-item svg {
-  flex: none;
-  width: 16px;
-  height: 16px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.65;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  color: var(--text-muted);
-}
-
-.menu-item--danger {
-  color: var(--error);
-}
-
-.menu-item--danger svg {
-  color: currentColor;
-}
-
-.menu-item[aria-busy="true"]::before {
-  content: '';
-  width: .85em;
-  height: .85em;
-  flex: none;
-  border: 2px solid currentColor;
-  border-inline-end-color: transparent;
-  border-radius: 50%;
 }
 
 .menu-error {
@@ -1065,13 +830,6 @@ async function confirmSignOut() {
   padding: 18px 12px 20px;
 }
 
-.drawer-account {
-  flex: none;
-  padding: 13px 16px;
-  border-top: 1px solid var(--divider);
-  background: color-mix(in srgb, var(--surface) 82%, var(--page-bg));
-}
-
 .sr-only {
   position: absolute;
   width: 1px;
@@ -1101,19 +859,6 @@ async function confirmSignOut() {
   opacity: 0;
 }
 
-:global(.app-popover.admin-account-popover) {
-  width: min(232px, calc(100vw - 24px));
-  min-width: 0;
-  padding: 6px;
-  border-color: color-mix(in srgb, var(--divider) 88%, transparent);
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--surface) 97%, transparent);
-  box-shadow:
-    0 24px 56px -22px light-dark(rgb(15 23 42 / .32), rgb(0 0 0 / .66)),
-    0 10px 24px -16px light-dark(rgb(15 23 42 / .2), rgb(0 0 0 / .46)),
-    inset 0 1px 0 var(--button-highlight);
-}
-
 @media (hover: hover) {
   .nav-link:hover {
     background: var(--admin-hover);
@@ -1128,49 +873,23 @@ async function confirmSignOut() {
     background: var(--admin-hover);
     color: var(--text);
   }
-
-  .account-trigger:hover:enabled {
-    background: var(--admin-hover);
-    color: var(--text);
-  }
-
-  .menu-item:hover:enabled,
-  a.menu-item:hover {
-    background: var(--admin-hover);
-    color: var(--text);
-    text-decoration: none;
-  }
-
-  .menu-item--danger:hover:enabled {
-    color: var(--error);
-  }
 }
 
 .nav-link:focus-visible,
 .brand:focus-visible,
-.icon-button:focus-visible,
-.account-trigger:focus-visible,
-.menu-item:focus-visible {
+.icon-button:focus-visible {
   outline: 2px solid var(--link);
   outline-offset: -2px;
 }
 
 @media (prefers-reduced-motion: no-preference) {
   .nav-link,
-  .icon-button,
-  .account-trigger,
-  .menu-item {
+  .icon-button {
     transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, transform 160ms var(--ease);
   }
 
-  .account-trigger:active,
-  .icon-button:active:enabled,
-  .menu-item:active:enabled {
+  .icon-button:active:enabled {
     transform: scale(.975);
-  }
-
-  .menu-item[aria-busy="true"]::before {
-    animation: menu-spin .7s linear infinite;
   }
 
   .drawer-overlay[data-state="open"] {
@@ -1187,10 +906,6 @@ async function confirmSignOut() {
 
   @keyframes drawer-content-in {
     from { opacity: 0; transform: translateX(-18px); }
-  }
-
-  @keyframes menu-spin {
-    to { transform: rotate(360deg); }
   }
 }
 
@@ -1230,18 +945,12 @@ async function confirmSignOut() {
 
 @media (max-width: 520px) {
   .crumb-group,
-  .crumb-group-separator,
-  .account-meta,
-  .account-chevron {
+  .crumb-group-separator {
     display: none;
   }
 
   .topbar-actions {
     gap: 2px;
-  }
-
-  .account-trigger {
-    padding: 4px;
   }
 
   .drawer-head {
@@ -1257,11 +966,6 @@ async function confirmSignOut() {
   .admin-content {
     padding-inline: 10px;
   }
-
-  .avatar {
-    width: 30px;
-    height: 30px;
-  }
 }
 
 @media (pointer: coarse) {
@@ -1269,11 +973,6 @@ async function confirmSignOut() {
     width: 44px;
     min-width: 44px;
     height: 44px;
-    min-height: 44px;
-  }
-
-  .account-trigger,
-  .menu-item {
     min-height: 44px;
   }
 }

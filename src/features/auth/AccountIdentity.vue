@@ -4,18 +4,31 @@ import { RouterLink } from 'vue-router'
 import AppButton from '../../components/ui/AppButton.vue'
 import AppPopover from '../../components/ui/AppPopover.vue'
 
-type AccountAction = 'rooms' | 'preferences' | 'logout'
+type AccountAction = 'primary' | 'secondary' | 'logout'
 
-const props = defineProps<{
+interface AccountMenuLink {
+  key: Exclude<AccountAction, 'logout'>
+  label: string
+  to: string
+  paths: readonly string[]
+  circles?: readonly { cx: number; cy: number; r: number }[]
+}
+
+const props = withDefaults(defineProps<{
   nickname: string
   id: string
   logoutBusy?: boolean
-}>()
+  realm?: 'client' | 'admin'
+  roleLabel?: string
+  errorMessage?: string
+}>(), {
+  realm: 'client',
+})
 const emit = defineEmits<{
   logout: []
 }>()
 
-const open = ref(false)
+const open = defineModel<boolean>('open', { default: false })
 const copied = ref(false)
 const copyMessage = ref('')
 const hoveredAction = ref<AccountAction | null>(null)
@@ -27,6 +40,45 @@ let copyResetTimer: ReturnType<typeof setTimeout> | undefined
 const compactId = computed(() => {
   if (props.id.length <= 15) return props.id
   return `${props.id.slice(0, 4)}...${props.id.slice(-5)}`
+})
+const menuLinks = computed<readonly AccountMenuLink[]>(() => {
+  if (props.realm === 'admin') {
+    return [
+      {
+        key: 'primary',
+        label: '账号安全',
+        to: '/admin/account',
+        paths: [
+          'M12 3 4.5 6v5.5c0 4.5 3.1 7.8 7.5 9.5 4.4-1.7 7.5-5 7.5-9.5V6L12 3Z',
+          'M9 12l2 2 4-4',
+        ],
+      },
+      {
+        key: 'secondary',
+        label: '返回用户端',
+        to: '/library',
+        paths: ['M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1v-9.5Z'],
+      },
+    ]
+  }
+  return [
+    {
+      key: 'primary',
+      label: '我的空间',
+      to: '/me/rooms',
+      paths: ['M4 7.5A2.5 2.5 0 0 1 6.5 5h4l2 2h5A2.5 2.5 0 0 1 20 9.5v7a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5v-9Z'],
+    },
+    {
+      key: 'secondary',
+      label: '播放与提示',
+      to: '/me/preferences',
+      paths: ['M8 6v12M16 6v12M4 9h8M12 15h8'],
+      circles: [
+        { cx: 8, cy: 9, r: 2 },
+        { cx: 16, cy: 15, r: 2 },
+      ],
+    },
+  ]
 })
 const highlightStyle = computed(() => ({
   transform: `translate3d(0, ${highlightTop.value}px, 0)`,
@@ -137,8 +189,11 @@ function closeMenu() {
     </template>
     <div class="account-menu">
       <div class="account-head account-stagger" :style="{ '--stagger-index': 0 }">
-        <strong class="account-name" :title="nickname">{{ nickname }}</strong>
-        <div class="account-id-row">
+        <div class="account-title-row">
+          <strong class="account-name" :title="nickname">{{ nickname }}</strong>
+          <span v-if="roleLabel" class="account-role">{{ roleLabel }}</span>
+        </div>
+        <div v-if="id" class="account-id-row">
           <code class="account-id" :title="id" :aria-label="'用户 ID：' + id">ID: {{ compactId }}</code>
           <AppButton
             variant="plain"
@@ -166,28 +221,27 @@ function closeMenu() {
         ></span>
         <nav class="account-actions" aria-label="账号入口">
           <RouterLink
-            to="/me/rooms"
+            v-for="(link, index) in menuLinks"
+            :key="link.key"
+            :to="link.to"
             class="account-action account-stagger"
-            :class="{ 'is-highlighted': hoveredAction === 'rooms' }"
-            :style="{ '--stagger-index': 2 }"
-            @pointerenter="handlePointerEnter('rooms', $event)"
-            @focus="handleFocus('rooms', $event)"
+            :class="{ 'is-highlighted': hoveredAction === link.key }"
+            :style="{ '--stagger-index': index + 2 }"
+            @pointerenter="handlePointerEnter(link.key, $event)"
+            @focus="handleFocus(link.key, $event)"
             @click="closeMenu"
           >
-            <svg class="account-action-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.5A2.5 2.5 0 0 1 6.5 5h4l2 2h5A2.5 2.5 0 0 1 20 9.5v7a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5v-9Z"/></svg>
-            <span>我的空间</span>
-          </RouterLink>
-          <RouterLink
-            to="/me/preferences"
-            class="account-action account-stagger"
-            :class="{ 'is-highlighted': hoveredAction === 'preferences' }"
-            :style="{ '--stagger-index': 3 }"
-            @pointerenter="handlePointerEnter('preferences', $event)"
-            @focus="handleFocus('preferences', $event)"
-            @click="closeMenu"
-          >
-            <svg class="account-action-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6v12M16 6v12M4 9h8M12 15h8"/><circle cx="8" cy="9" r="2"/><circle cx="16" cy="15" r="2"/></svg>
-            <span>播放与提示</span>
+            <svg class="account-action-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path v-for="pathData in link.paths" :key="pathData" :d="pathData" />
+              <circle
+                v-for="circle in link.circles ?? []"
+                :key="`${circle.cx}-${circle.cy}`"
+                :cx="circle.cx"
+                :cy="circle.cy"
+                :r="circle.r"
+              />
+            </svg>
+            <span>{{ link.label }}</span>
           </RouterLink>
         </nav>
         <div class="account-divider account-stagger" :style="{ '--stagger-index': 4 }" aria-hidden="true"></div>
@@ -205,6 +259,9 @@ function closeMenu() {
           <span>{{ logoutBusy ? '正在退出…' : '退出登录' }}</span>
         </AppButton>
       </div>
+      <p v-if="errorMessage" class="account-error account-stagger" :style="{ '--stagger-index': 6 }" role="alert">
+        {{ errorMessage }}
+      </p>
     </div>
   </AppPopover>
 </template>
@@ -239,6 +296,7 @@ function closeMenu() {
   padding: 0 7px;
   border-radius: 9px;
   color: var(--text);
+  font-size: 14px;
   transition: background-color 180ms ease, color 180ms ease, transform 140ms var(--ease);
 }
 .identity-user { width: 18px; height: 18px; flex: none; }
@@ -263,7 +321,9 @@ function closeMenu() {
 
 .account-menu { position: relative; min-width: 0; color: var(--text); }
 .account-head { display: grid; gap: 3px; min-width: 0; padding: 8px 8px 9px; }
+.account-title-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .account-name {
+  min-width: 0;
   overflow: hidden;
   color: var(--text);
   font-size: 14px;
@@ -271,6 +331,17 @@ function closeMenu() {
   line-height: 1.35;
   letter-spacing: -.01em;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.account-role {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--selection) 78%, transparent);
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.55;
   white-space: nowrap;
 }
 .account-id-row { display: flex; align-items: center; gap: 5px; min-width: 0; }
@@ -423,6 +494,13 @@ function closeMenu() {
 }
 .account-action.is-highlighted .account-action-icon { opacity: 1; }
 .account-action[aria-busy="true"] .account-action-icon { display: none; }
+.account-error {
+  margin: 5px 8px 5px;
+  color: var(--error);
+  font-size: 11.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
 
 @media (prefers-reduced-motion: no-preference) {
   :global(.app-popover.account-popover[data-state="open"]) {
@@ -457,6 +535,11 @@ function closeMenu() {
   .account-highlight,
   .account-action,
   .account-action-icon { transition: none; }
+}
+@media (pointer: coarse) {
+  .identity { min-height: 44px; }
+  .account-action-region .account-action { height: auto; min-height: 44px; }
+  .account-head .account-copy { width: 34px; min-width: 34px; height: 34px; min-height: 34px; }
 }
 @media (max-width: 480px) {
   .identity { justify-content: center; min-width: 42px; padding-inline: 6px; }
