@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import AppButton from '../../components/ui/AppButton.vue'
+import SlidingSegmented from '../../components/ui/SlidingSegmented.vue'
 import { loadHomepageConfig, saveHomepageConfig, type HomepageConfig } from '../../features/admin/homepage'
 import HomepageWorkPicker from '../../features/admin/HomepageWorkPicker.vue'
 import type { CatalogWork } from '../../features/discover/api'
@@ -56,7 +57,6 @@ const activeTab = ref(HERO_KEY)
 const viewMode = ref<'grid' | 'list'>('grid')
 const pickerKey = ref<string | null>(null)
 const pickerTrigger = ref<HTMLElement | null>(null)
-const tablistRef = ref<HTMLElement | null>(null)
 
 let loadController: AbortController | undefined
 let saveController: AbortController | undefined
@@ -97,6 +97,13 @@ const tabs = computed<HomepageTab[]>(() => [
     count: String(heroes.value.length + sections.value.reduce((total, section) => total + section.items.length, 0)),
   },
 ])
+const tabOptions = computed(() => tabs.value.map(tab => ({
+  value: tab.key,
+  label: tab.label,
+  badge: tab.count,
+  id: 'hp-tab-' + tab.key,
+  controls: 'hp-panel',
+})))
 
 const activeKey = computed(() => {
   if (activeTab.value === OVERVIEW_KEY || activeTab.value === HERO_KEY) return activeTab.value
@@ -221,25 +228,6 @@ function refresh() {
 
 function selectTab(key: string) {
   activeTab.value = key
-}
-
-function onTabKeydown(event: KeyboardEvent, index: number) {
-  const list = tabs.value
-  if (!list.length) return
-  let nextIndex: number | null = null
-  if (event.key === 'ArrowRight') nextIndex = (index + 1) % list.length
-  else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + list.length) % list.length
-  else if (event.key === 'Home') nextIndex = 0
-  else if (event.key === 'End') nextIndex = list.length - 1
-  if (nextIndex === null) return
-  event.preventDefault()
-  const next = list[nextIndex]
-  if (!next) return
-  activeTab.value = next.key
-  void nextTick(() => {
-    const buttons = tablistRef.value?.querySelectorAll<HTMLButtonElement>('[role="tab"]')
-    buttons?.[nextIndex ?? 0]?.focus()
-  })
 }
 
 function openPicker(key: string, event?: MouseEvent) {
@@ -413,24 +401,15 @@ onUnmounted(() => {
     <template v-else-if="loaded">
       <p v-if="error" class="hp-error" role="alert">{{ error }}</p>
 
-      <div ref="tablistRef" class="hp-tabs" role="tablist" aria-label="首页分区">
-        <button
-          v-for="(tab, index) in tabs"
-          :id="'hp-tab-' + tab.key"
-          :key="tab.key"
-          type="button"
-          class="hp-tab"
-          role="tab"
-          :aria-selected="activeKey === tab.key"
-          aria-controls="hp-panel"
-          :tabindex="activeKey === tab.key ? 0 : -1"
-          @click="selectTab(tab.key)"
-          @keydown="onTabKeydown($event, index)"
-        >
-          <span>{{ tab.label }}</span>
-          <span class="hp-tab-count">{{ tab.count }}</span>
-        </button>
-      </div>
+      <SlidingSegmented
+        class="hp-tabs"
+        :model-value="activeKey"
+        :options="tabOptions"
+        label="首页分区"
+        variant="underline"
+        layout="auto"
+        @update:model-value="selectTab"
+      />
 
       <div id="hp-panel" class="hp-panel" role="tabpanel" :aria-labelledby="'hp-tab-' + activeKey">
         <div v-if="isOverview" class="hp-overview">
@@ -492,7 +471,7 @@ onUnmounted(() => {
                 {{ isHero ? '已指定' : '已置顶' }} {{ activeItems.length }}/{{ activeLimit }}<span class="hp-status-extra"> · 其余自动补齐</span>
               </span>
 
-              <div class="hp-view-switch" role="group" aria-label="展示方式">
+              <div class="hp-view-switch" :data-mode="viewMode" role="group" aria-label="展示方式">
                 <AppButton
                   variant="bare"
                   class="hp-view-btn"
@@ -701,11 +680,16 @@ onUnmounted(() => {
 
 .hp-tabs {
   display: flex;
+  width: 100%;
   align-items: center;
   gap: 2px;
   min-width: 0;
   overflow-x: auto;
+  padding: 0;
+  border: 0;
   border-bottom: 1px solid var(--divider);
+  border-radius: 0;
+  background: transparent;
   scrollbar-width: none;
 }
 
@@ -713,35 +697,28 @@ onUnmounted(() => {
   display: none;
 }
 
-.hp-tab {
-  display: inline-flex;
-  align-items: center;
+.hp-tabs :deep(.segment-button) {
   flex: none;
   gap: 7px;
   min-height: 40px;
   margin-bottom: -1px;
   padding: 0 12px 10px;
-  border-bottom: 2px solid transparent;
   border-radius: 8px 8px 0 0;
   color: var(--text-muted);
   font-size: 13px;
   font-weight: 600;
   line-height: 1.35;
   white-space: nowrap;
-  transition: color 160ms ease, border-color 160ms ease, background-color 160ms ease;
 }
 
-.hp-tab[aria-selected="true"] {
-  border-bottom-color: var(--link);
+.hp-tabs :deep(.segment-button.is-selected) {
   color: var(--text);
   font-weight: 680;
 }
 
-.hp-tab-count {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+.hp-tabs :deep(.segment-badge) {
   min-height: 19px;
+  margin-left: 0;
   padding: 1px 6px;
   border-radius: 6px;
   background: var(--surface-2);
@@ -752,12 +729,12 @@ onUnmounted(() => {
   font-variant-numeric: tabular-nums;
 }
 
-.hp-tab[aria-selected="true"] .hp-tab-count {
+.hp-tabs :deep(.segment-button.is-selected .segment-badge) {
   background: var(--selection);
   color: var(--link);
 }
 
-.hp-tab:focus-visible {
+.hp-tabs :deep(.segment-button:focus-visible) {
   outline-offset: -2px;
 }
 
@@ -880,6 +857,7 @@ onUnmounted(() => {
 }
 
 .hp-view-switch {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 2px;
@@ -889,15 +867,34 @@ onUnmounted(() => {
   background: var(--surface-2);
 }
 
+.hp-view-switch::before {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  background: var(--surface);
+  box-shadow: 0 1px 3px light-dark(rgb(15 23 42 / .12), rgb(0 0 0 / .3));
+  content: '';
+  transition: transform 260ms var(--ease);
+}
+
+.hp-view-switch[data-mode="list"]::before {
+  transform: translateX(30px);
+}
+
 .hp-view-btn {
   display: inline-grid;
   place-items: center;
+  position: relative;
+  z-index: 1;
   width: 28px;
   height: 28px;
   min-height: 28px;
   border-radius: 6px;
   color: var(--text-muted);
-  transition: background-color 150ms ease, color 150ms ease;
+  transition: color 150ms ease;
 }
 
 .hp-view-btn svg {
@@ -911,9 +908,7 @@ onUnmounted(() => {
 }
 
 .hp-view-btn[aria-pressed="true"] {
-  background: var(--surface);
   color: var(--text);
-  box-shadow: 0 1px 3px light-dark(rgb(15 23 42 / .12), rgb(0 0 0 / .3));
 }
 
 .hp-add-btn {
@@ -1267,7 +1262,7 @@ onUnmounted(() => {
 }
 
 @media (hover: hover) {
-  .hp-tab:not([aria-selected="true"]):hover {
+  .hp-tabs :deep(.segment-button:not(.is-selected):hover) {
     background: color-mix(in srgb, var(--selection) 44%, transparent);
     color: var(--text);
   }
@@ -1338,10 +1333,9 @@ onUnmounted(() => {
     flex-wrap: wrap;
     gap: 2px 4px;
     overflow-x: visible;
-    border-bottom: 0;
   }
 
-  .hp-tab {
+  .hp-tabs :deep(.segment-button) {
     min-height: 34px;
     margin-bottom: 0;
     padding: 0 8px 7px;
@@ -1372,8 +1366,17 @@ onUnmounted(() => {
 }
 
 @media (pointer: coarse) {
-  .hp-tab {
+  .hp-tabs :deep(.segment-button) {
     min-height: 44px;
+  }
+
+  .hp-view-switch::before {
+    width: 38px;
+    height: 38px;
+  }
+
+  .hp-view-switch[data-mode="list"]::before {
+    transform: translateX(40px);
   }
 
   .hp-view-btn {
@@ -1390,9 +1393,9 @@ onUnmounted(() => {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .hp-tab,
   .hp-title-input,
   .hp-subtitle-input,
+  .hp-view-switch::before,
   .hp-view-btn,
   .hp-icon-btn,
   .hp-slot-empty,

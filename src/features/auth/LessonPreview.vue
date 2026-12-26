@@ -1,9 +1,18 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import AppButton from '../../components/ui/AppButton.vue'
+import SlidingSegmented from '../../components/ui/SlidingSegmented.vue'
 
 const isAxial = ref(false)
 const note = computed(() => isAxial.value ? '经过圆锥轴线的截面是等腰三角形。' : '平行于底面的截面是圆。')
+const markerOptions = [
+  { value: 'horizontal', label: '04:18　水平截面' },
+  { value: 'axial', label: '06:32　轴截面' },
+] as const
+const markerValue = computed(() => isAxial.value ? 'axial' : 'horizontal')
+
+function selectMarker(value: string) {
+  isAxial.value = value === 'axial'
+}
 </script>
 
 <template>
@@ -28,9 +37,16 @@ const note = computed(() => isAxial.value ? '经过圆锥轴线的截面是等�
       </svg>
       <figcaption><time>{{ isAxial ? '06:32' : '04:18' }}</time>{{ note }}</figcaption>
     </figure>
-    <div class="markers" role="group" aria-label="切换课中批注">
-      <AppButton variant="bare" class="control-tab" :aria-pressed="!isAxial" @click="isAxial = false">04:18　水平截面</AppButton>
-      <AppButton variant="bare" class="control-tab" :aria-pressed="isAxial" @click="isAxial = true">06:32　轴截面</AppButton>
+    <div class="markers">
+      <SlidingSegmented
+        :model-value="markerValue"
+        :options="markerOptions"
+        label="切换课中批注"
+        variant="underline"
+        layout="auto"
+        mode="toggle"
+        @update:model-value="selectMarker"
+      />
     </div>
   </section>
 </template>
@@ -46,8 +62,8 @@ figure {
 figure svg { display: block; width: 100%; height: auto; }
 figcaption { display: flex; align-items: baseline; gap: 12px; padding: 11px 16px; border-top: 1px solid #465871; background: #152336; font-size: 13px; }
 time { color: #9de5d3; font: 600 12px/1.4 monospace; }
-.markers { display: flex; gap: 18px; }
-.markers button { font-size:12px; }
+.markers :deep(.sliding-segments) { gap: 18px; }
+.markers :deep(.segment-button) { min-height: 34px; padding: 2px 0 8px; border-radius: 0; font-size: 12px; }
 @media (max-width: 760px) {
   h2 { font-size: 26px; margin: 6px 0 2px; }
   figure { margin-top: 12px; }

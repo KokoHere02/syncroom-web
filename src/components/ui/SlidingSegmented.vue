@@ -4,16 +4,25 @@ import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 export interface SegmentOption {
   value: string
   label: string
+  badge?: string | number
+  id?: string
+  controls?: string
 }
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   modelValue: string
   options: readonly SegmentOption[]
   label: string
   wrap?: boolean
-  variant?: 'pill' | 'plain' | 'compact'
+  variant?: 'pill' | 'plain' | 'compact' | 'underline'
+  layout?: 'stretch' | 'auto'
   mode?: 'tabs' | 'toggle'
-}>()
+  disabled?: boolean
+}>(), {
+  variant: 'pill',
+  layout: 'stretch',
+  mode: 'tabs',
+})
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 
 const root = ref<HTMLElement | null>(null)
@@ -25,7 +34,20 @@ let observer: ResizeObserver | undefined
 function measure() {
   const index = props.options.findIndex(option => option.value === props.modelValue)
   const button = buttons.value[index]
-  if (!button) return
+  if (!button) {
+    thumbStyle.value = { ...thumbStyle.value, opacity: '0' }
+    return
+  }
+  if (props.variant === 'underline') {
+    const height = 2
+    thumbStyle.value = {
+      width: `${button.offsetWidth}px`,
+      height: `${height}px`,
+      transform: `translate3d(${button.offsetLeft}px, ${button.offsetTop + button.offsetHeight - height + 1}px, 0)`,
+      opacity: '1',
+    }
+    return
+  }
   thumbStyle.value = {
     width: `${button.offsetWidth}px`,
     height: `${button.offsetHeight}px`,
@@ -35,10 +57,11 @@ function measure() {
 }
 
 function select(value: string) {
-  if (value !== props.modelValue) emit('update:modelValue', value)
+  if (!props.disabled && value !== props.modelValue) emit('update:modelValue', value)
 }
 
 function handleKeydown(event: KeyboardEvent, index: number) {
+  if (props.disabled) return
   if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
   event.preventDefault()
   let targetIndex = index
@@ -78,7 +101,14 @@ onUnmounted(() => {
   <div
     ref="root"
     class="sliding-segments"
-    :class="{ 'is-wrap': wrap, 'is-plain': variant === 'plain', 'is-compact': variant === 'compact' }"
+    :class="{
+      'is-wrap': wrap,
+      'is-plain': variant === 'plain',
+      'is-compact': variant === 'compact',
+      'is-underline': variant === 'underline',
+      'is-auto': layout === 'auto',
+      'is-disabled': disabled,
+    }"
     :role="mode === 'toggle' ? 'group' : 'tablist'"
     :aria-label="label"
   >
@@ -88,16 +118,20 @@ onUnmounted(() => {
       :key="option.value"
       ref="buttons"
       type="button"
+      :id="option.id"
       :role="mode === 'toggle' ? undefined : 'tab'"
       class="segment-button"
       :class="{ 'is-selected': modelValue === option.value }"
+      :disabled="disabled"
       :aria-selected="mode === 'toggle' ? undefined : modelValue === option.value"
       :aria-pressed="mode === 'toggle' ? modelValue === option.value : undefined"
+      :aria-controls="option.controls"
       :tabindex="mode === 'toggle' || modelValue === option.value ? 0 : -1"
       @click="select(option.value)"
       @keydown="handleKeydown($event, index)"
     >
       {{ option.label }}
+      <span v-if="option.badge !== undefined && option.badge !== ''" class="segment-badge">{{ option.badge }}</span>
     </button>
   </div>
 </template>
@@ -114,6 +148,9 @@ onUnmounted(() => {
   border-radius: 999px;
   background: color-mix(in srgb, var(--selection) 62%, transparent);
 }
+.sliding-segments.is-disabled {
+  opacity: .62;
+}
 .sliding-segments.is-wrap {
   display: flex;
   flex-wrap: wrap;
@@ -123,6 +160,16 @@ onUnmounted(() => {
 }
 .sliding-segments.is-wrap .segment-button {
   flex: 1 1 72px;
+}
+.sliding-segments.is-auto {
+  display: inline-flex;
+}
+.sliding-segments.is-auto.is-wrap {
+  display: flex;
+}
+.sliding-segments.is-auto .segment-button,
+.sliding-segments.is-auto.is-wrap .segment-button {
+  flex: none;
 }
 .sliding-segments.is-plain {
   gap: 2px;
@@ -170,18 +217,41 @@ onUnmounted(() => {
   background: var(--input-bg);
 }
 .sliding-segments.is-compact .segment-thumb {
-  border-color: var(--divider);
+  border-color: var(--segment-active-border, var(--divider));
   border-radius: 6px;
-  background: color-mix(in srgb, var(--text) 8%, var(--surface));
-  box-shadow:
+  background: var(--segment-active-bg, color-mix(in srgb, var(--text) 8%, var(--surface)));
+  box-shadow: var(
+    --segment-active-shadow,
     inset 0 1px 0 var(--button-highlight),
-    0 3px 8px -6px var(--button-shadow);
+    0 3px 8px -6px var(--button-shadow)
+  );
 }
 .sliding-segments.is-compact .segment-button {
   min-height: 28px;
   padding: 0 8px;
   border-radius: 6px;
   font-size: 12px;
+}
+.sliding-segments.is-underline {
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--divider);
+  border-radius: 0;
+  background: transparent;
+}
+.sliding-segments.is-underline .segment-button {
+  min-height: 40px;
+  padding: 0 12px 10px;
+  border-radius: 8px 8px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.sliding-segments.is-underline .segment-thumb {
+  border: 0;
+  border-radius: 2px 2px 0 0;
+  background: var(--link);
+  box-shadow: none;
 }
 .segment-button {
   position: relative;
@@ -200,8 +270,29 @@ onUnmounted(() => {
   white-space: nowrap;
   transition: color 180ms ease, transform 140ms var(--ease);
 }
-.segment-button.is-selected { color: var(--text); font-weight: 650; }
+.segment-button.is-selected { color: var(--segment-active-text, var(--text)); font-weight: 650; }
 .segment-button:active { transform: scale(.97); }
+.segment-button:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+.segment-button:disabled { cursor: default; }
+.segment-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 19px;
+  margin-left: 7px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--segment-badge-bg, var(--surface-2, var(--selection)));
+  color: var(--segment-badge-text, var(--text-muted));
+  font-size: 10.5px;
+  font-weight: 650;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+.segment-button.is-selected .segment-badge {
+  background: var(--segment-badge-selected-bg, var(--selection));
+  color: var(--segment-badge-selected-text, var(--link));
+}
 @media (hover: hover) {
   .segment-button:not(.is-selected):hover { color: var(--text); }
 }

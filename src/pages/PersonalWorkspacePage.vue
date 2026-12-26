@@ -432,9 +432,9 @@ onUnmounted(() => {
 .nav-indicator.is-ready {
   opacity: 1;
   transition:
-    transform 360ms cubic-bezier(.22, 1.26, .36, 1),
-    width 280ms var(--ease),
-    height 280ms var(--ease),
+    transform 260ms var(--ease),
+    width 260ms var(--ease),
+    height 260ms var(--ease),
     opacity 160ms ease;
 }
 

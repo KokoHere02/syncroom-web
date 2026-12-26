@@ -2,6 +2,7 @@
 import { computed, nextTick, onUnmounted, reactive, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import AppButton from '../components/ui/AppButton.vue'
+import SlidingSegmented from '../components/ui/SlidingSegmented.vue'
 import LessonPreview from '../features/auth/LessonPreview.vue'
 import { ContactPasswordRequired, RegistrationRequired, useAccountStore, type LoginMethod } from '../features/auth/account'
 import { loginDestination } from '../router'
@@ -16,6 +17,11 @@ const router = useRouter()
 const account = useAccountStore()
 const isRegistration = computed(() => route.name === 'register')
 const method = ref<LoginMethod>('phone')
+const methodOptions = [
+  { value: 'phone', label: methods.phone.label },
+  { value: 'email', label: methods.email.label },
+  { value: 'username', label: methods.username.label },
+] as const
 const drafts = reactive({ phone: '', email: '', username: '' })
 const info = computed(() => methods[method.value])
 const nickname = ref('')
@@ -25,6 +31,10 @@ const busy = ref(false)
 const feedback = ref('')
 const hasError = ref(false)
 const invalid = ref('')
+
+function selectMethod(value: string) {
+  if (value === 'phone' || value === 'email' || value === 'username') method.value = value
+}
 
 const loginMode = ref<'code' | 'password'>('code')
 const canSwitchLogin = computed(() => !isRegistration.value && method.value !== 'username')
@@ -185,9 +195,17 @@ async function submit() {
       </nav>
       <div :key="route.name" class="form-content">
         <h1 id="account-title">{{ isRegistration ? '新朋友，' : '老朋友，' }}<span>{{ isRegistration ? '来报到' : '请入座' }}<svg viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true"><path d="M2 6Q48 0 98 3" pathLength="1"/></svg></span></h1>
-        <div class="methods" role="group" aria-label="账号类型">
-          <AppButton v-for="(item, key) in methods" :key="key" variant="bare" class="control-tab" :disabled="busy"
-            :aria-pressed="method === key" @click="method = key">{{ item.label }}</AppButton>
+        <div class="methods">
+          <SlidingSegmented
+            :model-value="method"
+            :options="methodOptions"
+            label="账号类型"
+            variant="underline"
+            layout="auto"
+            mode="toggle"
+            :disabled="busy"
+            @update:model-value="selectMethod"
+          />
         </div>
         <form novalidate :aria-busy="busy" @submit.prevent="submit">
           <div class="field">
@@ -260,8 +278,9 @@ h1 { width: fit-content; margin: 27px 0 14px; color: var(--text-accent); font: 4
 h1 span { display: inline-block; position: relative; color: var(--ink); }
 h1 svg { position: absolute; bottom: -.04em; left: 0; width: 100%; height: .23em; overflow: visible; }
 h1 path { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-dasharray: 1; animation: underline 380ms var(--ease); }
-.methods { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:16px; }
-.methods button { min-height:40px; padding-inline:10px; font-size:13px; }
+.methods { margin-bottom:16px; }
+.methods :deep(.sliding-segments) { gap:14px; }
+.methods :deep(.segment-button) { min-height:40px; padding:6px 2px 10px; border-radius:0; font-size:13px; }
 form { display: grid; gap: 15px; }
 .field { display: grid; gap: 6px; }
 .field-heading { display: flex; align-items: center; justify-content: space-between; }

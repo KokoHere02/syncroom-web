@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import AppButton from '../../components/ui/AppButton.vue'
+import SlidingSegmented from '../../components/ui/SlidingSegmented.vue'
 import {
   isUsableWorkSource,
   type SourceHealthStatus,
@@ -9,7 +10,6 @@ import {
   type WorkPlaybackOptions,
   type WorkPlaybackSourceDetail,
   type WorkPlaybackSourceOption,
-  type WorkPlaybackStatus,
 } from './sources'
 
 const episodePageSize = 30
@@ -64,13 +64,6 @@ interface EpisodePage {
   id: number
   label: string
   items: EpisodePageItem[]
-}
-
-const statusLabels: Record<WorkPlaybackStatus, string> = {
-  matched: '已匹配',
-  ambiguous: '待确认',
-  unmatched: '未找到',
-  unavailable: '不可用',
 }
 
 const healthLabels: Record<SourceHealthStatus, string> = {
@@ -149,6 +142,19 @@ const busy = computed(() =>
   props.preparing || props.resetting || props.detailLoading || Boolean(props.confirmingId),
 )
 const sourceLocked = computed(() => props.resetting || Boolean(props.confirmingId))
+const sourceOptions = computed(() => sourceList.value.map(source => ({
+  value: source.source_id,
+  label: source.source_name,
+  badge: source.status === 'ambiguous' ? `${source.candidates.length} 个版本` : undefined,
+})))
+const lineOptions = computed(() => (props.detail?.lines ?? []).map(line => ({
+  value: line.name,
+  label: `${line.name} · ${line.episode_count} 集`,
+})))
+const episodePageOptions = computed(() => episodePages.value.map(page => ({
+  value: String(page.id),
+  label: page.label,
+})))
 
 function healthTone(status: SourceHealthStatus) {
   if (status === 'healthy') return 'is-ok'
@@ -175,12 +181,9 @@ function episodeNameLabel(name: string, position: number, total: number) {
   return `第 ${formatEpisodeNumber(position)} 集`
 }
 
-function sourceLabel(source: WorkPlaybackSourceOption) {
-  return [
-    source.source_name,
-    statusLabels[source.status],
-    healthLabels[source.health_status],
-  ].join('，')
+function selectSourceById(sourceId: string) {
+  const source = sourceList.value.find(item => item.source_id === sourceId)
+  if (source) emit('selectSource', source)
 }
 
 function pageIndexForPosition(position: number) {
@@ -316,24 +319,18 @@ watch(selectedPosition, position => {
       <div class="picker-row">
         <div class="picker-group source-picker">
           <span class="picker-label">片源</span>
-          <div class="pill-list" role="group" aria-label="数据源">
-            <button
-              v-for="source in sourceList"
-              :key="source.source_id"
-              type="button"
-              class="source-option"
-              :class="{ 'is-selected': selectedSourceId === source.source_id }"
-              :aria-pressed="selectedSourceId === source.source_id"
-              :aria-label="sourceLabel(source)"
-              :title="sourceLabel(source)"
+          <div class="pill-list">
+            <SlidingSegmented
+              :model-value="selectedSourceId"
+              :options="sourceOptions"
+              label="数据源"
+              variant="plain"
+              layout="auto"
+              mode="toggle"
+              wrap
               :disabled="sourceLocked"
-              @click="emit('selectSource', source)"
-            >
-              <span class="source-option-name">{{ source.source_name }}</span>
-              <span v-if="source.status === 'ambiguous'" class="source-option-badge">
-                {{ source.candidates.length }} 个版本
-              </span>
-            </button>
+              @update:model-value="selectSourceById"
+            />
           </div>
           <div v-if="matched && (candidates.length > 1 || selectedSource?.confirmed)" class="source-actions">
             <AppButton
@@ -368,20 +365,18 @@ watch(selectedPosition, position => {
 
         <div v-if="detail && detail.lines.length" class="picker-group line-picker">
           <span class="picker-label">线路</span>
-          <div class="pill-list" role="group" aria-label="播放线路">
-            <button
-              v-for="line in detail.lines"
-              :key="line.name"
-              type="button"
-              class="line-tab"
-              :class="{ 'is-selected': line.name === selectedLineName }"
-              :aria-pressed="line.name === selectedLineName"
+          <div class="pill-list">
+            <SlidingSegmented
+              :model-value="selectedLineName"
+              :options="lineOptions"
+              label="播放线路"
+              variant="plain"
+              layout="auto"
+              mode="toggle"
+              wrap
               :disabled="busy"
-              @click="emit('selectLine', line.name)"
-            >
-              <span>{{ line.name }}</span>
-              <small>· {{ line.episode_count }}集</small>
-            </button>
+              @update:model-value="emit('selectLine', $event)"
+            />
           </div>
         </div>
       </div>
@@ -438,24 +433,18 @@ watch(selectedPosition, position => {
         <template v-if="episodes.length">
           <div class="episode-divider" aria-hidden="true" />
 
-          <div
-            v-if="episodes.length > 1"
-            class="range-row"
-            role="group"
-            aria-label="剧集范围"
-          >
-            <button
-              v-for="page in episodePages"
-              :key="page.id"
-              type="button"
-              class="range-tab"
-              :class="{ 'is-selected': page.id === currentPage?.id }"
-              :aria-pressed="page.id === currentPage?.id"
+          <div v-if="episodes.length > 1" class="range-row">
+            <SlidingSegmented
+              :model-value="String(currentPage?.id ?? 0)"
+              :options="episodePageOptions"
+              label="剧集范围"
+              variant="plain"
+              layout="auto"
+              mode="toggle"
+              wrap
               :disabled="busy"
-              @click="selectEpisodePage(page.id)"
-            >
-              {{ page.label }}
-            </button>
+              @update:model-value="selectEpisodePage(Number($event))"
+            />
           </div>
 
           <div v-if="episodes.length > 1" class="episode-tools">
@@ -726,61 +715,35 @@ watch(selectedPosition, position => {
 
 .pill-list {
   display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
   min-width: 0;
+  max-width: 100%;
+  --segment-active-bg: var(--selection);
+  --segment-active-text: var(--text);
+  --segment-badge-bg: var(--warn-bg);
+  --segment-badge-text: var(--warn);
 }
 
-.source-option,
-.line-tab {
-  display: inline-flex;
-  align-items: center;
+.pill-list :deep(.sliding-segments) {
   gap: 5px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.pill-list :deep(.segment-button) {
   min-height: 32px;
   padding: 4px 11px;
-  border: 1px solid transparent;
   border-radius: 999px;
-  background: transparent;
-  color: var(--text-muted);
   font-size: 12.5px;
   line-height: 1.35;
-  white-space: nowrap;
-  transition: color 160ms ease, background-color 160ms ease, border-color 160ms ease;
 }
 
-.source-option.is-selected,
-.line-tab.is-selected {
-  background: var(--selection);
-  color: var(--text);
-  font-weight: 650;
-}
-
-.source-option:disabled,
-.line-tab:disabled {
-  opacity: .58;
-}
-
-.source-option-name {
-  max-width: 22ch;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.source-option-badge {
-  padding: 1px 5px;
+.pill-list :deep(.segment-thumb) {
+  border-color: transparent;
   border-radius: 999px;
-  background: var(--warn-bg);
-  color: var(--warn);
-  font-size: 10.5px;
-  font-weight: 650;
-  line-height: 1.5;
-}
-
-.line-tab small {
-  color: inherit;
-  font-size: 11px;
-  font-weight: 500;
-  opacity: .72;
+  background: var(--selection);
+  box-shadow: none;
 }
 
 .source-actions {
@@ -892,33 +855,35 @@ watch(selectedPosition, position => {
 
 .range-row {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  max-width: 100%;
   padding: 13px 2px 0;
+  --segment-active-bg: var(--selection);
+  --segment-active-text: var(--text);
 }
 
-.range-tab {
+.range-row :deep(.sliding-segments) {
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.range-row :deep(.segment-button) {
   min-height: 30px;
   padding: 4px 11px;
-  border: 1px solid transparent;
   border-radius: 8px;
-  background: transparent;
-  color: var(--text-muted);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   font-weight: 550;
   line-height: 1.3;
-  transition: color 150ms ease, background-color 150ms ease, border-color 150ms ease;
 }
 
-.range-tab.is-selected {
+.range-row :deep(.segment-thumb) {
+  border-color: transparent;
+  border-radius: 8px;
   background: var(--selection);
-  color: var(--text);
-  font-weight: 700;
-}
-
-.range-tab:disabled {
-  opacity: .58;
+  box-shadow: none;
 }
 
 .episode-tools {
@@ -1220,20 +1185,6 @@ watch(selectedPosition, position => {
     color: var(--text);
   }
 
-  .source-option:enabled:hover,
-  .line-tab:enabled:hover,
-  .range-tab:enabled:hover {
-    background: color-mix(in srgb, var(--selection) 55%, transparent);
-    color: var(--text);
-  }
-
-  .source-option.is-selected:enabled:hover,
-  .line-tab.is-selected:enabled:hover,
-  .range-tab.is-selected:enabled:hover {
-    background: var(--selection);
-    color: var(--text);
-  }
-
   .sort-button:enabled:hover {
     background: color-mix(in srgb, var(--selection) 55%, transparent);
     box-shadow: none;
@@ -1259,9 +1210,8 @@ watch(selectedPosition, position => {
 }
 
 @media (pointer: coarse) {
-  .source-option,
-  .line-tab,
-  .range-tab,
+  .pill-list :deep(.segment-button),
+  .range-row :deep(.segment-button),
   .episode-button,
   .candidate-row {
     min-height: 44px;
@@ -1284,9 +1234,6 @@ watch(selectedPosition, position => {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .source-option,
-  .line-tab,
-  .range-tab,
   .episode-button,
   .candidate-row {
     transition: none;
@@ -1337,10 +1284,6 @@ watch(selectedPosition, position => {
   .refresh-button {
     min-height: 30px;
     padding-inline: 2px;
-  }
-
-  .source-option-name {
-    max-width: 16ch;
   }
 
   .candidate-row {

@@ -10,6 +10,7 @@ import {
   DialogTitle,
 } from 'reka-ui'
 import AppButton from '../../components/ui/AppButton.vue'
+import SlidingSegmented from '../../components/ui/SlidingSegmented.vue'
 import { listWorks, type CatalogWork } from '../discover/api'
 import { message } from '../media/api'
 
@@ -226,15 +227,16 @@ onUnmounted(reset)
             />
           </label>
 
-          <div class="picker-filters" role="group" aria-label="作品类型">
-            <button
-              v-for="option in availableFilters"
-              :key="option.value"
-              type="button"
-              class="picker-filter"
-              :aria-pressed="activeFilter === option.value"
-              @click="selectFilter(option.value)"
-            >{{ option.label }}</button>
+          <div class="picker-filters">
+            <SlidingSegmented
+              :model-value="activeFilter"
+              :options="availableFilters"
+              label="作品类型"
+              variant="plain"
+              layout="auto"
+              mode="toggle"
+              @update:model-value="selectFilter"
+            />
           </div>
         </div>
 
@@ -433,19 +435,25 @@ onUnmounted(reset)
 }
 
 .picker-filters {
+  --segment-active-bg: var(--button-base);
+  --segment-active-shadow: inset 0 1px 0 #ffffff47;
+  --segment-active-text: var(--button-text);
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 7px;
+  max-width: 100%;
 }
 
-.picker-filter {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+.picker-filters :deep(.sliding-segments) {
+  gap: 7px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.picker-filters :deep(.sliding-segments .segment-button) {
   min-height: 28px;
   padding: 0 12px;
-  border: 1px solid transparent;
   border-radius: 999px;
   background: var(--surface-2);
   color: var(--text-muted);
@@ -453,13 +461,16 @@ onUnmounted(reset)
   font-weight: 620;
   line-height: 1;
   white-space: nowrap;
-  transition: background-color 160ms ease, color 160ms ease;
 }
 
-.picker-filter[aria-pressed="true"] {
+.picker-filters :deep(.sliding-segments .segment-thumb) {
+  border-radius: 999px;
   background: var(--button-base);
-  color: var(--button-text);
   box-shadow: inset 0 1px 0 #ffffff47;
+}
+
+.picker-filters :deep(.sliding-segments .segment-button.is-selected) {
+  color: var(--segment-active-text);
 }
 
 .picker-body {
@@ -605,14 +616,13 @@ onUnmounted(reset)
     color: var(--text);
   }
 
-  .picker-filter:not([aria-pressed="true"]):hover {
+  .picker-filters :deep(.sliding-segments .segment-button:not(.is-selected):hover) {
     background: var(--surface-3);
     color: var(--text);
   }
 }
 
-.picker-close:focus-visible,
-.picker-filter:focus-visible {
+.picker-close:focus-visible {
   outline: 2px solid var(--link);
   outline-offset: 2px;
 }

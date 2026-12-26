@@ -66,6 +66,22 @@ const facetGenres = computed(() => withSelected(facets.value.genres, genre.value
 const facetRegions = computed(() => withSelected(facets.value.regions, region.value))
 const facetYears = computed(() => withSelected(facets.value.years, year.value))
 const facetStatuses = computed(() => withSelected(facets.value.statuses, status.value))
+const genreOptions = computed(() => [
+  { value: '', label: '全部' },
+  ...facetGenres.value.map(item => ({ value: item.value, label: item.value })),
+])
+const regionOptions = computed(() => [
+  { value: '', label: '全部' },
+  ...facetRegions.value.map(item => ({ value: item.value, label: item.value })),
+])
+const yearOptions = computed(() => [
+  { value: '', label: '全部' },
+  ...facetYears.value.map(item => ({ value: item.value, label: item.value })),
+])
+const statusOptions = computed(() => [
+  { value: '', label: '全部' },
+  ...facetStatuses.value.map(item => ({ value: item.value, label: statusLabel(item.value) })),
+])
 
 const activeFilters = computed<ActiveFilter[]>(() => {
   const result: ActiveFilter[] = []
@@ -182,6 +198,12 @@ function clearFilter(key: FilterKey) {
   if (key === 'region') change.region = undefined
   if (key === 'year') change.year = undefined
   if (key === 'status') change.status = undefined
+  void browse(change)
+}
+
+function selectFacet(key: FilterKey, value: string) {
+  const change: QueryPatch = { page: undefined }
+  change[key] = value || undefined
   void browse(change)
 }
 
@@ -303,68 +325,64 @@ watch([() => route.fullPath, retryCount], async (_, __, cleanup) => {
         <div v-if="facetGenres.length" class="filter-row">
           <span class="filter-label">题材</span>
           <div class="filter-options">
-            <button type="button" class="filter-button" :aria-pressed="!genre" @click="browse({ genre: undefined, page: undefined })">全部</button>
-            <button
-              v-for="item in facetGenres"
-              :key="item.value"
-              type="button"
-              class="filter-button"
-              :aria-pressed="genre === item.value"
-              @click="browse({ genre: item.value, page: undefined })"
-            >
-              {{ item.value }}
-            </button>
+            <SlidingSegmented
+              :model-value="genre"
+              :options="genreOptions"
+              label="题材"
+              variant="plain"
+              layout="auto"
+              mode="toggle"
+              wrap
+              @update:model-value="selectFacet('genre', $event)"
+            />
           </div>
         </div>
 
         <div v-if="facetRegions.length" class="filter-row">
           <span class="filter-label">地区</span>
           <div class="filter-options">
-            <button type="button" class="filter-button" :aria-pressed="!region" @click="browse({ region: undefined, page: undefined })">全部</button>
-            <button
-              v-for="item in facetRegions"
-              :key="item.value"
-              type="button"
-              class="filter-button"
-              :aria-pressed="region === item.value"
-              @click="browse({ region: item.value, page: undefined })"
-            >
-              {{ item.value }}
-            </button>
+            <SlidingSegmented
+              :model-value="region"
+              :options="regionOptions"
+              label="地区"
+              variant="plain"
+              layout="auto"
+              mode="toggle"
+              wrap
+              @update:model-value="selectFacet('region', $event)"
+            />
           </div>
         </div>
 
         <div v-if="facetYears.length" class="filter-row">
           <span class="filter-label">年份</span>
           <div class="filter-options">
-            <button type="button" class="filter-button" :aria-pressed="!year" @click="browse({ year: undefined, page: undefined })">全部</button>
-            <button
-              v-for="item in facetYears"
-              :key="item.value"
-              type="button"
-              class="filter-button"
-              :aria-pressed="year === item.value"
-              @click="browse({ year: item.value, page: undefined })"
-            >
-              {{ item.value }}
-            </button>
+            <SlidingSegmented
+              :model-value="year"
+              :options="yearOptions"
+              label="年份"
+              variant="plain"
+              layout="auto"
+              mode="toggle"
+              wrap
+              @update:model-value="selectFacet('year', $event)"
+            />
           </div>
         </div>
 
         <div v-if="facetStatuses.length" class="filter-row">
           <span class="filter-label">状态</span>
           <div class="filter-options">
-            <button type="button" class="filter-button" :aria-pressed="!status" @click="browse({ status: undefined, page: undefined })">全部</button>
-            <button
-              v-for="item in facetStatuses"
-              :key="item.value"
-              type="button"
-              class="filter-button"
-              :aria-pressed="status === item.value"
-              @click="browse({ status: item.value, page: undefined })"
-            >
-              {{ statusLabel(item.value) }}
-            </button>
+            <SlidingSegmented
+              :model-value="status"
+              :options="statusOptions"
+              label="状态"
+              variant="plain"
+              layout="auto"
+              mode="toggle"
+              wrap
+              @update:model-value="selectFacet('status', $event)"
+            />
           </div>
         </div>
       </section>
@@ -642,16 +660,23 @@ watch([() => route.fullPath, retryCount], async (_, __, cleanup) => {
 .filter-options {
   display: flex;
   flex-wrap: wrap;
-  gap: 2px 4px;
+  gap: 0;
   min-width: 0;
+  --segment-active-bg: var(--catalog-chip-active);
+  --segment-active-shadow: inset 0 0 0 1px var(--catalog-chip-active-edge);
+  --segment-active-text: var(--catalog-chip-active-text);
 }
 
-.filter-button {
-  position: relative;
-  z-index: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+.filter-options :deep(.sliding-segments) {
+  gap: 2px 4px;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.filter-options :deep(.sliding-segments .segment-button) {
   min-height: 31px;
   padding: 0 12px;
   border-radius: 999px;
@@ -660,41 +685,14 @@ watch([() => route.fullPath, retryCount], async (_, __, cleanup) => {
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
-  isolation: isolate;
 }
 
-.filter-button::before {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  content: '';
-  border-radius: inherit;
-  background: var(--chip-sweep, var(--catalog-chip-hover));
-  box-shadow: var(--chip-edge, none);
-  opacity: 0;
-  transform: scaleX(0);
-  transform-origin: left center;
-}
-
-.filter-button[aria-pressed="true"] {
-  --chip-sweep: var(--catalog-chip-active);
-  --chip-edge: inset 0 0 0 1px var(--catalog-chip-active-edge);
-  color: var(--catalog-chip-active-text);
+.filter-options :deep(.sliding-segments .segment-button.is-selected) {
   font-weight: 600;
 }
 
-.filter-button:hover {
-  color: var(--text);
-}
-
-.filter-button:hover::before,
-.filter-button[aria-pressed="true"]::before {
-  opacity: 1;
-  transform: scaleX(1);
-}
-
-.filter-button[aria-pressed="true"]:hover {
-  color: var(--catalog-chip-active-text);
+.filter-options :deep(.sliding-segments .segment-thumb) {
+  border-radius: 999px;
 }
 
 .skeleton-label,
@@ -1135,8 +1133,6 @@ watch([() => route.fullPath, retryCount], async (_, __, cleanup) => {
 @media (prefers-reduced-motion: no-preference) {
   .search,
   .search-clear,
-  .filter-button,
-  .filter-button::before,
   .active-term,
   .clear-link,
   .work-card,
@@ -1153,12 +1149,6 @@ watch([() => route.fullPath, retryCount], async (_, __, cleanup) => {
       opacity 180ms ease,
       box-shadow 240ms var(--ease),
       transform 240ms var(--ease);
-  }
-
-  .filter-button::before {
-    transition:
-      transform 200ms var(--ease),
-      opacity 160ms ease;
   }
 
   .skeleton-label,
@@ -1209,9 +1199,6 @@ watch([() => route.fullPath, retryCount], async (_, __, cleanup) => {
     }
   }
 
-  .filter-button:active {
-    transform: scale(.97);
-  }
 }
 
 @media (max-width: 1200px) {
@@ -1257,11 +1244,17 @@ watch([() => route.fullPath, retryCount], async (_, __, cleanup) => {
     scrollbar-width: none;
   }
 
+  .filter-options :deep(.sliding-segments) {
+    flex-wrap: nowrap;
+    width: max-content;
+    max-width: none;
+  }
+
   .filter-options::-webkit-scrollbar {
     display: none;
   }
 
-  .filter-button {
+  .filter-options :deep(.sliding-segments .segment-button) {
     flex: none;
     scroll-snap-align: start;
   }
@@ -1324,7 +1317,7 @@ watch([() => route.fullPath, retryCount], async (_, __, cleanup) => {
 }
 
 @media (pointer: coarse) {
-  .filter-button {
+  .filter-options :deep(.sliding-segments .segment-button) {
     min-height: 38px;
     padding-inline: 13px;
   }

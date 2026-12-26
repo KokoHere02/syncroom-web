@@ -4,6 +4,7 @@ import { computed, onScopeDispose, ref, watch, watchEffect } from 'vue'
 import { annotationTimecode as stamp, appendPenSegment, imagePoint, type Point } from './annotationGeometry'
 import { Stage, Layer, Group } from 'vue-konva'
 import AppButton from '../../components/ui/AppButton.vue'
+import SlidingSegmented from '../../components/ui/SlidingSegmented.vue'
 import AnnotationEditor from './AnnotationEditor.vue'
 import AnnotationToolIcon from './AnnotationToolIcon.vue'
 import ConfirmDialog from '../../components/ui/ConfirmDialog.vue'
@@ -39,6 +40,10 @@ watch(() => preferences.settings.show_annotations, value => { shown.value = valu
 const reason = computed(() => props.room.status==='ended' ? '已归档，只读' : !props.live ? '等待房间重连'
   : !props.room.self.capabilities.annotate ? '需房主授予批注权限' : !box.value.width || !props.room.playback?.duration_ms ? '等待视频就绪' : '')
 const marks = computed(() => [...props.session.marks.value.values()].sort((a,b) => (a.drawing?.at_ms ?? 0)-(b.drawing?.at_ms ?? 0) || a.annotation_id.localeCompare(b.annotation_id)))
+const drawerTabOptions = computed(() => [
+  { value: 'marks', label: '共享批注', badge: marks.value.length },
+  { value: 'notes', label: '私人笔记', badge: props.noteCount },
+])
 const visible = computed(() => marks.value.filter(m => m.drawing && visibleAt(m.drawing,time.value)))
 const surface = ref<HTMLElement>()
 const docked = ref(false)
@@ -419,6 +424,9 @@ function changeDrawerTab(tab:'marks'|'notes') {
   }
   drawerTab.value = tab
 }
+function selectDrawerTab(value:string) {
+  if (value === 'marks' || value === 'notes') changeDrawerTab(value)
+}
 </script>
 <template>
   <div v-if="shown && box.width" ref="surface" class="annotation-surface" :class="{'dragging-label':isDraggingLabel,drawing:!reason && (kind!=='view' || moving)}"
@@ -479,8 +487,15 @@ function changeDrawerTab(tab:'marks'|'notes') {
     <Teleport :to="viewerHost || 'body'" :disabled="!viewerHost">
       <div :class="{'is-open':listOpen}" :inert="!listOpen" :aria-hidden="!listOpen" ref="listPanel" tabindex="-1" role="region" class="mark-list" aria-label="审阅与私人空间" @keydown.esc.stop.prevent="closeList">
         <header class="drawer-head"><strong>审阅与私人空间</strong><AppButton class="list-close" variant="bare" aria-label="关闭面板" @click="closeList">×</AppButton></header>
-        <div class="drawer-tabs" aria-label="面板内容"><AppButton variant="bare" :aria-pressed="drawerTab==='marks'" @click="changeDrawerTab('marks')">共享批注 <span>{{ marks.length }}</span></AppButton>
-          <AppButton variant="bare" :aria-pressed="drawerTab==='notes'" aria-label="私人笔记" @click="changeDrawerTab('notes')">私人笔记 <span v-if="noteCount !== undefined">{{ noteCount }}</span></AppButton></div>
+        <SlidingSegmented
+          class="drawer-tabs"
+          :model-value="drawerTab"
+          :options="drawerTabOptions"
+          label="面板内容"
+          variant="compact"
+          mode="toggle"
+          @update:model-value="selectDrawerTab"
+        />
         <div v-show="drawerTab==='notes'" ref="notesMount" class="mark-scroll note-scroll" :inert="drawerTab!=='notes'"></div>
         <div v-show="drawerTab==='marks'" class="mark-scroll">
         <p v-if="session.loading.value">正在同步批注…</p>
@@ -526,7 +541,7 @@ function changeDrawerTab(tab:'marks'|'notes') {
 .tool-strip:is(:hover,:focus-within),.fold:hover {background:var(--glass-active);}
 .tool-strip.folded {transform:translateY(14px) scale(.95);opacity:0;visibility:hidden;pointer-events:none;}
 .tool-options {position:relative;display:flex;flex:none;--tool-size:34px;}
-.tool-options::before {content:'';position:absolute;inset:0 auto 0 0;width:var(--tool-size);border-radius:8px;background:var(--selection);transform:translateX(calc(var(--active-index) * 100%));transition:transform 360ms var(--panel-ease);pointer-events:none;}
+.tool-options::before {content:'';position:absolute;inset:0 auto 0 0;width:var(--tool-size);border-radius:8px;background:var(--selection);transform:translateX(calc(var(--active-index) * 100%));transition:transform 260ms var(--ease);pointer-events:none;}
 .tool-options button {transition:background-color 180ms cubic-bezier(.2,0,0,1),color 180ms cubic-bezier(.2,0,0,1),transform 200ms var(--ease);position:relative;width:var(--tool-size);min-height:34px;padding:3px;}
 .tool-options button:enabled:active {transform:translateY(1.5px) scale(.985);}
 .annotation-tools .tool-options button[aria-pressed=true] {background:transparent;}
@@ -556,10 +571,9 @@ function changeDrawerTab(tab:'marks'|'notes') {
 .mark-list .note-scroll {display:flex; overflow:hidden; padding:6px 10px;}
 .mark-list .note-scroll :deep(.room-notes) {flex:1; min-height:0; height:auto;}
 .drawer-head {display:flex;align-items:center;padding:10px 38px 10px 12px;border-bottom:1px solid var(--divider);min-height:40px;}
-.drawer-tabs {display:flex;gap:3px;padding:3px;margin:8px 8px 4px;border:1px solid var(--player-border,rgba(214,230,249,.16));border-radius:10px;background:var(--player-muted,rgba(12,20,30,.48));backdrop-filter:blur(16px);}
-.drawer-tabs button {flex:1;min-width:0;border-radius:6px;font-size:12px; min-height:28px;}
-.drawer-tabs button span {margin-left:4px;padding:1px 5px;background:var(--surface);border-radius:8px;font-variant-numeric:tabular-nums;}
-.drawer-tabs button[aria-pressed=true] {background:var(--note-anchor-bg);color:var(--note-anchor-text);}
+.mark-list .drawer-tabs {--segment-active-bg:var(--note-anchor-bg);--segment-active-text:var(--note-anchor-text);--segment-active-border:transparent;--segment-active-shadow:none;display:grid;padding:3px;margin:8px 8px 4px;border:1px solid var(--player-border,rgba(214,230,249,.16));border-radius:10px;background:var(--player-muted,rgba(12,20,30,.48));backdrop-filter:blur(16px);}
+.mark-list .drawer-tabs :deep(.segment-button) {min-width:0;min-height:28px;padding:0 6px;border-radius:6px;font-size:12px;}
+.mark-list .drawer-tabs :deep(.segment-badge) {margin-left:4px;padding:1px 5px;border-radius:8px;background:var(--surface);color:inherit;}
 .mark-list .mark-scroll {scrollbar-gutter:stable;min-height:0;flex:1;height:auto;padding:6px 10px;}
 .mark-list.is-open {visibility:visible;opacity:1;transform:translateX(0);pointer-events:auto;transition:transform 380ms var(--panel-ease),opacity 380ms var(--panel-ease);}
 .mark-copy {flex-basis:100%;} .mark-list li {flex-wrap:wrap;}

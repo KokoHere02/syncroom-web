@@ -426,6 +426,17 @@ const summaryText = computed(() => {
 }
 
 @media (max-width: 640px) {
+  .ax-toolbar :deep(.sliding-segments) {
+    display: flex;
+    flex-wrap: wrap;
+    width: 100%;
+    border-radius: 16px;
+  }
+
+  .ax-toolbar :deep(.segment-button) {
+    flex: 1 1 72px;
+  }
+
   .ax-kind-select {
     flex: 1 1 140px;
   }

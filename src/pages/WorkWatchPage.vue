@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import AppButton from '../components/ui/AppButton.vue'
+import SlidingSegmented from '../components/ui/SlidingSegmented.vue'
 import { useAccountStore } from '../features/auth/account'
 import { workDetail, type CatalogWorkDetail } from '../features/discover/api'
 import { message } from '../features/media/api'
@@ -66,6 +67,10 @@ const annotations = usePersonalAnnotations(() => ({
   resourceId: playbackResourceId.value,
 }))
 const markCount = computed(() => annotations.marks.value.size)
+const sideTabOptions = computed(() => [
+  { value: 'marks', label: markCount.value ? `批注 (${markCount.value})` : '批注' },
+  { value: 'notes', label: '笔记' },
+])
 const currentDurationMs = computed(() => prepared.value?.resource.duration_ms ?? 0)
 const selectedMatchVodId = computed(() => selectedMatched.value?.vod_id ?? '')
 const kindLabel = computed(() => {
@@ -117,6 +122,10 @@ const stageDescription = computed(() => {
 function setSideTab(tab: 'marks' | 'notes') {
   sideTab.value = tab
   sideNotice.value = ''
+}
+
+function selectSideTab(value: string) {
+  if (value === 'marks' || value === 'notes') setSideTab(value)
 }
 
 function setShowCandidates(open: boolean) {
@@ -308,20 +317,15 @@ watch(playbackResourceId, () => {
 
       <aside class="watch-sidebar" aria-label="观看辅助面板">
         <nav class="side-nav" aria-label="观看面板">
-          <AppButton
-            variant="bare"
-            :aria-pressed="sideTab === 'marks'"
-            @click="setSideTab('marks')"
-          >
-            批注<template v-if="markCount"> ({{ markCount }})</template>
-          </AppButton>
-          <AppButton
-            variant="bare"
-            :aria-pressed="sideTab === 'notes'"
-            @click="setSideTab('notes')"
-          >
-            笔记
-          </AppButton>
+          <SlidingSegmented
+            :model-value="sideTab"
+            :options="sideTabOptions"
+            label="观看面板"
+            variant="underline"
+            layout="auto"
+            mode="toggle"
+            @update:model-value="selectSideTab"
+          />
         </nav>
         <p v-if="sideNotice" class="side-notice" role="status">{{ sideNotice }}</p>
         <div class="side-body">
@@ -494,26 +498,19 @@ watch(playbackResourceId, () => {
 }
 
 .side-nav {
-  display: flex;
   flex: none;
-  flex-wrap: wrap;
+}
+
+.side-nav :deep(.sliding-segments) {
+  width: 100%;
   gap: 4px 20px;
-  border-bottom: 1px solid var(--divider);
 }
 
-.side-nav :deep(.bare-control) {
+.side-nav :deep(.segment-button) {
   min-height: 42px;
-  padding: 6px 0;
-  border-bottom: 2px solid transparent;
+  padding: 6px 0 10px;
   border-radius: 0;
-  color: var(--text-muted);
   font-size: 14px;
-}
-
-.side-nav :deep(.bare-control[aria-pressed="true"]) {
-  border-bottom-color: var(--link);
-  color: var(--text);
-  font-weight: 650;
 }
 
 .side-notice {
@@ -633,8 +630,7 @@ watch(playbackResourceId, () => {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .back-link,
-  .side-nav :deep(.bare-control) {
+  .back-link {
     transition: none;
   }
 }

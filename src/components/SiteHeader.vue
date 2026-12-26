@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useAccountStore } from '../features/auth/account'
 import AppButton from './ui/AppButton.vue'
@@ -13,6 +13,51 @@ const account = useAccountStore()
 const { isDark, toggleTheme } = useTheme()
 const busy = ref(false)
 const error = ref('')
+const navRef = ref<HTMLElement | null>(null)
+const navReady = ref(false)
+const navIndicator = ref<Record<string, string>>({ opacity: '0' })
+let navObserver: ResizeObserver | undefined
+
+function positionNavIndicator() {
+  const nav = navRef.value
+  if (!nav) return
+  const activeLink = nav.querySelector<HTMLElement>('a.router-link-exact-active, a.current')
+  if (!activeLink) {
+    navIndicator.value = { ...navIndicator.value, opacity: '0' }
+    return
+  }
+  navIndicator.value = {
+    width: `${activeLink.offsetWidth}px`,
+    transform: `translate3d(${activeLink.offsetLeft}px, 0, 0)`,
+    opacity: '1',
+  }
+}
+
+function scheduleNavIndicator() {
+  void nextTick(() => {
+    requestAnimationFrame(positionNavIndicator)
+  })
+}
+
+watch([() => route.fullPath, () => account.user?.id], scheduleNavIndicator)
+
+onMounted(() => {
+  requestAnimationFrame(() => {
+    positionNavIndicator()
+    requestAnimationFrame(() => {
+      navReady.value = true
+    })
+  })
+  void document.fonts?.ready.then(positionNavIndicator)
+  navObserver = new ResizeObserver(scheduleNavIndicator)
+  if (navRef.value) navObserver.observe(navRef.value)
+  window.addEventListener('resize', scheduleNavIndicator)
+})
+
+onUnmounted(() => {
+  navObserver?.disconnect()
+  window.removeEventListener('resize', scheduleNavIndicator)
+})
 
 async function signOut() {
   if (busy.value) return
@@ -40,7 +85,8 @@ async function signOut() {
         <span class="logo"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="5" stroke="currentColor" stroke-width="1.8"/><path d="m10 8 5 4-5 4z" fill="currentColor"/></svg></span>
         <b>同幕</b><span class="wordmark">Syncroom</span>
       </RouterLink>
-      <nav aria-label="主导航">
+      <nav ref="navRef" aria-label="主导航">
+        <span class="nav-indicator" :class="{ 'is-ready': navReady }" :style="navIndicator" aria-hidden="true"></span>
         <RouterLink to="/">首页</RouterLink>
         <RouterLink to="/library">片库</RouterLink>
         <RouterLink to="/learning">学习资源</RouterLink>
@@ -76,8 +122,11 @@ async function signOut() {
 .masthead { border-bottom: 1px solid var(--divider); }
 .bar { min-height: 64px; max-width: 1480px; margin: auto; padding: 0 clamp(16px, 3vw, 48px); display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 nav { display:flex; align-items:center; gap:18px; margin-right: auto; margin-left: 18px; }
-nav a { padding:9px 0; color:var(--text-muted); font-size:14px; text-decoration:none; border-bottom:2px solid transparent; }
-nav a.router-link-exact-active, nav a.current { color:var(--text); border-color:var(--link); font-weight:650; }
+nav { position: relative; }
+nav a { position:relative; z-index:1; padding:9px 0; color:var(--text-muted); font-size:14px; text-decoration:none; }
+nav a.router-link-exact-active, nav a.current { color:var(--text); font-weight:650; }
+.nav-indicator { position:absolute; left:0; bottom:0; z-index:0; height:2px; border-radius:2px; background:var(--link); opacity:0; pointer-events:none; }
+.nav-indicator.is-ready { transition: transform 260ms var(--ease), width 260ms var(--ease), opacity 160ms ease; }
 .brand, .actions { display: flex; align-items: center; gap: 9px; }
 .brand, .actions a { color: var(--text); text-decoration: none; }
 .brand b { font-size: 21px; }
@@ -98,4 +147,7 @@ p { color: var(--error); text-align: right; margin: 0 3vw 8px; }
   .wordmark { font-size:12px; }
 }
 @media(max-width:360px) { .wordmark { display:none; } }
+@media (prefers-reduced-motion: reduce) {
+  .nav-indicator.is-ready { transition: none; }
+}
 </style>

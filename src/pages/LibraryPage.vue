@@ -3,6 +3,7 @@ import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import CollectionView from '../features/operations/CollectionView.vue'
 import AppButton from '../components/ui/AppButton.vue'
+import SlidingSegmented from '../components/ui/SlidingSegmented.vue'
 import CreateRoomDialog from '../features/rooms/CreateRoomDialog.vue'
 import { useAccountStore } from '../features/auth/account'
 import { message, publicationLabels } from '../features/media/api'
@@ -17,6 +18,7 @@ const tabs = computed(() => review.value
   ? [{ id: 'pending', name: '待审核' }, { id: 'published', name: '已发布' }, { id: 'rejected', name: '已退回' }, { id: 'offline', name: '已下架' }]
   : [{ id: 'all', name: '全部' }, { id: 'public', name: '公开' }, { id: 'private', name: '私有' }, { id: 'collection', name: '合集' }])
 const scope = computed(() => tabs.value.find(tab => tab.id === route.query.scope)?.id ?? (review.value ? 'pending' : 'collection'))
+const tabOptions = computed(() => tabs.value.map(tab => ({ value: tab.id, label: tab.name })))
 const page = computed(() => Math.max(1, Number(route.query.page) || 1))
 const text = (v: unknown) => typeof v === 'string' ? v : ''
 const keyword = ref('')
@@ -73,7 +75,18 @@ watch([() => route.fullPath, () => account.user?.id, retry], async (_, __, clean
     <ReviewOverview v-if="review" @filter="browse" />
     <h2 v-if="review">处理队列</h2>
     <div class="filters">
-      <div class="tabs" role="group" aria-label="筛选片源"><AppButton v-for="tab in tabs" :key="tab.id" variant="bare" :aria-pressed="scope === tab.id" @click="browse(tab.id)">{{ tab.name }}</AppButton></div>
+      <div class="tabs">
+        <SlidingSegmented
+          :model-value="scope"
+          :options="tabOptions"
+          label="筛选片源"
+          variant="plain"
+          layout="auto"
+          mode="toggle"
+          wrap
+          @update:model-value="browse"
+        />
+      </div>
       <RouterLink v-if="category && scope !== 'collection'" class="category-chip" :to="{ query: { ...route.query, category: undefined, page: undefined } }" :aria-label="'清除分类筛选：' + category">{{ category }} <span aria-hidden="true">×</span></RouterLink>
     </div>
     <CollectionView v-if="scope==='collection'" :keyword="text(route.query.q)" :category="category"/>
@@ -114,8 +127,10 @@ header p { font-size: 13px; margin: 5px 0 0; }
 .upload { display: inline-flex; align-items: center; justify-content: center; min-height: var(--tool-height); border-radius: 8px; padding: 0 16px; text-decoration: none; white-space: nowrap; }
 .filters { flex-wrap: wrap; margin: 24px 0; }
 .tabs { max-width:100%; flex-wrap:wrap; gap: 6px; width: fit-content; padding: 6px; border: 1px solid var(--divider); border-radius: 24px; background: var(--input-bg); }
-.tabs button[aria-pressed=true] { color:var(--link); background:var(--selection); font-weight:650; }
-.tabs button { line-height: 1; padding: 9px 19px; border-radius: 999px; }
+.tabs { --segment-active-bg:var(--selection); --segment-active-text:var(--link); }
+.tabs :deep(.sliding-segments) { gap: 6px; padding: 0; border: 0; background: transparent; }
+.tabs :deep(.sliding-segments .segment-button) { line-height: 1; padding: 9px 19px; border-radius: 999px; font-size: 14px; }
+.tabs :deep(.sliding-segments .segment-thumb) { border-color: transparent; border-radius: 999px; box-shadow: none; }
 .category-chip { max-width: 100%; padding: 4px 10px; border: 1px solid var(--divider); border-radius: 999px; font-size: 13px; overflow-wrap: anywhere; text-decoration: none; }
 .grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 28px 20px; padding: 0; margin: 0; list-style: none; }
 .grid a { display: block; text-decoration: none; color: var(--text); overflow-wrap: anywhere; }
@@ -144,7 +159,7 @@ nav { gap: 18px; margin-top: 28px; }
   .shelf { padding: 35px 16px 40px; } .shelf-head { align-items: stretch; flex-direction: column; gap: 14px; }
   .tools { width: 100%; flex-wrap:wrap; --tool-height: 44px; } .search { width: auto; min-width: 110px; flex: 1; }
   .search input { font-size: 16px; } .search-submit { width: 38px; height: 38px; }
-  .tabs { padding: 4px; gap: 4px; } .tabs button { padding: 8px 12px; }
+  .tabs { padding: 4px; } .tabs :deep(.sliding-segments) { gap: 4px; } .tabs :deep(.sliding-segments .segment-button) { padding: 8px 12px; }
   .review .cover { display: none; } .review li a { gap: 8px; } strong { font-size: 13px; }
 }
 </style>

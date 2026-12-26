@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
 import AppButton from '../../components/ui/AppButton.vue'
+import SlidingSegmented from '../../components/ui/SlidingSegmented.vue'
 import { message } from './api'
 import {
   cmsCatalogSelection,
@@ -123,6 +124,19 @@ const episodePages = computed(() => {
   }
   return pages
 })
+const sourceOptions = computed(() => sourceList.value.map(source => ({
+  value: source.source_id,
+  label: source.source_name,
+  badge: source.status === 'ambiguous' ? `${source.candidates.length} 个版本` : undefined,
+})))
+const lineOptions = computed(() => (detail.value?.lines ?? []).map(line => ({
+  value: line.name,
+  label: `${line.name} · ${line.episode_count} 集`,
+})))
+const episodePageOptions = computed(() => episodePages.value.map(page => ({
+  value: String(page.id),
+  label: page.label,
+})))
 
 const visibleEpisodes = computed(() => {
   const start = episodePage.value * episodePageSize
@@ -147,9 +161,9 @@ function episodeButtonLabel(episode: WorkPlaybackEpisode, position: number) {
   return String(position + 1).padStart(2, '0')
 }
 
-function sourceButtonLabel(source: WorkPlaybackSourceOption) {
-  if (source.status === 'ambiguous') return `${source.source_name}，待确认，${source.candidates.length} 个版本`
-  return source.source_name
+function selectSourceById(value: string) {
+  const source = sourceList.value.find(item => item.source_id === value)
+  if (source) void selectSource(source)
 }
 
 function syncEpisodePage() {
@@ -424,21 +438,18 @@ watch(selectionKey, () => {
     <template v-else>
       <div class="catalog-group">
         <span class="catalog-label">数据源</span>
-        <div class="pill-list" role="group" aria-label="选择数据源">
-          <button
-            v-for="source in sourceList"
-            :key="source.source_id"
-            type="button"
-            class="pill"
-            :class="{ 'is-selected': sourceId === source.source_id }"
-            :aria-pressed="sourceId === source.source_id"
-            :aria-label="sourceButtonLabel(source)"
+        <div class="pill-list">
+          <SlidingSegmented
+            :model-value="sourceId"
+            :options="sourceOptions"
+            label="选择数据源"
+            variant="plain"
+            layout="auto"
+            mode="toggle"
+            wrap
             :disabled="disabled || loadingDetail || !!confirmingId"
-            @click="selectSource(source)"
-          >
-            {{ source.source_name }}
-            <small v-if="source.status === 'ambiguous'">{{ source.candidates.length }} 个版本</small>
-          </button>
+            @update:model-value="selectSourceById"
+          />
         </div>
       </div>
 
@@ -446,19 +457,18 @@ watch(selectionKey, () => {
       <template v-else-if="detail">
         <div class="catalog-group">
           <span class="catalog-label">线路</span>
-          <div class="pill-list" role="group" aria-label="选择播放线路">
-            <button
-              v-for="line in detail.lines"
-              :key="line.name"
-              type="button"
-              class="pill"
-              :class="{ 'is-selected': lineName === line.name }"
-              :aria-pressed="lineName === line.name"
+          <div class="pill-list">
+            <SlidingSegmented
+              :model-value="lineName"
+              :options="lineOptions"
+              label="选择播放线路"
+              variant="plain"
+              layout="auto"
+              mode="toggle"
+              wrap
               :disabled="disabled || !!confirmingId"
-              @click="selectLine(line.name)"
-            >
-              {{ line.name }}<small>· {{ line.episode_count }} 集</small>
-            </button>
+              @update:model-value="selectLine"
+            />
           </div>
         </div>
 
@@ -467,19 +477,18 @@ watch(selectionKey, () => {
             <span class="catalog-label">剧集</span>
             <small v-if="episodes.length > 1" class="episode-count">共 {{ episodes.length }} 集</small>
           </div>
-          <div v-if="episodePages.length > 1" class="range-row" role="group" aria-label="剧集范围">
-            <button
-              v-for="page in episodePages"
-              :key="page.id"
-              type="button"
-              class="range-tab"
-              :class="{ 'is-selected': page.id === episodePage }"
-              :aria-pressed="page.id === episodePage"
+          <div v-if="episodePages.length > 1" class="range-row">
+            <SlidingSegmented
+              :model-value="String(episodePage)"
+              :options="episodePageOptions"
+              label="剧集范围"
+              variant="plain"
+              layout="auto"
+              mode="toggle"
+              wrap
               :disabled="disabled || !!confirmingId"
-              @click="episodePage = page.id"
-            >
-              {{ page.label }}
-            </button>
+              @update:model-value="episodePage = Number($event)"
+            />
           </div>
           <div
             class="episode-grid"
@@ -560,41 +569,36 @@ watch(selectionKey, () => {
 }
 .pill-list {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
   min-width: 0;
+  max-width: 100%;
+  --segment-active-bg: var(--selection);
+  --segment-active-text: var(--text);
+  --segment-badge-bg: var(--warn-bg);
+  --segment-badge-text: var(--warn);
 }
-.pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
+
+.pill-list :deep(.sliding-segments) {
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.pill-list :deep(.segment-button) {
   min-height: 32px;
   padding: 4px 11px;
-  border: 1px solid color-mix(in srgb, var(--divider) 78%, transparent);
   border-radius: 999px;
-  background: color-mix(in srgb, var(--surface) 82%, transparent);
-  color: var(--text-muted);
-  font: inherit;
   font-size: 12.5px;
   line-height: 1.35;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: color 150ms ease, background-color 150ms ease, border-color 150ms ease;
 }
-.pill small {
-  color: inherit;
-  font-size: 11px;
-  font-weight: 500;
-  opacity: .78;
-}
-.pill.is-selected {
-  border-color: color-mix(in srgb, var(--link) 42%, var(--divider));
+
+.pill-list :deep(.segment-thumb) {
+  border-color: transparent;
+  border-radius: 999px;
   background: var(--selection);
-  color: var(--text);
-  font-weight: 650;
+  box-shadow: none;
 }
-.pill:disabled,
-.range-tab:disabled,
 .episode-button:disabled {
   cursor: default;
   opacity: .58;
@@ -611,26 +615,33 @@ watch(selectionKey, () => {
 }
 .range-row {
   display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
+  max-width: 100%;
+  --segment-active-bg: var(--selection);
+  --segment-active-text: var(--text);
 }
-.range-tab {
+
+.range-row :deep(.sliding-segments) {
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.range-row :deep(.segment-button) {
   min-height: 28px;
   padding: 3px 9px;
-  border: 1px solid transparent;
   border-radius: 8px;
-  background: transparent;
-  color: var(--text-muted);
-  font: inherit;
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
   line-height: 1.3;
-  cursor: pointer;
 }
-.range-tab.is-selected {
+
+.range-row :deep(.segment-thumb) {
+  border-color: transparent;
+  border-radius: 8px;
   background: var(--selection);
-  color: var(--text);
-  font-weight: 650;
+  box-shadow: none;
 }
 .episode-grid {
   display: grid;
@@ -669,8 +680,6 @@ watch(selectionKey, () => {
   color: var(--text);
   font-weight: 700;
 }
-.pill:focus-visible,
-.range-tab:focus-visible,
 .episode-button:focus-visible,
 .candidate-option:focus-visible {
   outline: 2px solid var(--link);
@@ -766,15 +775,6 @@ watch(selectionKey, () => {
   }
 }
 @media (hover: hover) {
-  .pill:enabled:hover,
-  .range-tab:enabled:hover {
-    background: color-mix(in srgb, var(--selection) 60%, transparent);
-    color: var(--text);
-  }
-  .pill.is-selected:enabled:hover,
-  .range-tab.is-selected:enabled:hover {
-    background: var(--selection);
-  }
   .episode-button:enabled:hover {
     border-color: color-mix(in srgb, var(--link) 42%, var(--divider));
     background: color-mix(in srgb, var(--selection) 48%, var(--surface));
@@ -789,16 +789,14 @@ watch(selectionKey, () => {
   }
 }
 @media (pointer: coarse) {
-  .pill,
-  .range-tab,
+  .pill-list :deep(.segment-button),
+  .range-row :deep(.segment-button),
   .episode-button,
   .candidate-option {
     min-height: 44px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .pill,
-  .range-tab,
   .episode-button {
     transition: none;
   }

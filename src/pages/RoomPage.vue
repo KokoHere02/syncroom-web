@@ -5,6 +5,7 @@ import RoomEpisodes from '../features/operations/RoomEpisodes.vue'
 import ReportButton from '../features/operations/ReportButton.vue'
 import AppButton from '../components/ui/AppButton.vue'
 import ConfirmDialog from '../components/ui/ConfirmDialog.vue'
+import SlidingSegmented from '../components/ui/SlidingSegmented.vue'
 import { useToastStore } from '../components/ui/toast'
 import { useAccountStore } from '../features/auth/account'
 import { roomCapabilities, type Member } from '../features/rooms/api'
@@ -234,6 +235,7 @@ const tabs = computed(() => [
   ...(owner.value && snapshot.value?.status === 'active' ? [{key:'invites',name:'邀请'}] : []),
   ...(owner.value ? [{key:'history',name:'变更记录'}] : []),
 ])
+const roomTabOptions = computed(() => tabs.value.map(item => ({ value: item.key, label: item.name })))
 watch(tabs, items => { if (!items.some(item => item.key === tab.value)) tab.value = 'members' })
 const members = computed(() => [...(snapshot.value?.members ?? [])].sort((a,b) =>
   Number(b.user_id === snapshot.value?.owner_id) - Number(a.user_id === snapshot.value?.owner_id)))
@@ -375,7 +377,18 @@ async function confirm() {
           </div>
         </div>
         <div class="divider" role="separator" tabindex="0" aria-label="调整播放器宽度" aria-orientation="vertical" :aria-valuenow="Math.round(watchWidth)" :aria-valuemin="50" :aria-valuemax="76" @pointerdown="($event.currentTarget as HTMLElement).setPointerCapture($event.pointerId)" @pointermove="resize" @keydown.left.prevent="watchWidth=Math.max(50,watchWidth-2)" @keydown.right.prevent="watchWidth=Math.min(76,watchWidth+2)"></div>
-        <aside class="room-sidebar"><nav aria-label="房间面板"><AppButton v-for="t in tabs" :key="t.key" variant="bare" class="control-tab" :aria-pressed="tab===t.key" @click="openRoomTab(t.key)">{{ t.name }}</AppButton></nav>
+        <aside class="room-sidebar"><nav aria-label="房间面板">
+          <SlidingSegmented
+            :model-value="tab"
+            :options="roomTabOptions"
+            label="房间面板"
+            variant="underline"
+            layout="auto"
+            mode="toggle"
+            wrap
+            @update:model-value="openRoomTab"
+          />
+        </nav>
           <div class="panel-body">
           <Teleport v-if="account.user" :to="chatHost || 'body'" :disabled="!chatHost">
             <RoomChat v-show="tab==='chat' || !!chatHost" :capture="capture" :locate="locate" :send-command="send" :active="tab==='chat' || !!chatHost" :chat="chat" :room="snapshot" :live="live" :actor="account.user.id" :nickname="account.user.nickname"/>
@@ -497,8 +510,9 @@ i.online { background:var(--ink); }
 .room-sidebar :deep(.composer-card) { background:transparent; }
 .panel-body > .room-notes { max-height:100%; }
 @media(min-width:1024px) { .watch-pane:not(:has(.viewer,.unavailable)) {min-height:min(420px,65dvh);} }
-aside nav { display:flex; flex-wrap:wrap; gap:4px clamp(10px,1.5vw,22px); border-bottom:1px solid var(--divider); }
-aside nav button { font-size:14px; }
+    aside nav { display:block; width:100%; }
+    .room-sidebar :deep(.sliding-segments) { width:100%; gap:4px clamp(10px,1.5vw,22px); }
+    .room-sidebar :deep(.segment-button) { min-height:38px; padding:6px 1px 10px; font-size:14px; }
 .panel-body > section { margin:0; }
 .watch-meta { display:flex; align-items:baseline; flex-wrap:wrap; justify-content:space-between; gap:4px 16px; padding:12px 0; font-size:13px; color:var(--text-muted); }
 .watch-meta p { margin:4px 0; }
