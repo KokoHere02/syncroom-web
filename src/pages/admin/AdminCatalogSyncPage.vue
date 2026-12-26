@@ -4,6 +4,7 @@ import AdminPageHeader from '../../features/admin/AdminPageHeader.vue'
 import AdminStatePanel from '../../features/admin/AdminStatePanel.vue'
 import AdminStatusPill from '../../features/admin/AdminStatusPill.vue'
 import AppButton from '../../components/ui/AppButton.vue'
+import AppPopover from '../../components/ui/AppPopover.vue'
 import AppSelect from '../../components/ui/AppSelect.vue'
 import SlidingSegmented from '../../components/ui/SlidingSegmented.vue'
 import {
@@ -1154,7 +1155,30 @@ onUnmounted(() => {
                 </small>
               </td>
               <td data-label="错误">
-                <span v-if="job.errorMessage" class="error-message">{{ job.errorMessage }}</span>
+                <AppPopover
+                  v-if="job.errorMessage"
+                  label="完整错误信息"
+                  side="bottom"
+                  align="end"
+                  content-class="sync-error-popover"
+                >
+                  <template #trigger>
+                    <button
+                      type="button"
+                      class="error-message"
+                      :title="job.errorMessage"
+                    >
+                      <span class="error-message__text">{{ job.errorMessage }}</span>
+                      <svg class="error-message__icon" viewBox="0 0 16 16" aria-hidden="true">
+                        <path d="M6 3.5 10.5 8 6 12.5" />
+                      </svg>
+                    </button>
+                  </template>
+                  <div class="error-detail">
+                    <span class="error-detail__heading">完整错误信息</span>
+                    <p class="error-detail__body">{{ job.errorMessage }}</p>
+                  </div>
+                </AppPopover>
                 <span v-else>—</span>
               </td>
             </tr>
@@ -2250,27 +2274,27 @@ onUnmounted(() => {
 }
 
 .job-table th:nth-child(1) {
-  width: 24%;
+  width: 20%;
 }
 
 .job-table th:nth-child(2) {
-  width: 12%;
+  width: 10%;
 }
 
 .job-table th:nth-child(3) {
-  width: 13%;
+  width: 15%;
 }
 
 .job-table th:nth-child(4) {
-  width: 21%;
+  width: 18%;
 }
 
 .job-table th:nth-child(5) {
-  width: 22%;
+  width: 20%;
 }
 
 .job-table th:nth-child(6) {
-  width: 8%;
+  width: 17%;
 }
 
 .job-table td > small {
@@ -2309,6 +2333,7 @@ onUnmounted(() => {
   display: grid;
   gap: 6px;
   width: 108px;
+  max-width: 100%;
   margin-top: 7px;
 }
 
@@ -2333,10 +2358,97 @@ onUnmounted(() => {
 }
 
 .error-message {
-  display: block;
-  max-width: 240px;
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  padding: 5px 7px;
+  border: 1px solid color-mix(in srgb, var(--error) 26%, var(--divider));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--error) 7%, var(--surface));
   color: var(--error);
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: left;
+  transition: background-color 160ms ease, border-color 160ms ease;
+}
+
+.error-message__text {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
   overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.error-message__icon {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  margin-top: 3px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: .62;
+  transition: transform 180ms var(--ease), opacity 160ms ease;
+}
+
+.error-message:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--link) 52%, transparent);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  .error-message:hover {
+    border-color: color-mix(in srgb, var(--error) 42%, var(--divider));
+    background: color-mix(in srgb, var(--error) 12%, var(--surface));
+  }
+
+  .error-message:hover .error-message__icon {
+    opacity: .92;
+    transform: translateX(1.5px);
+  }
+}
+
+:global(.app-popover.sync-error-popover) {
+  max-width: min(380px, calc(100vw - 24px));
+}
+
+.error-detail {
+  display: grid;
+  gap: 8px;
+  width: min(340px, calc(100vw - 52px));
+  min-width: 0;
+}
+
+.error-detail__heading {
+  color: var(--text-muted);
+  font-size: 11.5px;
+  font-weight: 650;
+  letter-spacing: .02em;
+}
+
+.error-detail__body {
+  max-height: min(38dvh, 240px);
+  margin: 0;
+  padding: 9px 10px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid color-mix(in srgb, var(--error) 24%, var(--divider));
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--error) 6%, var(--surface-2));
+  color: var(--error);
+  font: 11.5px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  user-select: text;
 }
 
 time {
@@ -2555,10 +2667,15 @@ time {
     height: 28px;
   }
 
+  .error-message {
+    min-height: 44px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .progress-track span,
+  .error-message,
+  .error-message__icon,
   .candidate-card,
   .candidate-visual img,
   .candidate-select-mark {
