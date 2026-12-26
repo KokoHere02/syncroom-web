@@ -283,7 +283,7 @@ watch([query, room, asset, scope, resource, cursor, () => props.revision, retry]
         <template v-if="roomId">
           <label v-if="choosing"><input type="checkbox" :checked="chosen.some(v => v.id === n.id)" :disabled="exporting" @change="toggle(n)">选择 {{ n.title || n.body.slice(0, 20) }}</label>
           <div class="record-meta">
-            <AppButton v-if="n.anchor" class="time-chip" variant="bare" :title="'个人复习 · ' + n.media_title" @click="reviewing = n">◷ {{ annotationTimecode(n.anchor.position_ms) }}</AppButton>
+            <AppButton v-if="n.anchor" class="time-chip" variant="bare" :title="'个人回看 · ' + n.media_title" @click="reviewing = n">◷ {{ annotationTimecode(n.anchor.position_ms) }}</AppButton>
             <span v-else class="time-chip">全局随笔</span>
             <small :title="new Date(n.updated_at_ms).toLocaleString()">{{ n.media_title }} · {{ updatedTime(n.updated_at_ms) }}</small>
           </div>
@@ -308,7 +308,7 @@ watch([query, room, asset, scope, resource, cursor, () => props.revision, retry]
           <RouterLink class="note-card-main" :to="'/me/notes/' + n.id + '/review'">
             <span class="note-card-head">
               <strong>{{ n.title || n.body.split('\n')[0] || '未命名笔记' }}</strong>
-              <span v-if="n.anchor" class="note-anchor" :title="'个人复习 · ' + n.media_title">◷ {{ timecode(n.anchor.position_ms) }}</span>
+              <span v-if="n.anchor" class="note-anchor" :title="'个人回看 · ' + n.media_title">◷ {{ timecode(n.anchor.position_ms) }}</span>
             </span>
             <span class="note-meta">
               <span class="note-source">{{ n.room_name || '个人笔记' }}<template v-if="n.media_title"> · {{ n.media_title }}</template></span>
@@ -334,7 +334,7 @@ watch([query, room, asset, scope, resource, cursor, () => props.revision, retry]
     <ConfirmDialog
       :open="!!reviewing"
       :portal-target="portalTarget"
-      title="个人帧复习"
+      title="个人画面回看"
       :description="(reviewing?.media_title ?? '') + ' · ' + annotationTimecode(reviewing?.anchor?.position_ms ?? 0)"
       :busy="false"
       confirm-label="返回房间"

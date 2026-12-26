@@ -18,10 +18,10 @@ const candidates = computed(() => props.room.members.filter(m => m.user_id !== p
 const validTarget = computed(() => candidates.value.some(m => m.user_id === target.value?.user_id && m.membership_version === target.value.membership_version))
 const titles = {choose:'离开房间', end:'结束并归档', leave:'离开房间', transfer:'转让并离开'}
 const description = computed(() => {
-  if (mode.value === 'end') return '「' + props.room.name + '」将结束共学，成员只能查看房间记录，邀请链接随即失效。'
+  if (mode.value === 'end') return '「' + props.room.name + '」将结束房间，成员只能查看房间记录，邀请链接随即失效。'
   if (mode.value === 'leave') return '你在所有设备上都会离开本房间。再次加入需要有效邀请。'
-  if (mode.value === 'transfer') return '选择接任房主的成员。转让成功后，你将离开房间，其他成员可继续共学。'
-  return '转让房主可让其他成员继续共学，也可以结束本次共学。'
+  if (mode.value === 'transfer') return '选择接任房主的成员。转让成功后，你将离开房间，其他成员可继续观看。'
+  return '转让房主可让其他成员继续观看，也可以结束房间。'
 })
 function open(leave: boolean) {
   exitAfterEnd.value = leave

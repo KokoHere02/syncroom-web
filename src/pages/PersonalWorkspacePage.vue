@@ -63,7 +63,7 @@ const sections: readonly WorkspaceSection[] = [
     key: 'notes',
     routeName: 'notes',
     to: '/me/notes',
-    label: '笔记与复习',
+    label: '笔记与回看',
     group: 'space',
     icon: ['M6 3.5h8l4 4V20a.5.5 0 0 1-.5.5h-11A.5.5 0 0 1 6 20Z', 'M14 3.5v4h4', 'M9 12h6M9 15.5h4'],
   },
@@ -71,7 +71,7 @@ const sections: readonly WorkspaceSection[] = [
     key: 'history',
     routeName: 'study-history',
     to: '/me/history',
-    label: '学习记录',
+    label: '观看记录',
     group: 'space',
     icon: ['M4 12a8 8 0 1 0 2.3-5.6L4 8.5', 'M4 4v4.5h4.5', 'M12 8v4.5l3 1.8'],
   },
@@ -110,7 +110,7 @@ const sections: readonly WorkspaceSection[] = [
 ]
 
 const groups = [
-  { key: 'space', label: '学习空间', items: sections.filter(section => section.group === 'space') },
+  { key: 'space', label: '空间', items: sections.filter(section => section.group === 'space') },
   { key: 'safety', label: '偏好与安全', items: sections.filter(section => section.group === 'safety') },
 ] as const
 
@@ -298,7 +298,7 @@ onUnmounted(() => {
           <nav
             ref="navRef"
             class="workspace-nav"
-            aria-label="学习空间导航"
+            aria-label="空间导航"
           >
             <span
               class="nav-indicator"
@@ -345,7 +345,7 @@ onUnmounted(() => {
               <span class="profile-avatar" aria-hidden="true">{{ initial }}</span>
               <div class="profile-copy">
                 <div class="profile-title">
-                  <h1>{{ displayName }}的学习空间</h1>
+                  <h1>{{ displayName }}的空间</h1>
                   <span class="online-pill"><i aria-hidden="true"></i>在线</span>
                 </div>
                 <p class="profile-summary">{{ summaryLine }}</p>

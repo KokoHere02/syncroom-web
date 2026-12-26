@@ -132,14 +132,14 @@ async function create() {
 </script>
 <template>
   <DialogRoot :open="open" @update:open="change">
-    <DialogTrigger v-if="showTrigger" as-child><AppButton :variant="variant"><slot>建房共学</slot></AppButton></DialogTrigger>
+    <DialogTrigger v-if="showTrigger" as-child><AppButton :variant="variant"><slot>建房共看</slot></AppButton></DialogTrigger>
     <DialogPortal>
       <DialogOverlay class="room-overlay create-overlay" />
       <DialogContent as-child @open-auto-focus="focusName" @close-auto-focus="restoreFocus">
         <div ref="dialogBounds" class="room-dialog create-dialog">
           <header class="dialog-heading">
             <div>
-              <DialogTitle>建房共学</DialogTitle>
+              <DialogTitle>建房共看</DialogTitle>
               <DialogDescription>选择片源模式并命名房间，邀请成员同步观看与画面批注。</DialogDescription>
             </div>
             <DialogClose as-child>

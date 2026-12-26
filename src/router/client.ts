@@ -106,7 +106,7 @@ export const clientRoutes: RouteRecordRaw[] = [
         meta: clientMeta('重置密码'),
       },
       ...[
-        ['/me/history', 'study-history', '学习记录'],
+        ['/me/history', 'study-history', '观看记录'],
         ['/me/favorites', 'favorites', '我的收藏'],
         ['/me/preferences', 'preferences', '播放与提示'],
         ['/me/security', 'account-security', '账号安全'],
@@ -120,13 +120,13 @@ export const clientRoutes: RouteRecordRaw[] = [
         path: 'me/history/:id/review',
         name: 'study-review',
         component: () => import('../pages/StudyReviewPage.vue'),
-        meta: privateMeta('学习回顾', { login: true }),
+        meta: privateMeta('观看回顾', { login: true }),
       },
       {
         path: 'rooms/:id',
         name: 'room',
         component: () => import('../pages/RoomPage.vue'),
-        meta: privateMeta('共学房间', { login: true }),
+        meta: privateMeta('观看房间', { login: true }),
       },
       {
         path: 'invites/:token',

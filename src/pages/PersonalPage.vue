@@ -10,7 +10,7 @@ const route = useRoute()
 const preferences = usePreferences()
 const sections = [
   { path:'/me/rooms',title:'我的空间' },
-  { path:'/me/history',title:'学习记录' }, { path:'/me/favorites',title:'我的收藏' },
+  { path:'/me/history',title:'观看记录' }, { path:'/me/favorites',title:'我的收藏' },
   { path:'/me/reports',title:'我的举报' }, { path:'/me/preferences',title:'播放与提示' }, { path:'/me/security',title:'账号安全' },
 ]
 const title = computed(()=>sections.find(s=>s.path===route.path)?.title)

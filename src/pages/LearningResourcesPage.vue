@@ -178,7 +178,7 @@ async function playVideo(item: LearningCatalogItem) {
     }
     openError.value = cause instanceof Error && cause.message
       ? cause.message
-      : '暂时无法进入学习房间，请稍后重试'
+      : '暂时无法进入观看房间，请稍后重试'
     openErrorItemId.value = item.id
   } finally {
     if (roomRequest === controller) {
@@ -376,13 +376,13 @@ onBeforeUnmount(() => {
                       :busy="openingId === item.id"
                       :disabled="Boolean(openingId) && openingId !== item.id"
                       :data-play-resource="item.id"
-                      :aria-label="'进入共学房间播放：' + item.title"
+                      :aria-label="'进入观看房间播放：' + item.title"
                       @click="playVideo(item)"
                     >
                       <svg viewBox="0 0 24 24" aria-hidden="true">
                         <path d="m9 7 8 5-8 5V7Z" />
                       </svg>
-                      {{ openingId === item.id ? '正在进入学习房间…' : '播放视频' }}
+                      {{ openingId === item.id ? '正在进入观看房间…' : '播放视频' }}
                     </AppButton>
                     <a
                       v-if="httpsURL(item.url)"

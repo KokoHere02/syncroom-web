@@ -24,7 +24,7 @@ export function useStudyPlayback(element:Ref<HTMLVideoElement | undefined>, cont
       void started.then(() => {
         if (account.user?.id === actor) return spaceRequest('/me/history/'+id,'PATCH',{seq:order,position_ms:ms})
       }).then(()=>{ if (order === seq) feedback.value = '' })
-        .catch(e=>{ if (account.user?.id === actor && order === seq) feedback.value = '学习记录未保存：' + message(e) })
+        .catch(e=>{ if (account.user?.id === actor && order === seq) feedback.value = '观看记录未保存：' + message(e) })
       last = Date.now()
     }
     const stop = watch(element,(video,_,off)=>{

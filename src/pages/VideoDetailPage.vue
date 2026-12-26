@@ -175,7 +175,7 @@ function changed(action: string) {
             <FavoriteButton v-if="account.user && !review && !isBlocked" :key="account.user.id" :id="item.id"/>
             <CreateRoomDialog v-if="canCreate" ref="createRoom" :preselected="selectedResource">
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7" r="3"/><path d="M3 20v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2m3-15a3 3 0 0 1 0 6m3 9v-2a4 4 0 0 0-3-4"/></svg>
-              建房共学
+              建房共看
             </CreateRoomDialog>
             <AppButton v-if="canPlay" :variant="review ? 'primary' : 'plain'" @click="play()">
               <svg class="play-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 12 7-12 7z"/></svg>

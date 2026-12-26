@@ -44,7 +44,7 @@ function changeVolume(event: Event) {
     <section class="pref-card pref-switches workspace-stagger-item" :style="{ '--stagger-index': 1 }" aria-labelledby="workspace-switch-title">
       <header class="pref-section-head">
         <h2 id="workspace-switch-title">画面与提示</h2>
-        <p>控制共学房间中的显示与消息提醒。</p>
+        <p>控制观看房间中的显示与消息提醒。</p>
       </header>
       <SwitchRoot
         class="pref-row"

@@ -309,7 +309,7 @@ async function confirm() {
         <svg viewBox="0 0 24 24"><path d="M12 3 2.8 20h18.4L12 3Z"/><path d="M12 9v5m0 3h.01"/></svg>
       </span>
       <p class="context">房间入口</p>
-      <h1 id="room-entry-title">没能进入这间共学</h1>
+      <h1 id="room-entry-title">没能进入这个房间</h1>
       <p class="entry-error-copy">{{ error }}</p>
       <div class="entry-error-actions">
         <AppButton @click="reloadRoom">重新检查</AppButton>
@@ -319,7 +319,7 @@ async function confirm() {
       <p class="entry-error-hint">如果这是房主刚发来的链接，请确认登录的是正确账号，或请房主检查你的成员身份与观看授权。</p>
     </section>
     <template v-if="snapshot">
-      <header class="room-head"><div><p class="context"><i :class="{ online:live }"></i>{{ snapshot.status === 'ended' ? '共学已归档' : live ? '进行中' : connection }} <span>·</span> <span class="short-id" :title="id">{{ id.slice(0,8) }}</span></p><h1>{{ snapshot.name }}</h1>
+      <header class="room-head"><div><p class="context"><i :class="{ online:live }"></i>{{ snapshot.status === 'ended' ? '房间已归档' : live ? '进行中' : connection }} <span>·</span> <span class="short-id" :title="id">{{ id.slice(0,8) }}</span></p><h1>{{ snapshot.name }}</h1>
         <p v-if="snapshot.description" class="muted">{{ snapshot.description }}</p></div>
         <div v-if="snapshot.status === 'active'" class="row actions">
           <template v-if="owner"><AppButton variant="plain" class="tool" :disabled="!invitePanel?.canCopy" :title="snapshot.join_policy === 'paused' ? '已暂停加入，可在邀请页签恢复' : undefined" @click="invitePanel?.copyCurrent()">

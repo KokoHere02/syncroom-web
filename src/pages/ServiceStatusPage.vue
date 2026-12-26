@@ -26,7 +26,7 @@ onUnmounted(() => controller.abort())
 
 <template>
   <main class="status-page">
-    <header class="site-name">同幕共学</header>
+    <header class="site-name">同幕</header>
     <h1>服务状态</h1>
     <dl class="services">
       <div class="service">

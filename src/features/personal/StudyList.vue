@@ -21,9 +21,9 @@ let ctrl = new AbortController()
 const sources: Record<string, string> = {
   live: '房间共看',
   archive: '归档回顾',
-  note: '笔记复习',
+  note: '笔记回看',
   video: '视频详情',
-  review: '个人复习',
+  review: '个人回看',
 }
 
 async function load(more = false) {
@@ -103,13 +103,13 @@ onUnmounted(() => ctrl.abort())
 </script>
 
 <template>
-  <section class="study-view" :class="{ 'is-favorites': !history }" :aria-label="history ? '学习记录' : '我的收藏'">
+  <section class="study-view" :class="{ 'is-favorites': !history }" :aria-label="history ? '观看记录' : '我的收藏'">
     <form
       v-if="history"
       class="study-filters workspace-stagger-item"
       :style="{ '--stagger-index': 0 }"
       role="search"
-      aria-label="筛选学习记录"
+      aria-label="筛选观看记录"
       @submit.prevent="filter"
     >
       <label class="filter-field filter-field--search">
@@ -152,7 +152,7 @@ onUnmounted(() => ctrl.abort())
       :style="{ '--stagger-index': history ? 1 : 0 }"
       role="status"
     >
-      正在读取{{ history ? '学习记录' : '收藏' }}…
+      正在读取{{ history ? '观看记录' : '收藏' }}…
     </div>
     <div
       v-else-if="!items.length"
@@ -195,7 +195,7 @@ onUnmounted(() => ctrl.abort())
               <span>{{ new Date(item.at_ms).toLocaleString() }}</span>
               <template v-if="history && item.title && !item.peer">
                 <span class="meta-dot" aria-hidden="true">·</span>
-                <span class="review-position">个人复习位置 <code>{{ timecode(item.position_ms) }}</code></span>
+                <span class="review-position">上次观看位置 <code>{{ timecode(item.position_ms) }}</code></span>
               </template>
             </p>
           </div>
@@ -212,7 +212,7 @@ onUnmounted(() => ctrl.abort())
               :data-variant="history ? 'primary' : 'plain'"
               :to="history ? { name: 'study-review', params: { id: item.id }, query: route.query } : '/videos/' + item.id"
             >
-              {{ history ? '继续复习' : '查看视频' }}
+              {{ history ? '继续观看' : '查看视频' }}
               <svg v-if="history" class="arrow-icon" viewBox="0 0 16 16" aria-hidden="true">
                 <path d="M3 8h9m-3.5-3.5L12 8l-3.5 3.5"/>
               </svg>

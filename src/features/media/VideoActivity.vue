@@ -87,12 +87,12 @@ watch([() => props.item, () => props.actorId, retry], async ([item, actorId], _,
 
 <template>
   <div class="activity">
-    <section class="activity-panel" aria-label="关联共学房间">
+    <section class="activity-panel" aria-label="关联房间">
       <header class="panel-heading">
-        <h2>关联共学房间 <span v-if="rooms" class="count">{{ rooms.items.length }}{{ rooms.next ? '+' : '' }}</span></h2>
+        <h2>关联房间 <span v-if="rooms" class="count">{{ rooms.items.length }}{{ rooms.next ? '+' : '' }}</span></h2>
         <AppButton v-if="canCreate" class="new-room" variant="plain" @click="emit('create', $event)">＋ 新建房间</AppButton>
       </header>
-      <p v-if="!actorId" class="empty">登录后查看你参与的共学房间。</p>
+      <p v-if="!actorId" class="empty">登录后查看你参与的房间。</p>
       <p v-else-if="roomsError" class="empty" role="alert">{{ roomsError }} <AppButton variant="bare" class="text-control" @click="retry++">重试</AppButton></p>
       <p v-else-if="!rooms" class="empty" role="status">正在读取房间…</p>
       <p v-else-if="!rooms.items.length" class="empty">你参与的房间尚未使用过这部视频。</p>

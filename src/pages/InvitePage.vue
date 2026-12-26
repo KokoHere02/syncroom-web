@@ -57,7 +57,7 @@ const lede = computed(() => {
   if (phase.value === 'loading') return '正在核对邀请是否有效，很快就好。'
   if (phase.value === 'error') return failure.value?.detail ?? '暂时无法确认这张邀请。'
   if (!account.user) return '这张邀请仍然有效。登录后，你的账号会以成员身份进入房间，不必再向房主索取新链接。'
-  return '房主给你留了一张共学席位。进入同一块屏幕，跟着房间进度一起看、一起暂停、各自记笔记。'
+  return '房主给你留了一张观看席位。进入同一块屏幕，跟着房间进度一起看、一起暂停、各自记笔记。'
 })
 
 const statusLabel = computed(() => {
@@ -76,8 +76,8 @@ const statusTone = computed(() => {
 
 const roomKicker = computed(() => phase.value === 'existing' ? '你已在这间房间' : '邀请已确认')
 const roomTitle = computed(() => phase.value === 'existing'
-  ? existingRoomName.value || '你的共学房间'
-  : '一场正在进行的学习')
+  ? existingRoomName.value || '你的观看房间'
+  : '一场正在进行的共看')
 const roomDetail = computed(() => phase.value === 'existing'
   ? '当前进度、讨论和笔记都会保留。'
   : '房间名称和正在观看的内容会在加入后显示。')
@@ -100,7 +100,7 @@ const errorSecondaryTo = computed(() => failure.value?.secondary === 'library' ?
 const features = [
   { index: '01', title: '同一进度', copy: '播放、暂停和倍速跟随房间，不会各看各的。' },
   { index: '02', title: '边看边聊', copy: '讨论与画面批注留在对应时间点，回看也能接上。' },
-  { index: '03', title: '笔记归你', copy: '共学过程共享，私人笔记和复习进度只属于你。' },
+  { index: '03', title: '笔记归你', copy: '一起看的过程共享，私人笔记和观看进度只属于你。' },
 ]
 
 function failureFor(cause: unknown, action: 'preview' | 'join' = 'preview'): Failure {
@@ -122,7 +122,7 @@ function failureFor(cause: unknown, action: 'preview' | 'join' = 'preview'): Fai
         }
       case 'ROOM_CLOSED':
         return {
-          title: '这场共学已经结束',
+          title: '这个房间已经结束',
           detail: '房间已经归档，不能再加入新成员。',
           hint: account.user ? '如果你曾是成员，仍可从「我的房间」回顾讨论与笔记。' : '登录后可从「我的房间」查看曾参与的归档。',
           recovery: account.user ? 'rooms' : 'login',
@@ -146,7 +146,7 @@ function failureFor(cause: unknown, action: 'preview' | 'join' = 'preview'): Fai
         }
       case 'MEMBER_BANNED':
         return {
-          title: '暂时无法加入这场共学',
+          title: '暂时无法加入这个房间',
           detail: '房主已将你的账号设为不可再次进入。',
           hint: '如有疑问，请联系房主；你仍可以浏览片库中的其他内容。',
           recovery: 'library',
@@ -161,7 +161,7 @@ function failureFor(cause: unknown, action: 'preview' | 'join' = 'preview'): Fai
         }
       case 'NOT_FOUND':
         return {
-          title: '没有找到这场共学',
+          title: '没有找到这个房间',
           detail: '邀请或房间可能已经被移除。',
           hint: '请确认链接完整，或向房主重新索取。',
           recovery: 'library',
@@ -186,7 +186,7 @@ function failureFor(cause: unknown, action: 'preview' | 'join' = 'preview'): Fai
     }
     if (cause.status === 404) {
       return {
-        title: '没有找到这场共学',
+        title: '没有找到这个房间',
         detail: '邀请或房间可能已经被移除。',
         hint: '请确认链接完整，或向房主重新索取。',
         recovery: 'library',
@@ -294,7 +294,7 @@ async function accept() {
     if (controller.signal.aborted) return
     toast.push({
       tone: 'success',
-      title: '已加入共学',
+      title: '已加入房间',
       message: '正在进入房间，一起跟上当前进度。',
       timeout: 3500,
     })
@@ -316,7 +316,7 @@ onUnmounted(() => controller.abort())
   <main class="invite-page">
     <div class="invite-spread">
       <section class="invite-main" aria-labelledby="invite-heading">
-        <p class="eyebrow"><span>INVITE</span> 共学邀请</p>
+        <p class="eyebrow"><span>INVITE</span> 房间邀请</p>
         <h1
           id="invite-heading"
           ref="errorHeading"
@@ -338,7 +338,7 @@ onUnmounted(() => controller.abort())
             <span class="status-pill" :class="'status-pill--' + statusTone">
               <i aria-hidden="true"></i>{{ statusLabel }}
             </span>
-            <span class="pass-label">PRIVATE STUDY PASS</span>
+            <span class="pass-label">PRIVATE VIEWING PASS</span>
           </header>
 
           <div v-if="phase === 'loading'" class="pass-loading">
@@ -418,7 +418,7 @@ onUnmounted(() => controller.abort())
                 :disabled="checking"
                 @click="accept"
               >
-                加入共学
+                加入房间
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-5-5 5 5-5 5"/></svg>
               </AppButton>
               <template v-else>
@@ -437,15 +437,15 @@ onUnmounted(() => controller.abort())
         </article>
       </section>
 
-      <aside class="invite-scene" :class="{ 'invite-scene--muted': phase === 'error' }" aria-label="共学房间预览">
+      <aside class="invite-scene" :class="{ 'invite-scene--muted': phase === 'error' }" aria-label="观看房间预览">
         <header class="scene-head">
-          <span class="live-tag"><i aria-hidden="true"></i>{{ phase === 'existing' ? '已入座' : '共学现场' }}</span>
+          <span class="live-tag"><i aria-hidden="true"></i>{{ phase === 'existing' ? '已入座' : '正在共看' }}</span>
           <span>同一进度 · 一起理解</span>
         </header>
 
         <figure class="scene-frame">
           <svg viewBox="0 0 560 330" role="img" aria-labelledby="scene-title scene-desc">
-            <title id="scene-title">一块正在同步播放的共学屏幕</title>
+            <title id="scene-title">一块正在同步播放的屏幕</title>
             <desc id="scene-desc">画面展示圆锥截面课程、共同批注和房间播放进度。</desc>
             <defs>
               <pattern id="invite-grid" width="24" height="24" patternUnits="userSpaceOnUse">
@@ -525,7 +525,7 @@ onUnmounted(() => controller.abort())
       </aside>
     </div>
 
-    <ul class="invite-features" aria-label="共学方式">
+    <ul class="invite-features" aria-label="一起看方式">
       <li v-for="feature in features" :key="feature.index">
         <span>{{ feature.index }}</span>
         <div><strong>{{ feature.title }}</strong><p>{{ feature.copy }}</p></div>

@@ -72,7 +72,7 @@ watch([scope, cursor, retry], async (_, __, cleanup) => {
         <p v-else class="room-quota room-quota--muted">房间按最近活动排列</p>
       </div>
       <div class="create-room-action">
-        <CreateRoomDialog><span aria-hidden="true">+</span> 建房共学</CreateRoomDialog>
+        <CreateRoomDialog><span aria-hidden="true">+</span> 建房共看</CreateRoomDialog>
       </div>
     </header>
 
@@ -91,7 +91,7 @@ watch([scope, cursor, retry], async (_, __, cleanup) => {
       <span class="loading-orbit" aria-hidden="true"><i></i></span>
       <div class="state-copy">
         <strong>正在整理房间记录</strong>
-        <p>进行中的房间和已归档共学都会显示在这里。</p>
+        <p>进行中的房间和已归档房间都会显示在这里。</p>
       </div>
     </div>
 
@@ -133,7 +133,7 @@ watch([scope, cursor, retry], async (_, __, cleanup) => {
         <svg viewBox="0 0 24 24"><path d="m4 11 8-7 8 7v8a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1Z"/><path d="M9 21v-4m6 4v-4"/></svg>
       </span>
       <strong>{{ scope === 'created' ? '还没有创建房间' : '还没有加入房间' }}</strong>
-      <p>{{ scope === 'created' ? '选一部有权播放的视频，和同伴从同一进度开始。' : '收到邀请链接后，加入的共学会出现在这里。' }}</p>
+      <p>{{ scope === 'created' ? '选一部有权播放的视频，和同伴从同一进度开始。' : '收到邀请链接后，加入的房间会出现在这里。' }}</p>
       <CreateRoomDialog v-if="scope === 'created'">创建第一间</CreateRoomDialog>
       <RouterLink v-else class="app-button" data-variant="plain" to="/library">去片库看看</RouterLink>
     </div>

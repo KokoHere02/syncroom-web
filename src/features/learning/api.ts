@@ -229,13 +229,13 @@ export async function enterLearningRoom(resourceId: string, signal: AbortSignal)
   if (!response.ok) {
     const detail = isRecord(value) && typeof value.message === 'string' ? value.message : ''
     if (detail) throw new LearningApiError(detail, response.status)
-    if (response.status === 404) throw new LearningApiError('学习房间服务未就绪，请稍后重试', 404)
-    throw new LearningApiError('暂时无法进入学习房间，请稍后重试', response.status)
+    if (response.status === 404) throw new LearningApiError('观看房间服务未就绪，请稍后重试', 404)
+    throw new LearningApiError('暂时无法进入观看房间，请稍后重试', response.status)
   }
-  const root = requireRecord(value, '学习房间')
-  const roomId = requireString(root, 'room_id', '学习房间')
+  const root = requireRecord(value, '观看房间')
+  const roomId = requireString(root, 'room_id', '观看房间')
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(roomId)) {
-    invalid('学习房间')
+    invalid('观看房间')
   }
   return roomId
 }

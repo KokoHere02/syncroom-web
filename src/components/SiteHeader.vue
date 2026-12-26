@@ -36,7 +36,7 @@ async function signOut() {
 <template>
   <header class="masthead">
     <div class="bar">
-      <RouterLink to="/" class="brand" aria-label="同幕共学首页">
+      <RouterLink to="/" class="brand" aria-label="同幕首页">
         <span class="logo"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="5" stroke="currentColor" stroke-width="1.8"/><path d="m10 8 5 4-5 4z" fill="currentColor"/></svg></span>
         <b>同幕</b><span class="wordmark">Syncroom</span>
       </RouterLink>

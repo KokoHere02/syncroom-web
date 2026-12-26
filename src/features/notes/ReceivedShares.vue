@@ -276,7 +276,7 @@ onUnmounted(() => {
                     <path v-if="!playing" d="M5.2 3.5 12 8l-6.8 4.5z"/>
                     <path v-else d="M5 4h2v8H5zM9 4h2v8H9z"/>
                   </svg>
-                  {{ playing ? '收起个人复习' : '个人复习 · ' + timecode(selected.position_ms) }}
+                  {{ playing ? '收起个人回看' : '个人回看 · ' + timecode(selected.position_ms) }}
                 </AppButton>
                 <div v-if="playing && selected.playback_resource_id" class="review-player">
                   <Player

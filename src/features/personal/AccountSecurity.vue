@@ -187,7 +187,7 @@ onUnmounted(() => ctrl.abort())
     >
       <div v-if="action === 'delete' && preview" class="delete-preview">
         <p>{{ preview.videos }} 个自有视频将撤下，{{ preview.rooms }} 个主持中的房间将归档，{{ preview.notes }} 篇私人笔记将删除。</p>
-        <p>收藏、学习记录与偏好将清除。共享讨论正文和批注保留，作者显示为「已注销用户」。已签发的播放地址在到期前可能仍可使用。</p>
+        <p>收藏、观看记录与偏好将清除。共享讨论正文和批注保留，作者显示为「已注销用户」。已签发的播放地址在到期前可能仍可使用。</p>
         <p>专属视频文件与封面将分批清理。{{ preview.backup_retention_days === undefined ? '备份副本随平台备份轮换清除，具体期限可向管理员查询。' : '备份副本保留期限为 ' + preview.backup_retention_days + ' 天。' }}</p>
         <label class="password-field">
           当前密码

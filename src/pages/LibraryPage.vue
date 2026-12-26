@@ -82,7 +82,7 @@ watch([() => route.fullPath, () => account.user?.id, retry], async (_, __, clean
     <p v-else-if="!items.length" class="empty" role="status">{{ scope === 'collection' ? '暂无合集。' : review ? '当前队列为空。' : '没有匹配的片源。' }} <RouterLink v-if="!review" :to="{ name: 'library', query: { scope: 'all' } }">查看全部片源</RouterLink></p>
     <ul v-else class="grid" :key="route.fullPath">
       <li v-for="item in items" :key="item.id">
-        <RouterLink v-if="!review && item.status === 'ready' && !item.playback_blocked" :to="{ name: 'video', params: { id: item.id }, query: { create: '1' } }" :aria-label="'用《' + item.title + '》建房共学'">
+        <RouterLink v-if="!review && item.status === 'ready' && !item.playback_blocked" :to="{ name: 'video', params: { id: item.id }, query: { create: '1' } }" :aria-label="'用《' + item.title + '》建房共看'">
           <span class="cover"><img v-if="item.has_cover" :src="'/api/v1/media/' + item.id + '/cover'" alt="" loading="lazy" /><span v-else class="placeholder" aria-hidden="true">▶</span><span class="badge">{{ item.category || (item.publication_status === 'published' ? '公开' : '私有') }}</span></span>
         </RouterLink>
         <RouterLink :to="{ name: 'video', params: { id: item.id }, query: review ? { review: '1' } : {} }">

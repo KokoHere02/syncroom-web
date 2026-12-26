@@ -65,7 +65,7 @@ function reference(m:Mark){
   const s=selectedSegment.value
   if(s && m.drawing)emit('reference',{room_id:props.room.id,media_epoch:s.media_epoch,playback_resource_id:s.playback_resource_id,position_ms:m.drawing.at_ms,annotation_id:m.annotation_id},s.title)
 }
-async function readOnly():Promise<never>{throw new Error('共学已结束')}
+async function readOnly():Promise<never>{throw new Error('房间已结束')}
 function snapshotFrame() {
   if (!player.value) throw new Error('请等待回顾片源就绪')
   return player.value.snapshotFrame()

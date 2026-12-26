@@ -22,7 +22,7 @@ const next = computed(() => {
     <p v-if="loading" role="status">正在读取合集…</p><p v-else-if="error" role="alert">{{ error }} <AppButton variant="plain" @click="refresh">重试</AppButton></p>
     <template v-else-if="data">
       <template v-if="current"><RouterLink :to="'/collections/'+id">{{ data.title }}</RouterLink> · <RouterLink v-if="next" :to="{name:'video',params:{id:next.id},query:{collection:id}}">下一集 · {{ next.title }}</RouterLink><span v-else>已到最后一集</span></template>
-      <template v-else-if="id"><h1>{{ data.title }}</h1><p>{{ data.description }}</p><ol class="ops-list"><li v-for="item in data.items" :key="item.number">第 {{ item.number }} 集 · <template v-if="item.id"><RouterLink :to="{name:'video',params:{id:item.id},query:{collection:id}}">{{ item.title }}</RouterLink> · <RouterLink :to="{name:'video',params:{id:item.id},query:{collection:id,create:'1'}}">建房共学</RouterLink></template><span v-else>暂不可用</span></li></ol></template>
+      <template v-else-if="id"><h1>{{ data.title }}</h1><p>{{ data.description }}</p><ol class="ops-list"><li v-for="item in data.items" :key="item.number">第 {{ item.number }} 集 · <template v-if="item.id"><RouterLink :to="{name:'video',params:{id:item.id},query:{collection:id}}">{{ item.title }}</RouterLink> · <RouterLink :to="{name:'video',params:{id:item.id},query:{collection:id,create:'1'}}">建房共看</RouterLink></template><span v-else>暂不可用</span></li></ol></template>
       <ul v-else-if="data.collections.length" class="ops-list"><li v-for="c in data.collections" :key="c.id"><RouterLink :to="'/collections/'+c.id">{{ c.title }}</RouterLink><p v-if="c.description">{{ c.description }}</p></li></ul>
       <p v-else>暂无符合条件的公开合集。<RouterLink to="/library?scope=all">查看全部片源</RouterLink></p>
     </template>
