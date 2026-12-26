@@ -17,6 +17,7 @@ import ConfirmDialog from '../components/ui/ConfirmDialog.vue'
 import { useTheme } from '../composables/useTheme'
 import { useAccountStore } from '../features/auth/account'
 import { activeDrafts, clearDrafts, draftCount } from '../features/notes/drafts'
+import { settlePageTransition } from '../router/pageScroll'
 
 interface NavigationItem {
   label: string
@@ -501,7 +502,7 @@ async function confirmSignOut() {
       <div id="admin-main" class="admin-content" tabindex="-1">
         <div class="admin-content-inner">
           <RouterView v-slot="{ Component, route: currentRoute }">
-            <Transition name="admin-page" mode="out-in">
+            <Transition name="admin-page" mode="out-in" @after-leave="settlePageTransition">
               <component :is="Component" :key="currentRoute.name || currentRoute.path" />
             </Transition>
           </RouterView>

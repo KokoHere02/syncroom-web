@@ -2,6 +2,7 @@
 import { RouterView } from 'vue-router'
 import SiteHeader from '../components/SiteHeader.vue'
 import { useAccountStore } from '../features/auth/account'
+import { settlePageTransition } from '../router/pageScroll'
 
 const account = useAccountStore()
 </script>
@@ -10,7 +11,7 @@ const account = useAccountStore()
   <div class="client-layout">
     <SiteHeader />
     <RouterView v-slot="{ Component, route }">
-      <Transition name="page" mode="out-in" appear>
+      <Transition name="page" mode="out-in" appear @after-leave="settlePageTransition">
         <component
           :is="Component"
           :key="route.meta.workspace
