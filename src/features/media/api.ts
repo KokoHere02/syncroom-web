@@ -78,6 +78,7 @@ export const providerLabels: Record<string, string> = {
   cs50: 'CS50',
   mit_ocw: 'MIT OCW',
   internet_archive: 'Internet Archive',
+    bilibili: '哔哩哔哩',
   blender: 'Blender Open Movies',
   cos: '同幕 COS',
   maccms: 'CMS 采集源',

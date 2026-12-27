@@ -1,23 +1,16 @@
 import { adminRequest } from './api'
 
-export type LearningProvider = 'mit_learn' | 'oersi'
-export type LearningSyncProvider = 'all' | LearningProvider
-export type LearningSubjectCode = 'chinese' | 'english' | 'advanced_math' | 'computer_science'
+export type LearningProvider = 'mit_learn' | 'oersi' | 'bilibili'
+export type LearningSyncProvider = 'all' | 'mit_learn' | 'oersi'
 export type LearningDecision = 'shortlist' | 'needs_review' | 'rejected'
 export type LearningReviewStatus = 'pending' | 'approved' | 'rejected'
 export type LearningSyncStatus = 'running' | 'success' | 'partial' | 'failed'
-
-export interface LearningSubjectSpec {
-  code: LearningSubjectCode
-  label: string
-  description: string
-}
 
 export interface LearningResource {
   id: string
   provider: LearningProvider
   externalId: string
-  subject: LearningSubjectCode
+  tags: string[]
   decision: LearningDecision
   title: string
   description: string
@@ -66,12 +59,12 @@ export interface LearningResourcePage {
   page: number
   pageSize: number
   summary: LearningResourceSummary
-  subjectSpecs: LearningSubjectSpec[]
+  availableTags: string[]
 }
 
 export interface LearningResourceFilters {
   q?: string
-  subject?: string
+  tag?: string
   decision?: string
   reviewStatus?: string
   provider?: string
@@ -125,17 +118,17 @@ export interface LearningResourceReviewResult {
   revision: number
 }
 
-export const learningSubjectFallback: readonly LearningSubjectSpec[] = [
-  { code: 'advanced_math', label: '高等数学', description: '微积分、线性代数与数学分析等大学数学课程' },
-  { code: 'computer_science', label: '计算机', description: '编程、算法、系统、网络与人工智能课程' },
-  { code: 'english', label: '英语', description: '英语语言、写作与学术沟通课程' },
-  { code: 'chinese', label: '语文', description: '面向中文母语者的语文与汉语言文学课程' },
-]
+export interface LearningResourceTagsResult {
+  id: string
+  tags: string[]
+  revision: number
+}
 
-export const learningProviderLabels: Record<LearningSyncProvider, string> = {
+export const learningProviderLabels: Record<LearningProvider | 'all', string> = {
   all: '全部来源',
   mit_learn: 'MIT Learn',
   oersi: 'OERSI',
+  bilibili: '哔哩哔哩',
 }
 
 export const learningDecisionLabels: Record<LearningDecision, string> = {
@@ -166,9 +159,9 @@ export const learningVideoStatusLabels: Record<string, string> = {
 export const learningIssueLabels: Record<string, string> = {
   missing_title: '缺少标题',
   missing_url: '缺少链接',
-  subject_mismatch: '学科不匹配',
-  subject_needs_review: '学科需复核',
-  unsupported_subject: '暂不支持学科',
+  subject_mismatch: '分类不匹配',
+  subject_needs_review: '分类需复核',
+  unsupported_subject: '暂不支持该分类',
   not_course: '不是课程',
   not_free: '非免费',
   not_cc_license: '缺少 CC 许可',
@@ -180,6 +173,8 @@ export const learningIssueLabels: Record<string, string> = {
   cover_host_unverified: '封面域名待核实',
   resource_type_unverified: '课程类型待核实',
   video_unverified: '视频待核实',
+  video_unverified_bilibili: 'B 站视频待播放验证',
+  manual_import: '管理员手工导入',
   video_lookup_failed: '视频查询失败',
   video_lookup_incomplete: '视频查询未完成',
 }
@@ -227,7 +222,7 @@ function requireStringArray(value: unknown, label: string): string[] {
 }
 
 function parseProvider(value: unknown): LearningProvider {
-  if (value === 'mit_learn' || value === 'oersi') return value
+  if (value === 'mit_learn' || value === 'oersi' || value === 'bilibili') return value
   invalid('学习资源来源')
   return 'mit_learn'
 }
@@ -236,12 +231,6 @@ function parseSyncProvider(value: unknown): LearningSyncProvider {
   if (value === 'all' || value === 'mit_learn' || value === 'oersi') return value
   invalid('同步来源')
   return 'all'
-}
-
-function parseSubject(value: unknown): LearningSubjectCode {
-  if (value === 'chinese' || value === 'english' || value === 'advanced_math' || value === 'computer_science') return value
-  invalid('学习资源学科')
-  return 'advanced_math'
 }
 
 function parseDecision(value: unknown): LearningDecision {
@@ -260,15 +249,6 @@ function parseSyncStatus(value: unknown): LearningSyncStatus {
   if (value === 'running' || value === 'success' || value === 'partial' || value === 'failed') return value
   invalid('同步状态')
   return 'failed'
-}
-
-function parseSubjectSpec(value: unknown): LearningSubjectSpec {
-  const row = requireRecord(value, '学科配置')
-  return {
-    code: parseSubject(row.code),
-    label: requireString(row, 'label', '学科配置'),
-    description: optionalString(row, 'description', '学科配置'),
-  }
 }
 
 function parseSummary(value: unknown): LearningResourceSummary {
@@ -291,7 +271,7 @@ function parseResource(value: unknown): LearningResource {
     id: requireString(row, 'id', '学习资源'),
     provider: parseProvider(row.provider),
     externalId: requireString(row, 'external_id', '学习资源'),
-    subject: parseSubject(row.subject),
+    tags: requireStringArray(row.tags, '学习资源标签'),
     decision: parseDecision(row.machine_decision),
     title: requireString(row, 'title', '学习资源'),
     description: optionalString(row, 'description', '学习资源'),
@@ -374,7 +354,7 @@ export async function fetchLearningResources(
 ): Promise<LearningResourcePage> {
   const query = new URLSearchParams()
   if (filters.q?.trim()) query.set('q', filters.q.trim())
-  if (filters.subject && filters.subject !== 'all') query.set('subject', filters.subject)
+  if (filters.tag && filters.tag !== 'all') query.set('tag', filters.tag)
   if (filters.decision && filters.decision !== 'all') query.set('decision', filters.decision)
   if (filters.reviewStatus && filters.reviewStatus !== 'all') query.set('review_status', filters.reviewStatus)
   if (filters.provider && filters.provider !== 'all') query.set('provider', filters.provider)
@@ -384,14 +364,14 @@ export async function fetchLearningResources(
   const value = await adminRequest('/admin/learning-resources' + (suffix ? '?' + suffix : ''), 'GET', undefined, signal)
   const root = requireRecord(value, '学习资源列表')
   if (!Array.isArray(root.items)) invalid('学习资源列表')
-  if (!Array.isArray(root.subject_specs)) invalid('学习学科配置')
+  if (!Array.isArray(root.available_tags)) invalid('学习资源标签配置')
   return {
     items: root.items.map(parseResource),
     total: requireInteger(root, 'total', '学习资源列表'),
     page: requireInteger(root, 'page', '学习资源列表', 1),
     pageSize: requireInteger(root, 'page_size', '学习资源列表', 1),
     summary: parseSummary(root.summary),
-    subjectSpecs: root.subject_specs.map(parseSubjectSpec),
+    availableTags: requireStringArray(root.available_tags, '学习资源标签配置'),
   }
 }
 
@@ -435,4 +415,33 @@ export async function updateLearningResourceReview(
     signal,
   )
   return parseReviewResult(value)
+}
+
+export async function listAdminLearningTags(signal?: AbortSignal): Promise<string[]> {
+  const value = await adminRequest('/admin/terms', 'GET', undefined, signal)
+  if (!Array.isArray(value)) invalid('标签词条')
+  return value
+    .filter((item): item is Record<string, unknown> => isRecord(item) && item.kind === 'tag' && item.active === true)
+    .sort((left, right) => Number(left.sort_order ?? 0) - Number(right.sort_order ?? 0) ||
+      String(left.name ?? '').localeCompare(String(right.name ?? '')))
+    .map(item => requireString(item, 'name', '标签词条'))
+}
+
+export async function updateLearningResourceTags(
+  resourceId: string,
+  input: { tags: readonly string[]; revision: number },
+  signal?: AbortSignal,
+): Promise<LearningResourceTagsResult> {
+  const value = await adminRequest(
+    '/admin/learning-resources/' + encodeURIComponent(resourceId) + '/tags',
+    'PUT',
+    { tags: [...input.tags], revision: input.revision },
+    signal,
+  )
+  const row = requireRecord(value, '学习资源标签更新结果')
+  return {
+    id: requireString(row, 'id', '学习资源标签更新结果'),
+    tags: requireStringArray(row.tags, '学习资源标签更新结果'),
+    revision: requireInteger(row, 'revision', '学习资源标签更新结果', 1),
+  }
 }
