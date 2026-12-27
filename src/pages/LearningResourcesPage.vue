@@ -6,7 +6,6 @@ import SlidingSegmented from '../components/ui/SlidingSegmented.vue'
 import { useAccountStore } from '../features/auth/account'
 import {
   enterLearningRoom,
-  fallbackLearningSubjects,
   learningProviderLabels,
   learningVideoStatusLabels,
   isMITOCWResourcePage,
@@ -15,7 +14,6 @@ import {
   mp4URL,
   type LearningCatalogItem,
   type LearningCatalogPage,
-  type LearningSubjectSpec,
 } from '../features/learning/api'
 
 const DEFAULT_PAGE_SIZE = 12
@@ -35,27 +33,19 @@ const openError = ref('')
 const openErrorItemId = ref('')
 let roomRequest: AbortController | undefined
 
-const subjectSpecs = computed<readonly LearningSubjectSpec[]>(() => {
-  const provided = pageData.value?.subjectSpecs ?? []
-  return provided.length ? provided : fallbackLearningSubjects
+const tagOptions = computed(() => {
+  const names = [...(pageData.value?.availableTags ?? [])]
+  if (tag.value && !names.includes(tag.value)) names.push(tag.value)
+  return [
+    { value: 'all', label: '全部' },
+    ...names.map(name => ({ value: name, label: name })),
+  ]
 })
-const subjectLabels = computed<Record<string, string>>(() => {
-  const labels: Record<string, string> = {}
-  for (const spec of subjectSpecs.value) labels[spec.code] = spec.label
-  return labels
-})
-const subjectOptions = computed(() => [
-  { value: 'all', label: '全部' },
-  ...subjectSpecs.value.map(spec => ({ value: spec.code, label: spec.label })),
-])
-const subject = computed(() => {
-  const value = queryText(route.query.subject)
-  return subjectSpecs.value.some(spec => spec.code === value) ? value : 'all'
-})
+const tag = computed(() => queryText(route.query.tag).trim())
 const keyword = computed(() => queryText(route.query.q).trim())
 const page = computed(() => positivePage(route.query.page))
 const totalPages = computed(() => Math.max(1, Math.ceil((pageData.value?.total ?? 0) / DEFAULT_PAGE_SIZE)))
-const hasFilters = computed(() => Boolean(keyword.value || subject.value !== 'all'))
+const hasFilters = computed(() => Boolean(keyword.value || tag.value))
 const isStaff = computed(() => account.user?.role === 'operator' || account.user?.role === 'admin')
 const resultLabel = computed(() => {
   if (isLoading.value) return pageData.value ? '正在更新学习资源…' : '正在读取学习资源…'
@@ -82,12 +72,9 @@ function safeImage(item: LearningCatalogItem) {
 }
 
 function canPlayVideo(item: LearningCatalogItem) {
+  if (item.provider === 'bilibili') return true
   return Boolean(mp4URL(item.videoSampleUrl)) ||
     (item.provider === 'mit_learn' && isMITOCWResourcePage(item.videoSampleUrl))
-}
-
-function subjectLabel(code: string) {
-  return subjectLabels.value[code] ?? code
 }
 
 function providerLabel(item: Pick<LearningCatalogItem, 'provider'>) {
@@ -95,6 +82,9 @@ function providerLabel(item: Pick<LearningCatalogItem, 'provider'>) {
 }
 
 function videoLabel(item: LearningCatalogItem) {
+  if (item.provider === 'bilibili') {
+    return item.videoStatus === 'available' ? '哔哩哔哩视频' : '待播放验证'
+  }
   if (canPlayVideo(item)) return 'MP4 可房间播放'
   if (item.videoStatus === 'available') return '暂无 MP4 直链'
   return learningVideoStatusLabels[item.videoStatus] ?? '视频待核实'
@@ -121,7 +111,7 @@ function languageLabel(value: string) {
 
 function updateQuery(patch: Record<string, string | undefined>) {
   const next: Record<string, string | undefined> = {
-    subject: subject.value === 'all' ? undefined : subject.value,
+    tag: tag.value || undefined,
     q: keyword.value || undefined,
     page: page.value > 1 ? String(page.value) : undefined,
     ...patch,
@@ -130,9 +120,10 @@ function updateQuery(patch: Record<string, string | undefined>) {
   void router.replace({ name: 'learning', query: next })
 }
 
-function selectSubject(value: string) {
-  if (value === subject.value) return
-  updateQuery({ subject: value === 'all' ? undefined : value, page: undefined })
+function selectTag(value: string) {
+  const next = value === 'all' ? '' : value
+  if (next === tag.value) return
+  updateQuery({ tag: next || undefined, page: undefined })
 }
 
 function submitSearch() {
@@ -147,7 +138,7 @@ function clearKeywordDraft() {
 
 function resetFilters() {
   keywordDraft.value = ''
-  updateQuery({ subject: undefined, q: undefined, page: undefined })
+  updateQuery({ tag: undefined, q: undefined, page: undefined })
 }
 
 function goToPage(next: number) {
@@ -201,7 +192,7 @@ watch([() => route.fullPath, retryCount], async (_, __, cleanup) => {
   try {
     const result = await listLearningResources({
       q: keyword.value,
-      subject: subject.value,
+      tag: tag.value,
       page: page.value,
       pageSize: DEFAULT_PAGE_SIZE,
     }, controller.signal)
@@ -226,13 +217,15 @@ onBeforeUnmount(() => {
   <main class="learning-index">
     <div class="learning-frame">
       <section class="learning-toolbar" aria-label="学习资源筛选">
-        <div class="subject-scroll">
+        <div class="tag-scroll">
           <SlidingSegmented
-            :model-value="subject"
-            :options="subjectOptions"
-            label="学习学科"
+            :model-value="tag || 'all'"
+            :options="tagOptions"
+            label="学习标签"
             variant="plain"
-            @update:model-value="selectSubject"
+            layout="auto"
+            wrap
+            @update:model-value="selectTag"
           />
         </div>
         <form class="learning-search" role="search" @submit.prevent="submitSearch">
@@ -303,7 +296,7 @@ onBeforeUnmount(() => {
           </span>
           <template v-if="hasFilters">
             <p>没有找到匹配的学习资源</p>
-            <small>可以尝试其他关键词或学科分类。</small>
+            <small>可以尝试其他关键词或标签。</small>
             <AppButton variant="bare" class="state-link" @click="resetFilters">清除筛选</AppButton>
           </template>
           <template v-else>
@@ -335,8 +328,7 @@ onBeforeUnmount(() => {
                     </svg>
                   </span>
                   <div class="cover-pills">
-                    <span class="source-pill" :class="{ 'is-oersi': item.provider === 'oersi' }">{{ providerLabel(item) }}</span>
-                    <span class="subject-pill">{{ subjectLabel(item.subject) }}</span>
+                    <span class="source-pill" :class="{ 'is-oersi': item.provider === 'oersi', 'is-bilibili': item.provider === 'bilibili' }">{{ providerLabel(item) }}</span>
                   </div>
                 </div>
 
@@ -363,9 +355,9 @@ onBeforeUnmount(() => {
                     <span class="tag">{{ item.licenseCode || '许可以来源页为准' }}</span>
                   </div>
 
-                  <div v-if="item.topics.length" class="course-topics">
-                    <span v-for="topic in item.topics.slice(0, 3)" :key="topic">{{ topic }}</span>
-                    <small v-if="item.topics.length > 3">+{{ item.topics.length - 3 }}</small>
+                  <div v-if="item.tags.length" class="course-topics" aria-label="学习资源标签">
+                    <span v-for="itemTag in item.tags.slice(0, 5)" :key="itemTag">#{{ itemTag }}</span>
+                    <small v-if="item.tags.length > 5">+{{ item.tags.length - 5 }}</small>
                   </div>
 
                   <footer class="course-actions">
@@ -391,7 +383,7 @@ onBeforeUnmount(() => {
                       target="_blank"
                       rel="noopener noreferrer"
                     >
-                      来源课程
+                      {{ item.provider === 'bilibili' ? 'B 站原视频' : '来源课程' }}
                     </a>
                     <a
                       v-if="httpsURL(item.licenseUrl)"
@@ -455,22 +447,15 @@ onBeforeUnmount(() => {
   border-bottom: 1px solid var(--divider);
 }
 
-.subject-scroll {
+.tag-scroll {
   --segment-active-bg: var(--learning-active-bg);
   --segment-active-shadow: inset 0 0 0 1px var(--learning-active-edge);
   min-width: 0;
   max-width: 100%;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  scrollbar-width: none;
 }
 
-.subject-scroll::-webkit-scrollbar {
-  display: none;
-}
-
-.subject-scroll :deep(.sliding-segments) {
-  width: max-content;
+.tag-scroll :deep(.sliding-segments) {
+  width: auto;
 }
 
 .learning-search {
@@ -647,8 +632,7 @@ onBeforeUnmount(() => {
   gap: 6px;
 }
 
-.source-pill,
-.subject-pill {
+.source-pill {
   display: inline-flex;
   align-items: center;
   min-height: 23px;
@@ -668,6 +652,10 @@ onBeforeUnmount(() => {
 
 .source-pill.is-oersi {
   background: rgba(77, 52, 130, .86);
+}
+
+.source-pill.is-bilibili {
+  background: rgba(158, 35, 69, .9);
 }
 
 .course-body {
@@ -1037,7 +1025,7 @@ onBeforeUnmount(() => {
 }
 
 @media (pointer: coarse) {
-  .subject-scroll :deep(.segment-button) {
+  .tag-scroll :deep(.segment-button) {
     min-height: 40px;
   }
 

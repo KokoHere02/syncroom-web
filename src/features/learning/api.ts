@@ -1,18 +1,11 @@
 import { csrfToken } from '../auth/account'
 
-export type LearningProvider = 'mit_learn' | 'oersi'
-export type LearningSubject = 'advanced_math' | 'computer_science' | 'english' | 'chinese'
-
-export interface LearningSubjectSpec {
-  code: LearningSubject
-  label: string
-  description: string
-}
+export type LearningProvider = 'mit_learn' | 'oersi' | 'bilibili'
 
 export interface LearningCatalogItem {
   id: string
   provider: LearningProvider
-  subject: LearningSubject
+  tags: string[]
   title: string
   description: string
   url: string
@@ -37,12 +30,12 @@ export interface LearningCatalogPage {
   total: number
   page: number
   pageSize: number
-  subjectSpecs: LearningSubjectSpec[]
+  availableTags: string[]
 }
 
 export interface LearningCatalogFilters {
   q?: string
-  subject?: string
+  tag?: string
   page?: number
   pageSize?: number
 }
@@ -53,16 +46,10 @@ export class LearningApiError extends Error {
   }
 }
 
-export const fallbackLearningSubjects: readonly LearningSubjectSpec[] = [
-  { code: 'advanced_math', label: '高等数学', description: '微积分、线性代数与数学分析等大学数学课程' },
-  { code: 'computer_science', label: '计算机', description: '编程、算法、系统、网络与人工智能课程' },
-  { code: 'english', label: '英语', description: '英语语言、写作与学术沟通课程' },
-  { code: 'chinese', label: '语文', description: '面向中文母语者的语文与汉语言文学课程' },
-]
-
 export const learningProviderLabels: Record<LearningProvider, string> = {
   mit_learn: 'MIT Learn',
   oersi: 'OERSI',
+  bilibili: '哔哩哔哩',
 }
 
 export const learningVideoStatusLabels: Record<string, string> = {
@@ -114,26 +101,9 @@ function requireStringArray(value: unknown, label: string): string[] {
 }
 
 function parseProvider(value: unknown): LearningProvider {
-  if (value === 'mit_learn' || value === 'oersi') return value
+  if (value === 'mit_learn' || value === 'oersi' || value === 'bilibili') return value
   invalid('学习资源来源')
   return 'mit_learn'
-}
-
-function parseSubject(value: unknown): LearningSubject {
-  if (value === 'advanced_math' || value === 'computer_science' || value === 'english' || value === 'chinese') {
-    return value
-  }
-  invalid('学习资源学科')
-  return 'advanced_math'
-}
-
-function parseSubjectSpec(value: unknown): LearningSubjectSpec {
-  const row = requireRecord(value, '学习学科配置')
-  return {
-    code: parseSubject(row.code),
-    label: requireString(row, 'label', '学习学科配置'),
-    description: optionalString(row, 'description', '学习学科配置'),
-  }
 }
 
 function parseResource(value: unknown): LearningCatalogItem {
@@ -141,7 +111,7 @@ function parseResource(value: unknown): LearningCatalogItem {
   return {
     id: requireString(row, 'id', '学习资源'),
     provider: parseProvider(row.provider),
-    subject: parseSubject(row.subject),
+    tags: requireStringArray(row.tags, '学习资源标签'),
     title: requireString(row, 'title', '学习资源'),
     description: optionalString(row, 'description', '学习资源'),
     url: requireString(row, 'url', '学习资源'),
@@ -188,7 +158,7 @@ export async function listLearningResources(
 ): Promise<LearningCatalogPage> {
   const query = new URLSearchParams()
   if (filters.q?.trim()) query.set('q', filters.q.trim())
-  if (filters.subject && filters.subject !== 'all') query.set('subject', filters.subject)
+  if (filters.tag && filters.tag !== 'all') query.set('tag', filters.tag)
   if (filters.page && filters.page > 1) query.set('page', String(filters.page))
   if (filters.pageSize) query.set('page_size', String(filters.pageSize))
   const suffix = query.toString()
@@ -200,14 +170,13 @@ export async function listLearningResources(
   const value: unknown = await response.json()
   const root = requireRecord(value, '学习资源列表')
   if (!Array.isArray(root.items)) invalid('学习资源列表')
-  if (!Array.isArray(root.subject_specs)) invalid('学习学科配置')
-  const subjectSpecs = root.subject_specs.map(parseSubjectSpec)
+  if (!Array.isArray(root.available_tags)) invalid('学习资源标签配置')
   return {
     items: root.items.map(parseResource),
     total: requireInteger(root, 'total', '学习资源列表'),
     page: requireInteger(root, 'page', '学习资源列表', 1),
     pageSize: requireInteger(root, 'page_size', '学习资源列表', 1),
-    subjectSpecs: subjectSpecs.length ? subjectSpecs : [...fallbackLearningSubjects],
+    availableTags: requireStringArray(root.available_tags, '学习资源标签配置'),
   }
 }
 
