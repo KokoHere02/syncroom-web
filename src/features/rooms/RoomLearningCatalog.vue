@@ -1,16 +1,17 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import AppButton from '../../components/ui/AppButton.vue'
-import AppSelect from '../../components/ui/AppSelect.vue'
 import {
   fetchLearningCollection,
+  type LearningCatalogEpisode,
   type LearningCatalogItem,
 } from '../learning/api'
-import { learningEpisodeOptionLabel } from '../learning/display'
+import { learningEpisodeOptionLabel, learningEpisodeTitle } from '../learning/display'
 import { message } from '../media/api'
 import type { Ack, Snapshot } from './api'
 
 const bvidPattern = /^BV[0-9A-Za-z]{10}$/
+const episodePageSize = 9
 
 const props = defineProps<{
   room: Snapshot
@@ -34,31 +35,95 @@ const targetKey = ref('')
 const busy = ref(false)
 const notice = ref('')
 const sendError = ref('')
+const episodeQuery = ref('')
+const pageNumber = ref(1)
+let switchRequestId = 0
 
 const currentKey = computed(() => selection.value?.item_key ?? '')
+const episodes = computed(() => collection.value?.episodes ?? [])
+const currentIndex = computed(() => (
+  episodes.value.findIndex(episode => episode.itemKey === currentKey.value)
+))
 const currentEpisode = computed(() => (
-  collection.value?.episodes.find(episode => episode.itemKey === currentKey.value)
+  currentIndex.value >= 0 ? episodes.value[currentIndex.value] : undefined
 ))
 const currentLabel = computed(() => {
   if (currentEpisode.value) return learningEpisodeOptionLabel(currentEpisode.value)
   return selection.value?.item_title || currentKey.value || '当前分集'
 })
-const options = computed(() => (collection.value?.episodes ?? []).map(episode => ({
-  value: episode.itemKey,
-  label: learningEpisodeOptionLabel(episode),
-})))
-const changed = computed(() => (
-  Boolean(targetKey.value) && targetKey.value !== currentKey.value
+const currentPositionLabel = computed(() => {
+  const total = episodes.value.length
+  if (!total) return ''
+  return currentIndex.value >= 0
+    ? `${currentIndex.value + 1} / ${total}`
+    : `— / ${total}`
+})
+const targetEpisode = computed(() => (
+  episodes.value.find(episode => episode.itemKey === targetKey.value)
+))
+const normalizedQuery = computed(() => episodeQuery.value.trim().toLocaleLowerCase())
+const filteredEpisodes = computed(() => {
+  const needle = normalizedQuery.value
+  if (!needle) return episodes.value
+  return episodes.value.filter(episode => {
+    const pageTerms = episode.page > 0
+      ? [`p${episode.page}`, `第${episode.page}集`, String(episode.page)]
+      : []
+    return [
+      learningEpisodeTitle(episode),
+      learningEpisodeOptionLabel(episode),
+      ...pageTerms,
+    ].some(text => text.toLocaleLowerCase().includes(needle))
+  })
+})
+const pageCount = computed(() => (
+  Math.max(1, Math.ceil(filteredEpisodes.value.length / episodePageSize))
+))
+const currentPage = computed(() => (
+  Math.min(Math.max(1, pageNumber.value), pageCount.value)
+))
+const episodePageItems = computed(() => {
+  const start = (currentPage.value - 1) * episodePageSize
+  return filteredEpisodes.value
+    .slice(start, start + episodePageSize)
+    .map((episode, offset) => ({
+      episode,
+      position: start + offset,
+    }))
+})
+const filteredCurrentIndex = computed(() => (
+  filteredEpisodes.value.findIndex(episode => episode.itemKey === currentKey.value)
+))
+const previousEpisode = computed(() => (
+  filteredCurrentIndex.value > 0
+    ? filteredEpisodes.value[filteredCurrentIndex.value - 1]
+    : undefined
+))
+const nextEpisode = computed(() => (
+  filteredCurrentIndex.value >= 0
+    ? filteredEpisodes.value[filteredCurrentIndex.value + 1]
+    : undefined
+))
+const canSwitch = computed(() => (
+  props.owner
+  && props.live
+  && !busy.value
+  && !isLoading.value
+  && !error.value
 ))
 
 watch([collectionId, retryCount], async (_, __, cleanup) => {
   const controller = new AbortController()
   cleanup(() => controller.abort())
+  switchRequestId++
   collection.value = null
   error.value = ''
   notice.value = ''
   sendError.value = ''
   targetKey.value = ''
+  busy.value = false
+  episodeQuery.value = ''
+  pageNumber.value = 1
   if (!isCollection.value) {
     isLoading.value = false
     return
@@ -81,38 +146,82 @@ watch([collectionId, retryCount], async (_, __, cleanup) => {
   }
 }, { immediate: true })
 
-watch(currentKey, () => {
-  targetKey.value = ''
-  sendError.value = ''
-})
-
-function onSelect(value: string) {
-  if (!props.owner || busy.value || !props.live) return
-  notice.value = ''
-  sendError.value = ''
-  targetKey.value = value === currentKey.value ? '' : value
+function focusCurrentEpisode() {
+  const episode = currentEpisode.value
+  if (!episode) {
+    pageNumber.value = 1
+    return
+  }
+  const index = filteredEpisodes.value.findIndex(item => item.itemKey === episode.itemKey)
+  if (index >= 0) pageNumber.value = Math.floor(index / episodePageSize) + 1
 }
 
-async function applySwitch() {
-  const nextKey = targetKey.value
+watch(currentKey, () => {
+  sendError.value = ''
+  targetKey.value = ''
+  focusCurrentEpisode()
+})
+
+watch(() => collection.value?.id ?? '', () => {
+  focusCurrentEpisode()
+})
+
+watch(episodeQuery, () => {
+  pageNumber.value = 1
+  if (!normalizedQuery.value) focusCurrentEpisode()
+})
+
+watch(pageCount, count => {
+  if (pageNumber.value > count) pageNumber.value = count
+})
+
+onBeforeUnmount(() => {
+  switchRequestId++
+})
+
+function changePage(delta: number) {
+  pageNumber.value = Math.min(
+    Math.max(1, currentPage.value + delta),
+    pageCount.value,
+  )
+}
+
+function episodeCode(episode: LearningCatalogEpisode) {
+  return episode.page > 0 ? `P${episode.page}` : '单集'
+}
+
+function episodeCardTitle(episode: LearningCatalogEpisode) {
+  return learningEpisodeTitle(episode) || learningEpisodeOptionLabel(episode)
+}
+
+function episodeAriaLabel(episode: LearningCatalogEpisode) {
+  const label = learningEpisodeOptionLabel(episode)
+  if (episode.itemKey === currentKey.value) return `当前分集：${label}`
+  if (!props.owner) return `${label}，由房主切换`
+  return `切换到 ${label}`
+}
+
+async function switchEpisode(nextKey: string) {
+  if (!props.owner || busy.value) return
+  if (!props.live) {
+    sendError.value = '房间连接已断开，请等待重新连接。'
+    return
+  }
   const active = selection.value
-  if (
-    !props.owner
-    || !props.live
-    || busy.value
-    || isLoading.value
-    || !active
-    || !nextKey
-    || nextKey === active.item_key
-  ) return
+  const nextEpisode = episodes.value.find(episode => episode.itemKey === nextKey)
+  if (!active || !nextEpisode || nextKey === active.item_key) return
   const epoch = props.room.media_epoch
   if (!epoch) {
     sendError.value = '请等待房间同步后重试'
     return
   }
-  const nextEpisode = collection.value?.episodes.find(episode => episode.itemKey === nextKey)
-  if (!nextEpisode) return
+  const targetPageIndex = filteredEpisodes.value.findIndex(episode => episode.itemKey === nextKey)
+  if (targetPageIndex >= 0) {
+    pageNumber.value = Math.floor(targetPageIndex / episodePageSize) + 1
+  }
+  const requestId = ++switchRequestId
   busy.value = true
+  targetKey.value = nextKey
   notice.value = ''
   sendError.value = ''
   try {
@@ -125,12 +234,16 @@ async function applySwitch() {
         line_key: active.line_key,
       },
     })
+    if (requestId !== switchRequestId) return
     notice.value = '已切换到 ' + learningEpisodeOptionLabel(nextEpisode) + '，房间共同进度已从头开始'
-    targetKey.value = ''
   } catch (cause) {
+    if (requestId !== switchRequestId) return
     sendError.value = message(cause)
   } finally {
-    busy.value = false
+    if (requestId === switchRequestId) {
+      busy.value = false
+      targetKey.value = ''
+    }
   }
 }
 </script>
@@ -138,13 +251,60 @@ async function applySwitch() {
 <template>
   <section class="room-learning-catalog" aria-labelledby="room-learning-title">
     <header class="catalog-head">
-      <div>
-        <p class="eyebrow">学习合集</p>
-        <h2 id="room-learning-title">
-          {{ collection?.title || selection?.collection_title || '当前课程' }}
-        </h2>
+      <div class="title-block">
+        <div class="title-line">
+          <h2 id="room-learning-title">课程选集</h2>
+          <span v-if="isCollection && episodes.length" class="episode-count">
+            {{ currentPositionLabel }}
+          </span>
+          <span v-if="isCollection" class="sync-badge" :class="{ 'is-owner': owner }">
+            <i aria-hidden="true"></i>
+            {{ owner ? '房主同步控制' : '跟随房主同步' }}
+          </span>
+        </div>
       </div>
-      <small v-if="isCollection">仅房主可切换 · 所有成员同步</small>
+      <div
+        v-if="collection && !isLoading && !error && episodes.length > 1"
+        class="catalog-toolbar"
+      >
+        <label class="episode-search">
+          <svg viewBox="0 0 20 20" aria-hidden="true">
+            <circle cx="8.7" cy="8.7" r="5.2" />
+            <path d="m12.7 12.7 4 4" />
+          </svg>
+          <span class="sr-only">搜索分集</span>
+          <input
+            v-model="episodeQuery"
+            type="search"
+            placeholder="搜索集数或标题…"
+            autocomplete="off"
+          >
+        </label>
+        <div v-if="owner" class="episode-stepper" aria-label="切换相邻分集">
+          <AppButton
+            variant="plain"
+            class="step-button"
+            :disabled="!canSwitch || !previousEpisode"
+            @click="previousEpisode && switchEpisode(previousEpisode.itemKey)"
+          >
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="m9.5 3.5-4.5 4.5 4.5 4.5" />
+            </svg>
+            上一集
+          </AppButton>
+          <AppButton
+            variant="plain"
+            class="step-button"
+            :disabled="!canSwitch || !nextEpisode"
+            @click="nextEpisode && switchEpisode(nextEpisode.itemKey)"
+          >
+            下一集
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="m6.5 3.5 4.5 4.5-4.5 4.5" />
+            </svg>
+          </AppButton>
+        </div>
+      </div>
     </header>
 
     <p v-if="!isCollection" class="catalog-note">
@@ -159,41 +319,96 @@ async function applySwitch() {
         <AppButton variant="plain" @click="retryCount++">重新加载</AppButton>
       </div>
 
-      <template v-else-if="collection">
-        <div v-if="owner && options.length > 1" class="catalog-controls">
-          <div class="catalog-field">
-            <span class="field-label">分集</span>
-            <AppSelect
-              :value="targetKey || currentKey"
-              :options="options"
-              label="选择学习分集"
-              :disabled="!live || busy"
-              compact
-              @select="onSelect"
-            />
-          </div>
-          <AppButton
-            variant="primary"
-            class="switch-button"
-            :busy="busy"
-            :disabled="!live || busy || !changed"
-            @click="applySwitch"
+      <template v-else-if="collection && episodes.length">
+        <div
+          v-if="episodePageItems.length"
+          class="episode-grid"
+          :class="{ 'is-busy': busy, 'is-readonly': !owner }"
+          role="group"
+          aria-label="课程分集列表"
+        >
+          <button
+            v-for="item in episodePageItems"
+            :key="item.episode.itemKey"
+            type="button"
+            class="episode-card"
+            :class="{
+              'is-current': item.episode.itemKey === currentKey,
+              'is-pending': busy && item.episode.itemKey === targetKey,
+            }"
+            :aria-current="item.episode.itemKey === currentKey ? 'true' : undefined"
+            :aria-label="episodeAriaLabel(item.episode)"
+            :title="learningEpisodeOptionLabel(item.episode)"
+            :disabled="!canSwitch || item.episode.itemKey === currentKey"
+            @click="switchEpisode(item.episode.itemKey)"
           >
-            切换
-          </AppButton>
+            <span
+              v-if="busy && item.episode.itemKey === targetKey"
+              class="episode-state is-pending"
+              aria-hidden="true"
+            >
+              <span class="episode-spinner"></span>
+            </span>
+            <span
+              v-else-if="item.episode.itemKey === currentKey"
+              class="episode-state is-playing"
+              aria-hidden="true"
+            >
+              <svg viewBox="0 0 16 16">
+                <path d="M4 11V8.5M8 11V4.5M12 11V6.5" />
+              </svg>
+            </span>
+            <span v-else class="episode-code" aria-hidden="true">
+              {{ episodeCode(item.episode) }}
+            </span>
+            <span class="episode-title">{{ episodeCardTitle(item.episode) }}</span>
+          </button>
         </div>
 
-        <p v-else class="current-episode" role="status">
-          当前分集：<strong>{{ currentLabel }}</strong>
-          <span v-if="!owner" class="owner-note"> · 由房主切换分集</span>
-        </p>
+        <div v-else class="catalog-empty" role="status">
+          <p>没有找到匹配“{{ episodeQuery.trim() }}”的分集。</p>
+          <AppButton variant="plain" @click="episodeQuery = ''">清空搜索</AppButton>
+        </div>
 
-        <div v-if="owner" class="catalog-foot">
+        <nav
+          v-if="episodePageItems.length && pageCount > 1"
+          class="catalog-pagination"
+          aria-label="分集分页"
+        >
+          <AppButton
+            variant="plain"
+            class="page-button"
+            :disabled="currentPage <= 1"
+            @click="changePage(-1)"
+          >
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="m9.5 3.5-4.5 4.5 4.5 4.5" />
+            </svg>
+            上一页
+          </AppButton>
+          <p class="page-status">
+            <strong>第 {{ currentPage }} / {{ pageCount }} 页</strong>
+          </p>
+          <AppButton
+            variant="plain"
+            class="page-button"
+            :disabled="currentPage >= pageCount"
+            @click="changePage(1)"
+          >
+            下一页
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="m6.5 3.5 4.5 4.5-4.5 4.5" />
+            </svg>
+          </AppButton>
+        </nav>
+
+        <div v-if="!live || sendError || busy || notice" class="catalog-foot">
           <p v-if="!live" class="is-warn">房间连接已断开，请等待重新连接。</p>
           <p v-else-if="sendError" class="is-error" role="alert">{{ sendError }}</p>
-          <p v-else-if="notice" class="is-ok" role="status">{{ notice }}</p>
-          <p v-else-if="options.length <= 1" class="catalog-hint">该合集目前只有 1 个已审核分集。</p>
-          <p v-else class="catalog-hint">切换分集后，房间共同进度会从头同步；所有成员将自动跟随。</p>
+          <p v-else-if="busy" class="is-pending" role="status">
+            正在切换到 {{ targetEpisode ? learningEpisodeOptionLabel(targetEpisode) : '所选分集' }}…
+          </p>
+          <p v-else-if="notice" class="is-ok" role="status" aria-live="polite">{{ notice }}</p>
         </div>
       </template>
     </template>
@@ -203,47 +418,334 @@ async function applySwitch() {
 <style scoped>
 .room-learning-catalog {
   min-width: 0;
-  margin-top: 12px;
-  padding: 14px 2px 4px;
+  margin: 10px 0 0;
+  padding: 10px 0 0;
   border-top: 1px solid var(--divider);
+  container-type: inline-size;
 }
 
 .catalog-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 8px 16px;
-  margin-bottom: 10px;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin-bottom: 6px;
 }
 
-.eyebrow {
+.title-block {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.title-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 7px;
+  min-width: 0;
+}
+
+.title-line h2 {
   margin: 0;
-  color: var(--link);
-  font-size: 11.5px;
-  font-weight: 700;
-  letter-spacing: .04em;
-}
-
-.catalog-head h2 {
-  margin: 3px 0 0;
   color: var(--text);
-  font-size: clamp(16px, 1.4vw, 19px);
+  font-size: 15px;
+  font-weight: 700;
   line-height: 1.4;
-  overflow-wrap: anywhere;
+  letter-spacing: -.01em;
 }
 
-.catalog-head small {
-  flex: none;
+.episode-count,
+.sync-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 20px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 650;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.episode-count {
+  background: var(--selection);
   color: var(--text-muted);
-  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sync-badge {
+  gap: 5px;
+  background: var(--selection);
+  color: var(--text-muted);
+}
+
+.sync-badge.is-owner {
+  background: var(--green-bg);
+  color: var(--green);
+}
+
+.sync-badge i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.catalog-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-inline-start: auto;
+}
+
+.episode-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 1 260px;
+  min-width: 0;
+  min-height: 32px;
+  padding: 0 9px;
+  border: 1px solid var(--divider);
+  border-radius: 8px;
+  background: var(--input-bg);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.episode-search:focus-within {
+  border-color: var(--link);
+  outline: 2px solid color-mix(in srgb, var(--link) 20%, transparent);
+  outline-offset: 1px;
+}
+
+.episode-search svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: var(--text-muted);
+  stroke-width: 1.7;
+  stroke-linecap: round;
+}
+
+.episode-search input {
+  flex: 1;
+  align-self: stretch;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.episode-search input::placeholder {
+  color: var(--text-muted);
+}
+
+.episode-search input::-webkit-search-cancel-button {
+  cursor: pointer;
+}
+
+.episode-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.step-button,
+.page-button {
+  min-height: 32px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.step-button {
+  border-color: var(--divider);
+}
+
+.step-button svg,
+.page-button svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.step-button:disabled,
+.page-button:disabled {
+  border-color: var(--divider);
+  background: transparent;
+  color: var(--text-muted);
+  opacity: .48;
+}
+
+.episode-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px 6px;
+}
+
+.episode-card {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 32px;
+  padding: 3px 5px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  text-align: left;
+  transition:
+    color 150ms ease,
+    background-color 150ms ease,
+    transform 200ms var(--ease);
+}
+
+.episode-card.is-current {
+  background: var(--selection);
+  color: var(--text);
+}
+
+.episode-card:disabled {
+  opacity: 1;
+}
+
+.episode-grid.is-busy .episode-card:not(.is-pending):not(.is-current),
+.episode-grid.is-readonly .episode-card:not(.is-current) {
+  color: var(--text-muted);
+}
+
+.episode-grid.is-busy .episode-card:not(.is-pending):not(.is-current) {
+  opacity: .58;
+}
+
+.episode-state,
+.episode-code {
+  display: grid;
+  place-items: center;
+  flex: none;
+  min-width: 22px;
+  height: 18px;
+  padding: 0;
+  color: var(--link);
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.episode-state.is-playing svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+
+.episode-title {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.episode-card.is-current .episode-title {
+  font-weight: 650;
+}
+
+.episode-spinner {
+  width: 12px;
+  height: 12px;
+  border: 2px solid color-mix(in srgb, var(--link) 24%, transparent);
+  border-top-color: var(--link);
+  border-radius: 50%;
+}
+
+.catalog-empty,
+.catalog-error-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 6px 0;
+  color: var(--text-muted);
+  font-size: 12px;
   line-height: 1.6;
 }
 
-.catalog-note,
-.catalog-state,
-.current-episode,
-.catalog-hint,
+.catalog-empty p {
+  margin: 0;
+}
+
 .catalog-error-box {
+  color: var(--danger);
+}
+
+.catalog-empty :deep(.app-button),
+.catalog-error-box :deep(.app-button) {
+  min-height: 30px;
+  padding: 2px 7px;
+  background: transparent;
+  box-shadow: none;
+  font-size: 12px;
+}
+
+.catalog-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.page-status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  margin: 0;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.page-status strong {
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.catalog-foot {
+  margin-top: 6px;
+}
+
+.catalog-note,
+.catalog-state {
   margin: 0;
   color: var(--text-muted);
   font-size: 12px;
@@ -251,48 +753,11 @@ async function applySwitch() {
   overflow-wrap: anywhere;
 }
 
-.current-episode strong {
-  color: var(--text);
-  font-weight: 650;
-}
-
-.owner-note {
-  color: var(--text-muted);
-}
-
-.catalog-controls {
-  display: flex;
-  align-items: flex-end;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.catalog-field {
-  display: grid;
-  gap: 5px;
-  min-width: 0;
-}
-
-.field-label {
-  color: var(--text-muted);
+.catalog-foot p {
+  margin: 0;
   font-size: 11.5px;
-  font-weight: 650;
-}
-
-.switch-button {
-  min-height: 34px;
-  padding: 5px 14px;
-  border-radius: 8px;
-  font-size: 12.5px;
-  font-weight: 650;
-}
-
-.catalog-foot {
-  display: grid;
-  gap: 3px;
-  margin-top: 10px;
-  padding-top: 9px;
-  border-top: 1px solid var(--divider);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 .catalog-foot .is-ok {
@@ -307,54 +772,137 @@ async function applySwitch() {
   color: var(--warn);
 }
 
-.catalog-error-box {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px 12px;
-  padding: 9px 11px;
-  border: 1px solid color-mix(in srgb, var(--danger) 34%, var(--divider));
-  border-radius: 10px;
-  background: var(--danger-bg);
-  color: var(--danger);
+.catalog-foot .is-pending {
+  color: var(--link);
 }
 
-.catalog-error-box :deep(.app-button) {
-  min-height: 30px;
-  padding: 3px 9px;
-  font-size: 12px;
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
-@media (max-width: 700px) {
+@container (max-width: 590px) {
+  .episode-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .catalog-head {
-    flex-wrap: wrap;
+    align-items: stretch;
+  }
+
+  .title-block {
+    flex-basis: 100%;
+  }
+
+  .catalog-toolbar {
+    flex: 1 1 100%;
+    width: 100%;
+    margin-inline-start: 0;
+  }
+
+  .episode-search {
+    flex: 1 1 auto;
+    max-width: none;
+  }
+}
+
+@container (max-width: 360px) {
+  .catalog-toolbar {
+    gap: 6px;
+  }
+
+  .episode-search {
+    gap: 5px;
+    padding-inline: 8px;
+  }
+
+  .step-button {
+    gap: 4px;
+    padding-inline: 7px;
+  }
+
+  .catalog-pagination {
     gap: 4px;
   }
 
-  .catalog-head small {
-    flex-basis: 100%;
+  .page-button {
+    gap: 4px;
+    padding-inline: 6px;
+  }
+
+  .page-status {
+    line-height: 1.35;
+  }
+
+  .page-status strong {
+    font-size: 11px;
   }
 }
 
-@media (max-width: 420px) {
-  .catalog-controls {
-    align-items: stretch;
-    flex-direction: column;
+@media (hover: hover) {
+  .episode-card:enabled:hover {
+    background: color-mix(in srgb, var(--selection) 58%, transparent);
+    color: var(--text);
+    transform: translateY(-1px);
   }
 
-  .catalog-field :deep(.select-control) {
-    width: 100%;
+  .episode-card.is-current:enabled:hover {
+    background: var(--selection);
   }
 
-  .switch-button {
-    width: 100%;
+  .episode-card:enabled:active {
+    transform: translateY(1px) scale(.99);
+  }
+
+  .step-button:enabled:hover,
+  .page-button:enabled:hover {
+    background: transparent;
+    box-shadow: none;
+    color: var(--link);
+    transform: none;
+    text-decoration: underline;
   }
 }
 
 @media (pointer: coarse) {
-  .switch-button {
+  .episode-card,
+  .step-button,
+  .page-button {
     min-height: 44px;
+  }
+
+  .episode-search {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 700px) {
+  .episode-search input {
+    font-size: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .episode-spinner {
+    animation: spin .8s linear infinite;
+  }
+
+  @keyframes spin {
+    to { transform: rotate(360deg); }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .episode-card,
+  .episode-search {
+    transition: none;
   }
 }
 </style>
