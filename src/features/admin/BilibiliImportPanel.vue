@@ -89,7 +89,7 @@ const selectedItems = computed<BilibiliImportItem[]>(() => {
       episodeTitle: part?.title ?? '',
       author: item.author,
       durationMs: item.durationMs,
-      description: item.description,
+      description: item.description.slice(0, 1200),
       coverUrl: item.coverUrl,
     }
   })
@@ -122,7 +122,7 @@ const selectedPreviewItems = computed<BilibiliImportItem[]>(() => {
     durationMs: episode.durationMs || (
       episode.bvid === value.bvid && episode.page === value.page ? value.durationMs : 0
     ),
-    description: episode.bvid === value.bvid ? value.description : '',
+    description: episode.bvid === value.bvid ? value.description.slice(0, 1200) : '',
     coverUrl: episode.coverUrl || value.coverUrl,
   }))
 })
