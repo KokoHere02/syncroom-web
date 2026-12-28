@@ -2,8 +2,16 @@ import { csrfToken } from '../auth/account'
 
 export type LearningProvider = 'mit_learn' | 'oersi' | 'bilibili'
 
+export interface LearningCatalogEpisode {
+  id: string
+  itemKey: string
+  page: number
+  title: string
+}
+
 export interface LearningCatalogItem {
   id: string
+  collectionId: string
   provider: LearningProvider
   tags: string[]
   title: string
@@ -23,6 +31,8 @@ export interface LearningCatalogItem {
   videoAccess: string
   topics: string[]
   fetchedAtMs: number
+  episodeCount: number
+  episodes: LearningCatalogEpisode[]
 }
 
 export interface LearningCatalogPage {
@@ -108,8 +118,13 @@ function parseProvider(value: unknown): LearningProvider {
 
 function parseResource(value: unknown): LearningCatalogItem {
   const row = requireRecord(value, '学习资源')
+  if (!Array.isArray(row.episodes)) invalid('学习分集')
+  const episodes = row.episodes.map(parseEpisode)
+  const episodeCount = requireInteger(row, 'episode_count', '学习资源', 1)
+  if (episodeCount !== episodes.length) invalid('学习资源')
   return {
     id: requireString(row, 'id', '学习资源'),
+    collectionId: requireString(row, 'collection_id', '学习资源'),
     provider: parseProvider(row.provider),
     tags: requireStringArray(row.tags, '学习资源标签'),
     title: requireString(row, 'title', '学习资源'),
@@ -129,7 +144,23 @@ function parseResource(value: unknown): LearningCatalogItem {
     videoAccess: optionalString(row, 'video_access', '学习资源'),
     topics: requireStringArray(row.topics, '学习资源主题'),
     fetchedAtMs: requireInteger(row, 'fetched_at_ms', '学习资源'),
+    episodeCount,
+    episodes,
   }
+}
+
+function parseEpisode(value: unknown): LearningCatalogEpisode {
+  const row = requireRecord(value, '学习分集')
+  return {
+    id: requireString(row, 'id', '学习分集'),
+    itemKey: requireString(row, 'item_key', '学习分集'),
+    page: requireInteger(row, 'page', '学习分集'),
+    title: requireString(row, 'title', '学习分集'),
+  }
+}
+
+export function learningEpisodeLabel(episode: Pick<LearningCatalogEpisode, 'page' | 'title'>): string {
+  return episode.page > 0 ? 'P' + String(episode.page) : episode.title
 }
 
 export function mp4URL(value: string): string {
@@ -207,4 +238,24 @@ export async function enterLearningRoom(resourceId: string, signal: AbortSignal)
     invalid('观看房间')
   }
   return roomId
+}
+
+export async function fetchLearningCollection(
+  collectionId: string,
+  signal: AbortSignal,
+): Promise<LearningCatalogItem> {
+  const response = await fetch(
+    '/api/v1/learning-resources/collections/' + encodeURIComponent(collectionId),
+    { signal, cache: 'no-store' },
+  )
+  if (!response.ok) {
+    if (response.status === 404) throw new LearningApiError('该合集不存在或尚未通过人工复核', 404)
+    if (response.status === 400) throw new LearningApiError('合集标识无效', 400)
+    throw new LearningApiError('合集信息暂时不可用，请稍后重试', response.status)
+  }
+  const value: unknown = await response.json().then(
+    result => result,
+    () => invalid('合集信息'),
+  )
+  return parseResource(value)
 }

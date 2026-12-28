@@ -62,6 +62,7 @@ export interface BilibiliImportItem {
   bvid: string
   page: number
   title: string
+  episodeTitle: string
   author: string
   durationMs: number
   description: string
@@ -300,6 +301,7 @@ export async function importBilibili(
         bvid: item.bvid,
         page: item.page,
         title: item.title,
+        episode_title: item.episodeTitle,
         author: item.author,
         duration_ms: item.durationMs,
         description: item.description,

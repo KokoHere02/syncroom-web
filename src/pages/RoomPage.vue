@@ -12,6 +12,7 @@ import { roomCapabilities, type Member } from '../features/rooms/api'
 import type { PeerSelection } from '../features/rooms/peerFile'
 import RoomMediaPicker from '../features/rooms/RoomMediaPicker.vue'
 import RoomPlaybackCatalog from '../features/rooms/RoomPlaybackCatalog.vue'
+import RoomLearningCatalog from '../features/rooms/RoomLearningCatalog.vue'
 import RoomDeparture from '../features/rooms/RoomDeparture.vue'
 import RoomChat from '../features/rooms/RoomChat.vue'
 import type { ChatAnchor } from '../features/rooms/useRoomChat'
@@ -358,6 +359,13 @@ async function confirm() {
             v-if="owner && live && snapshot.status === 'active' && snapshot.playback_selection?.provider === 'cms'"
             :room="snapshot"
             :live="live"
+            :send="send"
+          />
+          <RoomLearningCatalog
+            v-if="live && snapshot.status === 'active' && snapshot.playback_selection?.provider === 'learning'"
+            :room="snapshot"
+            :live="live"
+            :owner="owner"
             :send="send"
           />
           <div class="watch-meta">

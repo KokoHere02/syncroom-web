@@ -79,15 +79,20 @@ const selectedCount = computed(() => selected.size)
 const selectedItems = computed<BilibiliImportItem[]>(() => {
   const result = searchResult.value
   if (!result) return []
-  return result.items.filter(item => selected.has(item.bvid)).map(item => ({
-    bvid: item.bvid,
-    page: Math.min(10000, Math.max(1, Math.trunc(partOverrides[item.bvid] ?? 1))),
-    title: item.title,
-    author: item.author,
-    durationMs: item.durationMs,
-    description: item.description,
-    coverUrl: item.coverUrl,
-  }))
+  return result.items.filter(item => selected.has(item.bvid)).map(item => {
+    const page = Math.min(10000, Math.max(1, Math.trunc(partOverrides[item.bvid] ?? 1)))
+    const part = item.parts.find(candidate => candidate.page === page)
+    return {
+      bvid: item.bvid,
+      page,
+      title: item.title,
+      episodeTitle: part?.title ?? '',
+      author: item.author,
+      durationMs: item.durationMs,
+      description: item.description,
+      coverUrl: item.coverUrl,
+    }
+  })
 })
 
 const previewEpisodes = computed(() => preview.value?.episodes ?? [])
@@ -112,6 +117,7 @@ const selectedPreviewItems = computed<BilibiliImportItem[]>(() => {
     bvid: episode.bvid,
     page: episode.page,
     title: episode.videoTitle || value.title || episode.title || `哔哩哔哩视频 ${episode.bvid}`,
+    episodeTitle: episode.title,
     author: episode.author || value.author,
     durationMs: episode.durationMs || (
       episode.bvid === value.bvid && episode.page === value.page ? value.durationMs : 0

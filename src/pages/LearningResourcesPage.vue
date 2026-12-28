@@ -6,15 +6,19 @@ import SlidingSegmented from '../components/ui/SlidingSegmented.vue'
 import { useAccountStore } from '../features/auth/account'
 import {
   enterLearningRoom,
-  learningProviderLabels,
-  learningVideoStatusLabels,
-  isMITOCWResourcePage,
   LearningApiError,
   listLearningResources,
-  mp4URL,
   type LearningCatalogItem,
   type LearningCatalogPage,
 } from '../features/learning/api'
+import {
+  learningCanPlayVideo,
+  learningCourseMeta,
+  learningFreeStatusLabel,
+  learningHttpsUrl,
+  learningProviderLabel,
+  learningVideoLabel,
+} from '../features/learning/display'
 
 const DEFAULT_PAGE_SIZE = 12
 
@@ -50,7 +54,7 @@ const isStaff = computed(() => account.user?.role === 'operator' || account.user
 const resultLabel = computed(() => {
   if (isLoading.value) return pageData.value ? '正在更新学习资源…' : '正在读取学习资源…'
   if (error.value) return '读取失败'
-  return `共 ${pageData.value?.total ?? 0} 门已审核课程`
+  return `共 ${pageData.value?.total ?? 0} 个已审核合集与课程`
 })
 
 function queryText(value: unknown) {
@@ -62,51 +66,52 @@ function positivePage(value: unknown) {
   return Number.isInteger(parsed) && parsed >= 1 && parsed <= 10000 ? parsed : 1
 }
 
-function httpsURL(value: string) {
-  return /^https:\/\//i.test(value) ? value : ''
-}
-
 function safeImage(item: LearningCatalogItem) {
-  if (brokenCovers.has(item.id)) return ''
-  return httpsURL(item.imageUrl)
+  if (brokenCovers.has(item.collectionId)) return ''
+  return learningHttpsUrl(item.imageUrl)
 }
 
-function canPlayVideo(item: LearningCatalogItem) {
-  if (item.provider === 'bilibili') return true
-  return Boolean(mp4URL(item.videoSampleUrl)) ||
-    (item.provider === 'mit_learn' && isMITOCWResourcePage(item.videoSampleUrl))
+function primaryEpisodeId(item: LearningCatalogItem) {
+  return item.episodes[0]?.id ?? item.id
 }
 
-function providerLabel(item: Pick<LearningCatalogItem, 'provider'>) {
-  return learningProviderLabels[item.provider]
+function isOpeningItem(item: LearningCatalogItem) {
+  return openingId.value === primaryEpisodeId(item)
 }
 
-function videoLabel(item: LearningCatalogItem) {
-  if (item.provider === 'bilibili') {
-    return item.videoStatus === 'available' ? '哔哩哔哩视频' : '待播放验证'
+async function openCourse(item: LearningCatalogItem) {
+  if (openingId.value || !learningCanPlayVideo(item)) return
+  openError.value = ''
+  openErrorItemId.value = ''
+  if (!account.user) {
+    await router.push({ name: 'login', query: { redirect: route.fullPath } })
+    return
   }
-  if (canPlayVideo(item)) return 'MP4 可房间播放'
-  if (item.videoStatus === 'available') return '暂无 MP4 直链'
-  return learningVideoStatusLabels[item.videoStatus] ?? '视频待核实'
-}
-
-function freeStatusLabel(value: string) {
-  if (value === 'yes') return '免费'
-  if (value === 'no') return '非免费'
-  return '费用待核实'
-}
-
-function courseMeta(item: LearningCatalogItem) {
-  return [item.organization, item.resourceType, languageLabel(item.language)].filter(Boolean).join(' · ')
-}
-
-function languageLabel(value: string) {
-  if (!value) return ''
-  const normalized = value.toLowerCase()
-  if (normalized === 'en' || normalized === 'en-us') return '英语'
-  if (normalized === 'zh' || normalized.startsWith('zh-')) return '中文'
-  if (normalized === 'de' || normalized.startsWith('de-')) return '德语'
-  return value
+  const episodeId = primaryEpisodeId(item)
+  openingId.value = episodeId
+  openErrorItemId.value = item.collectionId
+  const controller = new AbortController()
+  roomRequest?.abort()
+  roomRequest = controller
+  try {
+    const roomId = await enterLearningRoom(episodeId, controller.signal)
+    if (controller.signal.aborted) return
+    await router.push({ name: 'room', params: { id: roomId } })
+  } catch (cause) {
+    if (controller.signal.aborted) return
+    if (cause instanceof LearningApiError && cause.status === 401) {
+      await router.push({ name: 'login', query: { redirect: route.fullPath } })
+      return
+    }
+    openError.value = cause instanceof Error && cause.message
+      ? cause.message
+      : '暂时无法进入观看房间，请稍后重试'
+  } finally {
+    if (roomRequest === controller) {
+      roomRequest = undefined
+      openingId.value = ''
+    }
+  }
 }
 
 function updateQuery(patch: Record<string, string | undefined>) {
@@ -146,39 +151,6 @@ function goToPage(next: number) {
   if (bounded !== page.value) updateQuery({ page: bounded > 1 ? String(bounded) : undefined })
 }
 
-async function playVideo(item: LearningCatalogItem) {
-  if (openingId.value) return
-  openError.value = ''
-  openErrorItemId.value = ''
-  if (!account.user) {
-    await router.push({ name: 'login', query: { redirect: route.fullPath } })
-    return
-  }
-  openingId.value = item.id
-  const controller = new AbortController()
-  roomRequest = controller
-  try {
-    const roomId = await enterLearningRoom(item.id, controller.signal)
-    if (controller.signal.aborted) return
-    await router.push({ name: 'room', params: { id: roomId } })
-  } catch (cause) {
-    if (controller.signal.aborted) return
-    if (cause instanceof LearningApiError && cause.status === 401) {
-      await router.push({ name: 'login', query: { redirect: route.fullPath } })
-      return
-    }
-    openError.value = cause instanceof Error && cause.message
-      ? cause.message
-      : '暂时无法进入观看房间，请稍后重试'
-    openErrorItemId.value = item.id
-  } finally {
-    if (roomRequest === controller) {
-      roomRequest = undefined
-      openingId.value = ''
-    }
-  }
-}
-
 watch(keyword, value => {
   keywordDraft.value = value
 }, { immediate: true })
@@ -186,6 +158,11 @@ watch(keyword, value => {
 watch([() => route.fullPath, retryCount], async (_, __, cleanup) => {
   const controller = new AbortController()
   cleanup(() => controller.abort())
+  roomRequest?.abort()
+  roomRequest = undefined
+  openingId.value = ''
+  openError.value = ''
+  openErrorItemId.value = ''
   const requestKey = route.fullPath
   isLoading.value = true
   error.value = ''
@@ -258,7 +235,7 @@ onBeforeUnmount(() => {
 
       <div class="learning-context">
         <span role="status">{{ resultLabel }}</span>
-        <span class="context-note">仅展示人工复核通过的课程</span>
+        <span class="context-note">仅展示人工复核通过的合集与分集</span>
       </div>
 
       <section class="learning-stage" :aria-busy="isLoading">
@@ -301,15 +278,15 @@ onBeforeUnmount(() => {
           </template>
           <template v-else>
             <p>暂时还没有已审核的学习资源</p>
-            <small>课程同步后需在后台完成人工复核，通过后会显示在这里。</small>
+            <small>课程同步后需在后台完成人工复核，通过的合集与分集才会显示在这里。</small>
             <RouterLink v-if="isStaff" class="state-link" :to="{ name: 'admin-learning' }">前往后台复核</RouterLink>
           </template>
         </div>
 
         <template v-else>
-          <p class="sr-only" role="status">{{ isLoading ? '正在更新学习资源…' : `已显示 ${pageData.items.length} 门课程` }}</p>
+          <p class="sr-only" role="status">{{ isLoading ? '正在更新学习资源…' : `已显示 ${pageData.items.length} 个合集` }}</p>
           <ul class="course-grid" :class="{ 'is-refreshing': isLoading }">
-            <li v-for="item in pageData.items" :key="item.id">
+            <li v-for="item in pageData.items" :key="item.collectionId">
               <article class="course-card">
                 <div class="course-cover">
                   <img
@@ -319,7 +296,7 @@ onBeforeUnmount(() => {
                     loading="lazy"
                     decoding="async"
                     referrerpolicy="no-referrer"
-                    @error="brokenCovers.add(item.id)"
+                    @error="brokenCovers.add(item.collectionId)"
                   >
                   <span v-else class="cover-fallback" aria-hidden="true">
                     <svg viewBox="0 0 24 24">
@@ -328,30 +305,36 @@ onBeforeUnmount(() => {
                     </svg>
                   </span>
                   <div class="cover-pills">
-                    <span class="source-pill" :class="{ 'is-oersi': item.provider === 'oersi', 'is-bilibili': item.provider === 'bilibili' }">{{ providerLabel(item) }}</span>
+                    <span class="source-pill" :class="{ 'is-oersi': item.provider === 'oersi', 'is-bilibili': item.provider === 'bilibili' }">{{ learningProviderLabel(item) }}</span>
                   </div>
+                  <span class="cover-count">共 {{ item.episodeCount }} 集</span>
                 </div>
 
                 <div class="course-body">
-                  <p v-if="courseMeta(item)" class="course-meta">{{ courseMeta(item) }}</p>
+                  <p v-if="learningCourseMeta(item)" class="course-meta">{{ learningCourseMeta(item) }}</p>
                   <h2>
-                    <a
-                      v-if="httpsURL(item.url)"
-                      :href="httpsURL(item.url)"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      :aria-label="'打开来源课程：' + item.title + '（新窗口）'"
-                    >{{ item.title }}</a>
-                    <span v-else>{{ item.title }}</span>
+                    <AppButton
+                      v-if="learningCanPlayVideo(item)"
+                      variant="bare"
+                      class="course-title-button"
+                      :disabled="Boolean(openingId)"
+                      :aria-label="'进入观看房间播放：' + item.title"
+                      @click="openCourse(item)"
+                    >{{ item.title }}</AppButton>
+                    <RouterLink
+                      v-else
+                      :to="{ name: 'learning-collection', params: { id: item.collectionId } }"
+                      :aria-label="'查看合集并选择分集：' + item.title"
+                    >{{ item.title }}</RouterLink>
                   </h2>
                   <p class="course-description">{{ item.description || '该课程暂未提供来源简介。' }}</p>
 
                   <div class="course-tags">
                     <span class="tag" :class="{ 'is-available': item.videoStatus === 'available' }">
-                      {{ videoLabel(item) }}
+                      {{ learningVideoLabel(item) }}
                       <template v-if="item.videoSampleCount > 0"> · {{ item.videoSampleCount }} 个样本</template>
                     </span>
-                    <span class="tag">{{ freeStatusLabel(item.freeStatus) }}</span>
+                    <span class="tag">{{ learningFreeStatusLabel(item.freeStatus) }}</span>
                     <span class="tag">{{ item.licenseCode || '许可以来源页为准' }}</span>
                   </div>
 
@@ -360,48 +343,64 @@ onBeforeUnmount(() => {
                     <small v-if="item.tags.length > 5">+{{ item.tags.length - 5 }}</small>
                   </div>
 
+                  <p
+                    v-if="openError && openErrorItemId === item.collectionId"
+                    class="course-open-error"
+                    role="alert"
+                  >{{ openError }}</p>
+
                   <footer class="course-actions">
                     <AppButton
-                      v-if="canPlayVideo(item)"
-                      class="play-video-button"
+                      v-if="learningCanPlayVideo(item)"
                       variant="plain"
-                      :busy="openingId === item.id"
-                      :disabled="Boolean(openingId) && openingId !== item.id"
-                      :data-play-resource="item.id"
+                      class="collection-link"
+                      :busy="isOpeningItem(item)"
+                      :disabled="Boolean(openingId) && !isOpeningItem(item)"
                       :aria-label="'进入观看房间播放：' + item.title"
-                      @click="playVideo(item)"
+                      @click="openCourse(item)"
                     >
                       <svg viewBox="0 0 24 24" aria-hidden="true">
                         <path d="m9 7 8 5-8 5V7Z" />
                       </svg>
-                      {{ openingId === item.id ? '正在进入观看房间…' : '播放视频' }}
+                      {{ isOpeningItem(item) ? '正在进入播放…' : (item.episodeCount > 1 ? '进入播放' : '播放课程') }}
                     </AppButton>
-                    <a
-                      v-if="httpsURL(item.url)"
+                    <RouterLink
+                      v-else
+                      class="app-button collection-link"
+                      data-variant="plain"
+                      :to="{ name: 'learning-collection', params: { id: item.collectionId } }"
+                      :aria-label="'查看合集并选择分集：' + item.title"
+                    >
+                      <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="m9 7 8 5-8 5V7Z" />
+                      </svg>
+                      {{ item.episodeCount > 1 ? '查看合集' : '查看课程' }}
+                    </RouterLink>
+                    <RouterLink
+                      v-if="learningCanPlayVideo(item) && item.episodeCount > 1"
                       class="secondary-link"
-                      :href="httpsURL(item.url)"
+                      :to="{ name: 'learning-collection', params: { id: item.collectionId } }"
+                      :aria-label="'查看分集列表：' + item.title"
+                    >分集列表</RouterLink>
+                    <a
+                      v-if="learningHttpsUrl(item.url)"
+                      class="secondary-link"
+                      :href="learningHttpsUrl(item.url)"
                       target="_blank"
                       rel="noopener noreferrer"
                     >
                       {{ item.provider === 'bilibili' ? 'B 站原视频' : '来源课程' }}
                     </a>
                     <a
-                      v-if="httpsURL(item.licenseUrl)"
+                      v-if="learningHttpsUrl(item.licenseUrl)"
                       class="secondary-link"
-                      :href="httpsURL(item.licenseUrl)"
+                      :href="learningHttpsUrl(item.licenseUrl)"
                       target="_blank"
                       rel="noopener noreferrer"
                     >
                       许可说明
                     </a>
                   </footer>
-                  <p
-                    v-if="openError && openErrorItemId === item.id"
-                    class="play-error"
-                    role="alert"
-                  >
-                    {{ openError }}
-                  </p>
                 </div>
               </article>
             </li>
@@ -658,6 +657,25 @@ onBeforeUnmount(() => {
   background: rgba(158, 35, 69, .9);
 }
 
+.cover-count {
+  position: absolute;
+  z-index: 1;
+  right: 10px;
+  bottom: 10px;
+  display: inline-flex;
+  align-items: center;
+  min-height: 23px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(9, 14, 22, .78);
+  color: #f4f7fb;
+  font-size: 10.5px;
+  font-weight: 650;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  backdrop-filter: blur(8px);
+}
+
 .course-body {
   display: flex;
   flex: 1;
@@ -692,6 +710,25 @@ onBeforeUnmount(() => {
 }
 
 .course-body h2 a:hover {
+  color: var(--link);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.course-title-button {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  letter-spacing: inherit;
+  line-height: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.course-title-button:hover:enabled {
   color: var(--link);
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -767,27 +804,33 @@ onBeforeUnmount(() => {
   line-height: 1.45;
 }
 
-.course-actions .play-video-button {
+.course-actions .collection-link {
   min-height: 34px;
   padding: 4px 10px;
   border-radius: 8px;
   font-size: 12px;
   font-weight: 650;
+  text-decoration: none;
 }
 
-.play-video-button svg {
+.course-open-error {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--error) 34%, var(--divider));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--error) 8%, var(--surface));
+  color: var(--error);
+  font-size: 11.5px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.collection-link svg {
   width: 13px;
   height: 13px;
   flex: none;
   fill: currentColor;
   stroke: none;
-}
-
-.play-error {
-  margin: -1px 0 0;
-  color: var(--error);
-  font-size: 11.5px;
-  line-height: 1.55;
 }
 
 .secondary-link {
@@ -1029,7 +1072,7 @@ onBeforeUnmount(() => {
     min-height: 40px;
   }
 
-  .course-actions .play-video-button {
+  .course-actions .collection-link {
     min-height: 44px;
   }
 }
