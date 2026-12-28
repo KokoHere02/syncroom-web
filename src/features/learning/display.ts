@@ -24,7 +24,7 @@ export function learningCanPlayVideo(item: LearningCatalogItem): boolean {
 
 export function learningVideoLabel(item: LearningCatalogItem): string {
   if (item.provider === 'bilibili') {
-    return item.videoStatus === 'available' ? '哔哩哔哩视频' : '待播放验证'
+    return '哔哩哔哩视频'
   }
   if (learningCanPlayVideo(item)) return 'MP4 可房间播放'
   if (item.videoStatus === 'available') return '暂无 MP4 直链'

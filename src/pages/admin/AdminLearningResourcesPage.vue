@@ -171,7 +171,7 @@ const reviewTitle = computed(() => {
 const reviewDescription = computed(() => {
   if (reviewAction.value === 'approved') {
     if (reviewTarget.value?.provider === 'bilibili') {
-      return '通过前会解析 B 站直链并探测媒体头与时长，验证失败不会更新审核状态。请同时确认来源、标签和原视频信息。'
+      return '通过后资源会进入用户端学习资源列表，不再自动做播放验证；如需确认播放可用，请在列表中手动点击“验证播放”。请同时确认来源、标签和原视频信息。'
     }
     return '通过后资源会进入用户端学习资源列表，请确认来源、标签、许可和视频入口与当前记录一致。'
   }
@@ -397,7 +397,7 @@ function handleBilibiliImported() {
   page.value = 1
   retry.value++
   termsRetry.value++
-  notice.value = '已导入 B 站学习资源，资源已进入待复核队列。'
+  notice.value = '已导入 B 站学习资源，手动导入已记为人工审核通过。'
 }
 
 async function verifyPlayback(item: LearningResource) {
@@ -415,6 +415,7 @@ async function verifyPlayback(item: LearningResource) {
         ? `播放验证通过：${result.delivery.toUpperCase()}${result.qualityLabel ? ' · ' + result.qualityLabel : ''} · ${seconds} 秒`
         : '当前视频没有可播放的媒体地址',
     }
+    if (result.playable) retry.value++
   } catch (cause) {
     if (!controller.signal.aborted && !isRequestAborted(cause)) {
       verification[item.id] = { state: 'error', message: adminErrorMessage(cause) }
@@ -783,7 +784,7 @@ function goToPage(next: number) {
                   <template v-if="item.videoSampleCount > 0"> · {{ item.videoSampleCount }} 个样本</template>
                 </span>
                 <span>{{ videoAccessLabel(item) }}</span>
-                <span v-if="item.provider === 'bilibili' && item.videoStatus !== 'available'" class="verify-needed">通过前自动验证</span>
+                <span v-if="item.provider === 'bilibili' && item.videoStatus !== 'available'" class="verify-needed">可手动验证播放</span>
                 <span v-if="item.topics.length" class="resource-topics">来源主题：{{ item.topics.slice(0, 3).join('、') }}</span>
               </p>
 
