@@ -7,7 +7,8 @@ import SlidingSegmented from '../../components/ui/SlidingSegmented.vue'
 import AdminPageHeader from '../../features/admin/AdminPageHeader.vue'
 import AdminStatusPill from '../../features/admin/AdminStatusPill.vue'
 import BilibiliImportPanel from '../../features/admin/BilibiliImportPanel.vue'
-import LearningTagsDialog from '../../features/admin/LearningTagsDialog.vue'
+import LearningCollectionDrawer from '../../features/admin/LearningCollectionDrawer.vue'
+import LearningTagEditor from '../../features/admin/LearningTagEditor.vue'
 import {
   adminErrorMessage,
   isRequestAborted,
@@ -25,9 +26,10 @@ import {
   learningVideoStatusLabels,
   listAdminLearningTags,
   triggerLearningSync,
-  updateLearningResourceReview,
+  updateLearningCollectionReview,
   type LearningDecision,
   type LearningResource,
+  type LearningResourceGroup,
   type LearningResourcePage,
   type LearningReviewStatus,
   type LearningSyncJob,
@@ -67,7 +69,8 @@ const pageData = ref<LearningResourcePage | null>(null)
 const isLoading = ref(false)
 const error = ref('')
 const notice = ref('')
-const expandedId = ref('')
+const detailCollectionId = ref('')
+const detailSnapshot = ref<LearningResourceGroup | null>(null)
 const brokenCovers = reactive(new Set<string>())
 
 const jobs = ref<LearningSyncJob[]>([])
@@ -75,12 +78,11 @@ const isLoadingJobs = ref(false)
 const jobsError = ref('')
 const jobsRetry = ref(0)
 
-const reviewTarget = ref<LearningResource | null>(null)
+const reviewTarget = ref<LearningResourceGroup | null>(null)
 const reviewAction = ref<LearningReviewStatus>('approved')
 const reviewNote = ref('')
 const isReviewing = ref(false)
 const reviewError = ref('')
-const tagEditorTarget = ref<LearningResource | null>(null)
 const verification = reactive<Record<string, { state: 'busy' | 'ok' | 'error'; message: string }>>({})
 
 let activeController: AbortController | undefined
@@ -91,6 +93,12 @@ let requestSequence = 0
 const syncLimit = computed<number | null>(() => {
   const parsed = Number(limitInput.value)
   return Number.isInteger(parsed) && parsed >= 1 && parsed <= 30 ? parsed : null
+})
+
+const detailGroup = computed(() => {
+  if (!detailCollectionId.value) return null
+  return pageData.value?.items.find(item => item.collectionId === detailCollectionId.value)
+    ?? detailSnapshot.value
 })
 
 const summary = computed(() => pageData.value?.summary ?? {
@@ -163,28 +171,51 @@ const totalPages = computed(() => {
 })
 
 const reviewTitle = computed(() => {
-  if (reviewAction.value === 'approved') return '人工通过该学习资源'
-  if (reviewAction.value === 'rejected') return '退回该学习资源'
-  return '恢复为待人工复核'
+  const count = reviewTarget.value?.episodeCount ?? 1
+  const isCollection = count > 1
+  if (reviewAction.value === 'approved') {
+    return isCollection ? `人工通过该合集（共 ${count} 集）` : '人工通过该学习资源'
+  }
+  if (reviewAction.value === 'rejected') {
+    return isCollection ? `退回该合集（共 ${count} 集）` : '退回该学习资源'
+  }
+  return isCollection ? `恢复该合集为待人工复核（共 ${count} 集）` : '恢复为待人工复核'
 })
 
 const reviewDescription = computed(() => {
+  const target = reviewTarget.value
+  const count = target?.episodeCount ?? 1
+  const isCollection = count > 1
   if (reviewAction.value === 'approved') {
-    if (reviewTarget.value?.provider === 'bilibili') {
-      return '通过后资源会进入用户端学习资源列表，不再自动做播放验证；如需确认播放可用，请在列表中手动点击“验证播放”。请同时确认来源、标签和原视频信息。'
+    if (target?.provider === 'bilibili') {
+      if (isCollection) {
+        return `通过后合集内全部 ${count} 集都会进入用户端学习资源列表，不再自动做播放验证；如需确认播放可用，请展开分集明细逐集点击“验证播放”。请同时确认合集来源、标签和原视频信息。`
+      }
+      return '通过后资源会进入用户端学习资源列表，不再自动做播放验证；如需确认播放可用，请展开分集明细点击“验证播放”。请同时确认来源、标签和原视频信息。'
+    }
+    if (isCollection) {
+      return `通过后合集内全部 ${count} 集都会进入用户端学习资源列表，请确认来源、标签、许可和视频入口与合集记录一致。`
     }
     return '通过后资源会进入用户端学习资源列表，请确认来源、标签、许可和视频入口与当前记录一致。'
   }
   if (reviewAction.value === 'rejected') {
+    if (isCollection) {
+      return `退回不会删除来源记录，合集内全部 ${count} 集都会标记为人工退回并保留在后台，便于追踪覆盖缺口。`
+    }
     return '退回不会删除来源记录，资源仍保留在后台，便于追踪覆盖缺口。'
+  }
+  if (isCollection) {
+    return `该操作会清除合集内全部 ${count} 集当前的人工审核结论，将整个合集放回待复核队列。`
   }
   return '该操作会清除当前人工审核结论，将资源放回待复核队列。'
 })
 
 const reviewConfirmLabel = computed(() => {
-  if (reviewAction.value === 'approved') return '确认通过'
-  if (reviewAction.value === 'rejected') return '确认退回'
-  return '恢复待复核'
+  const count = reviewTarget.value?.episodeCount ?? 1
+  const suffix = count > 1 ? `（${count} 集）` : ''
+  if (reviewAction.value === 'approved') return '确认通过' + suffix
+  if (reviewAction.value === 'rejected') return '确认退回' + suffix
+  return '恢复待复核' + suffix
 })
 
 const reviewVariant = computed(() => {
@@ -197,9 +228,9 @@ function httpsURL(value: string): string {
   return /^https:\/\//i.test(value) ? value : ''
 }
 
-function safeImage(item: LearningResource): string {
-  if (brokenCovers.has(item.id)) return ''
-  return httpsURL(item.imageUrl)
+function safeImage(group: LearningResourceGroup): string {
+  if (brokenCovers.has(group.collectionId)) return ''
+  return httpsURL(group.imageUrl)
 }
 
 function issueLabel(issue: string): string {
@@ -236,13 +267,67 @@ function languageLabel(value: string): string {
   return value
 }
 
-function resourceMeta(item: LearningResource): string {
+function resourceMeta(
+  item: Pick<LearningResourceGroup, 'provider' | 'organization' | 'resourceType' | 'language'>,
+): string {
   return [
     learningProviderLabels[item.provider],
     item.organization,
     item.resourceType,
     languageLabel(item.language),
   ].filter(Boolean).join(' · ')
+}
+
+function groupKindLabel(group: LearningResourceGroup): string {
+  if (group.provider === 'bilibili') return `合集 · ${group.episodeCount} 集`
+  return '单资源'
+}
+
+function coverCountLabel(group: LearningResourceGroup): string {
+  if (group.provider === 'bilibili') return `${group.episodeCount} 集`
+  return '单资源'
+}
+
+function groupReviewLabel(group: LearningResourceGroup): string {
+  if (group.reviewStatus === 'pending' && group.episodeCount > 1) {
+    if (group.pendingCount > 0 && group.pendingCount < group.episodeCount) {
+      return `待人工复核（${group.pendingCount}/${group.episodeCount} 待审）`
+    }
+    if (group.pendingCount === 0 && group.approvedCount > 0 && group.rejectedCount > 0) {
+      return `待人工复核（${group.approvedCount} 通过 · ${group.rejectedCount} 退回）`
+    }
+  }
+  return learningReviewLabels[group.reviewStatus]
+}
+
+function hasGroupVideo(group: LearningResourceGroup): boolean {
+  if (group.provider === 'bilibili') return group.videoAvailableCount > 0
+  return group.episodes[0]?.videoStatus === 'available'
+}
+
+function groupVideoEvidence(group: LearningResourceGroup): string {
+  if (group.provider === 'bilibili') {
+    return `视频可用 ${group.videoAvailableCount} / ${group.episodeCount} 集`
+  }
+  const first = group.episodes[0]
+  return first ? videoLabel(first) : '视频状态待核实'
+}
+
+function groupVideoAccess(group: LearningResourceGroup): string {
+  if (group.provider === 'bilibili') return '房间内实时解析'
+  const first = group.episodes[0]
+  return first ? videoAccessLabel(first) : '入口待核实'
+}
+
+function openCollectionDrawer(group: LearningResourceGroup) {
+  detailCollectionId.value = group.collectionId
+  detailSnapshot.value = group
+}
+
+function closeCollectionDrawer(open: boolean) {
+  if (open) return
+  detailCollectionId.value = ''
+  detailSnapshot.value = null
 }
 
 function decisionTone(value: LearningDecision): AdminTone {
@@ -371,12 +456,6 @@ function submitSearch() {
   }
 }
 
-function filterByTag(name: string) {
-  tagFilter.value = tagFilter.value === name ? 'all' : name
-  page.value = 1
-  window.scrollTo({ top: 0 })
-}
-
 function resetFilters() {
   keywordDraft.value = ''
   appliedKeyword.value = ''
@@ -459,10 +538,10 @@ async function syncLearning() {
   }
 }
 
-function openReview(item: LearningResource, action: LearningReviewStatus) {
-  reviewTarget.value = item
+function openReview(group: LearningResourceGroup, action: LearningReviewStatus) {
+  reviewTarget.value = group
   reviewAction.value = action
-  reviewNote.value = item.reviewNote
+  reviewNote.value = group.reviewNote
   reviewError.value = ''
 }
 
@@ -478,12 +557,15 @@ async function submitReview() {
   isReviewing.value = true
   reviewError.value = ''
   try {
-    await updateLearningResourceReview(target.id, {
+    await updateLearningCollectionReview(target.collectionId, {
       reviewStatus: reviewAction.value,
       reviewNote: reviewNote.value,
       revision: target.revision,
     })
-    notice.value = `已将「${target.title}」标记为${learningReviewLabels[reviewAction.value]}。`
+    const scope = target.episodeCount > 1
+      ? `合集「${target.title}」内 ${target.episodeCount} 集`
+      : `「${target.title}」`
+    notice.value = `已将${scope}标记为${learningReviewLabels[reviewAction.value]}。`
     reviewTarget.value = null
     retry.value++
   } catch (cause) {
@@ -493,15 +575,21 @@ async function submitReview() {
   }
 }
 
-function handleTagsSaved(payload: { message: string }) {
-  notice.value = payload.message
-  tagEditorTarget.value = null
-  retry.value++
+function handleTagsSaved(payload: { collectionId: string; tags: string[]; revision: number }) {
+  const data = pageData.value
+  if (data) {
+    let changed = false
+    const items = data.items.map(item => {
+      if (item.collectionId !== payload.collectionId) return item
+      changed = true
+      return { ...item, tags: [...payload.tags], revision: payload.revision }
+    })
+    if (changed) pageData.value = { ...data, items }
+  }
+  if (detailSnapshot.value?.collectionId === payload.collectionId) {
+    detailSnapshot.value = { ...detailSnapshot.value, tags: [...payload.tags], revision: payload.revision }
+  }
   termsRetry.value++
-}
-
-function closeTagsEditor(open: boolean) {
-  if (!open) tagEditorTarget.value = null
 }
 
 function goToPage(next: number) {
@@ -518,9 +606,9 @@ function goToPage(next: number) {
           <span class="learning-live-dot" aria-hidden="true"></span>
           <span>后台工作台</span>
           <span aria-hidden="true">·</span>
-          <span>共 {{ summary.total }} 项</span>
+          <span>共 {{ summary.total }} 个审核单元</span>
           <span aria-hidden="true">·</span>
-          <span>{{ summary.videoAvailable }} 项视频证据可用</span>
+          <span>{{ summary.videoAvailable }} 个含可用视频</span>
         </p>
       </template>
       <template #actions>
@@ -708,7 +796,8 @@ function goToPage(next: number) {
       </div>
 
       <div class="result-summary">
-        <span>当前筛选 {{ pageData?.total ?? 0 }} 项 · 第 {{ page }} / {{ totalPages }} 页</span>
+        <span>当前筛选 {{ pageData?.total ?? 0 }} 个审核单元 · 第 {{ page }} / {{ totalPages }} 页</span>
+        <span>审核与标签按合集统一生效，展开可逐集核对</span>
       </div>
 
       <div v-if="isLoading && !pageData" class="learning-state" role="status">正在读取学习资源…</div>
@@ -721,16 +810,16 @@ function goToPage(next: number) {
         <AppButton variant="plain" @click="resetFilters">清除筛选</AppButton>
       </div>
       <ul v-else-if="pageData" class="resource-list" :class="{ 'is-refreshing': isLoading }">
-        <li v-for="item in pageData.items" :key="item.id" class="resource-row">
-          <article class="resource-entry" :class="{ 'is-expanded': expandedId === item.id }">
+        <li v-for="group in pageData.items" :key="group.collectionId" class="resource-row">
+          <article class="resource-entry">
             <div class="resource-cover">
               <img
-                v-if="safeImage(item)"
-                :src="safeImage(item)"
+                v-if="safeImage(group)"
+                :src="safeImage(group)"
                 alt=""
                 loading="lazy"
                 referrerpolicy="no-referrer"
-                @error="brokenCovers.add(item.id)"
+                @error="brokenCovers.add(group.collectionId)"
               >
               <span v-else class="cover-fallback" aria-hidden="true">
                 <svg viewBox="0 0 24 24">
@@ -738,153 +827,98 @@ function goToPage(next: number) {
                   <path d="M20 5.5h-6.5A2.5 2.5 0 0 0 11 8v10.5a2.5 2.5 0 0 1 2.5-2.5H20V5.5Z" />
                 </svg>
               </span>
-              <span class="cover-provider" :class="'is-' + item.provider">
-                {{ learningProviderLabels[item.provider] }}
+              <span class="cover-provider" :class="'is-' + group.provider">
+                {{ learningProviderLabels[group.provider] }}
               </span>
+              <span class="cover-count">{{ coverCountLabel(group) }}</span>
             </div>
 
             <div class="resource-main">
               <div class="resource-heading">
                 <h2>
                   <a
-                    v-if="httpsURL(item.url)"
-                    :href="httpsURL(item.url)"
+                    v-if="httpsURL(group.url)"
+                    :href="httpsURL(group.url)"
                     target="_blank"
                     rel="noopener noreferrer"
-                    :aria-label="'打开来源：' + item.title + '（新窗口）'"
-                  >{{ item.title }}</a>
-                  <span v-else>{{ item.title }}</span>
+                    :aria-label="'打开来源：' + group.title + '（新窗口）'"
+                  >{{ group.title }}</a>
+                  <span v-else>{{ group.title }}</span>
                 </h2>
                 <div class="resource-state-line">
                   <AdminStatusPill
-                    :label="learningDecisionLabels[item.decision]"
-                    :tone="decisionTone(item.decision)"
+                    :label="learningDecisionLabels[group.decision]"
+                    :tone="decisionTone(group.decision)"
                   />
                   <AdminStatusPill
-                    :label="learningReviewLabels[item.reviewStatus]"
-                    :tone="reviewTone(item.reviewStatus)"
+                    :label="groupReviewLabel(group)"
+                    :tone="reviewTone(group.reviewStatus)"
                   />
                 </div>
               </div>
 
               <p class="resource-meta">
-                <span class="provider-name">{{ learningProviderLabels[item.provider] }}</span>
-                <span>{{ item.organization || '机构待核实' }}</span>
-                <span>{{ item.resourceType || '类型待核实' }}</span>
-                <span v-if="languageLabel(item.language)">{{ languageLabel(item.language) }}</span>
-                <span>{{ freeStatusLabel(item.freeStatus) }}</span>
-                <span>{{ item.licenseCode || '许可待核实' }}</span>
+                <span class="provider-name">{{ groupKindLabel(group) }}</span>
+                <span>{{ group.organization || '机构待核实' }}</span>
+                <span>{{ group.resourceType || '类型待核实' }}</span>
+                <span v-if="languageLabel(group.language)">{{ languageLabel(group.language) }}</span>
+                <span>{{ freeStatusLabel(group.freeStatus) }}</span>
+                <span>{{ group.licenseCode || '许可待核实' }}</span>
               </p>
 
-              <p class="resource-description">{{ item.description || '该学习资源暂未提供简介。' }}</p>
+              <p class="resource-description">{{ group.description || '该学习资源暂未提供简介。' }}</p>
 
               <p class="resource-evidence">
-                <span class="video-status" :class="{ 'is-available': item.videoStatus === 'available' }">
-                  <i aria-hidden="true"></i>{{ videoLabel(item) }}
-                  <template v-if="item.videoSampleCount > 0"> · {{ item.videoSampleCount }} 个样本</template>
+                <span class="video-status" :class="{ 'is-available': hasGroupVideo(group) }">
+                  <i aria-hidden="true"></i>{{ groupVideoEvidence(group) }}
                 </span>
-                <span>{{ videoAccessLabel(item) }}</span>
-                <span v-if="item.provider === 'bilibili' && item.videoStatus !== 'available'" class="verify-needed">可手动验证播放</span>
-                <span v-if="item.topics.length" class="resource-topics">来源主题：{{ item.topics.slice(0, 3).join('、') }}</span>
+                <span>{{ groupVideoAccess(group) }}</span>
+                <span v-if="group.topics.length" class="resource-topics">来源主题：{{ group.topics.slice(0, 3).join('、') }}</span>
               </p>
-
-              <p
-                v-if="verification[item.id]"
-                class="verification-line"
-                :class="'is-' + verification[item.id]?.state"
-                :role="verification[item.id]?.state === 'error' ? 'alert' : 'status'"
-              >{{ verification[item.id]?.message }}</p>
 
               <div class="resource-footer">
                 <div class="resource-tags">
-                  <button
-                    v-for="name in item.tags"
-                    :key="name"
-                    type="button"
-                    class="resource-tag"
-                    :class="{ 'is-active': tagFilter === name }"
-                    :aria-label="'按标签筛选 ' + name"
-                    @click="filterByTag(name)"
-                  >{{ name }}</button>
-                  <span v-if="!item.tags.length" class="no-tags">暂无标签</span>
+                  <LearningTagEditor
+                    :group="group"
+                    :options="tagDictionary"
+                    @saved="handleTagsSaved"
+                  />
                 </div>
                 <div class="resource-links">
                   <AppButton
-                    v-if="item.provider === 'bilibili'"
                     variant="bare"
-                    :busy="verification[item.id]?.state === 'busy'"
-                    @click="verifyPlayback(item)"
+                    aria-haspopup="dialog"
+                    aria-controls="learning-collection-drawer"
+                    :aria-expanded="detailGroup?.collectionId === group.collectionId"
+                    @click="openCollectionDrawer(group)"
                   >
-                    {{ verification[item.id]?.state === 'busy' ? '验证中…' : '验证播放' }}
-                  </AppButton>
-                  <AppButton variant="bare" @click="tagEditorTarget = item">编辑标签</AppButton>
-                  <AppButton variant="bare" @click="expandedId = expandedId === item.id ? '' : item.id">
-                    {{ expandedId === item.id ? '收起详情' : '核对详情' }}
+                    分集明细（{{ group.episodeCount }}）
                   </AppButton>
                 </div>
               </div>
             </div>
 
-            <div class="resource-actions" aria-label="人工复核操作">
+            <div class="resource-actions" :aria-label="group.title + '人工复核操作'">
               <AppButton
-                v-if="item.reviewStatus !== 'approved'"
-                :aria-label="'人工通过：' + item.title"
-                @click="openReview(item, 'approved')"
-              >通过</AppButton>
+                v-if="group.reviewStatus !== 'approved'"
+                :aria-label="'人工通过：' + group.title + (group.episodeCount > 1 ? '（全合集）' : '')"
+                @click="openReview(group, 'approved')"
+              >{{ group.episodeCount > 1 ? '通过合集' : '通过' }}</AppButton>
               <AppButton
-                v-if="item.reviewStatus !== 'rejected'"
+                v-if="group.reviewStatus !== 'rejected'"
                 variant="plain"
-                :aria-label="'退回：' + item.title"
-                @click="openReview(item, 'rejected')"
-              >退回</AppButton>
+                :aria-label="'退回：' + group.title + (group.episodeCount > 1 ? '（全合集）' : '')"
+                @click="openReview(group, 'rejected')"
+              >{{ group.episodeCount > 1 ? '退回合集' : '退回' }}</AppButton>
               <AppButton
-                v-if="item.reviewStatus !== 'pending'"
+                v-if="group.reviewStatus !== 'pending'"
                 variant="bare"
-                :aria-label="'恢复待审：' + item.title"
-                @click="openReview(item, 'pending')"
+                :aria-label="'恢复待审：' + group.title + (group.episodeCount > 1 ? '（全合集）' : '')"
+                @click="openReview(group, 'pending')"
               >恢复待审</AppButton>
+              <span v-if="group.episodeCount > 1" class="group-scope-hint">作用于全 {{ group.episodeCount }} 集</span>
             </div>
           </article>
-
-          <section v-if="expandedId === item.id" class="resource-detail" :aria-label="item.title + '核对详情'">
-            <div class="detail-grid">
-              <div>
-                <span class="detail-label">来源与标识</span>
-                <p>{{ resourceMeta(item) }}</p>
-                <p class="detail-code">{{ item.provider }} · {{ item.externalId }}</p>
-              </div>
-              <div>
-                <span class="detail-label">风险与缺口</span>
-                <p v-if="!item.issues.length">暂无机器缺口。</p>
-                <p v-else class="issue-list">
-                  <span v-for="issue in item.issues.slice(0, 8)" :key="issue">{{ issueLabel(issue) }}</span>
-                </p>
-              </div>
-              <div>
-                <span class="detail-label">时间与修订</span>
-                <p>抓取于 {{ formatDateTime(item.fetchedAtMs) }}</p>
-                <p v-if="item.updatedAtMs > 0">更新于 {{ formatDateTime(item.updatedAtMs) }} · 修订 {{ item.revision }}</p>
-              </div>
-            </div>
-            <div v-if="item.reviewNotes.length" class="detail-review-notes">
-              <span class="detail-label">回源核对提示</span>
-              <ul>
-                <li v-for="line in item.reviewNotes" :key="line">{{ line }}</li>
-              </ul>
-            </div>
-            <p v-if="item.reviewNote" class="detail-note">
-              <strong>人工备注：</strong>{{ item.reviewNote }}
-              <span v-if="item.reviewedAtMs > 0"> · {{ formatDateTime(item.reviewedAtMs) }}</span>
-            </p>
-            <div class="detail-links">
-              <a v-if="httpsURL(item.url)" :href="httpsURL(item.url)" target="_blank" rel="noopener noreferrer">来源页面</a>
-              <a v-if="httpsURL(item.videoSampleUrl)" :href="httpsURL(item.videoSampleUrl)" target="_blank" rel="noopener noreferrer">
-                {{ item.videoAccess === 'direct' ? 'MP4 直链' : '视频样本' }}
-              </a>
-              <a v-if="httpsURL(item.videoEmbedUrl)" :href="httpsURL(item.videoEmbedUrl)" target="_blank" rel="noopener noreferrer">视频嵌入</a>
-              <a v-if="httpsURL(item.licenseUrl)" :href="httpsURL(item.licenseUrl)" target="_blank" rel="noopener noreferrer">许可说明</a>
-            </div>
-          </section>
         </li>
       </ul>
 
@@ -910,12 +944,16 @@ function goToPage(next: number) {
         <div class="review-target">
           <strong>{{ reviewTarget.title }}</strong>
           <span>{{ resourceMeta(reviewTarget) }}</span>
+          <span>{{ groupKindLabel(reviewTarget) }} · {{ groupReviewLabel(reviewTarget) }}</span>
           <span class="review-target-tags">
             <template v-if="reviewTarget.tags.length">{{ reviewTarget.tags.join(' · ') }}</template>
-            <template v-else>尚未设置标签</template>
+            <template v-else>{{ reviewTarget.episodeCount > 1 ? '尚未设置统一标签' : '尚未设置标签' }}</template>
           </span>
           <small v-if="reviewTarget.decision === 'rejected' && reviewAction === 'approved'">
             机器判定为已剔除，人工通过不会修改机器证据，仅记录人工复核结论。
+          </small>
+          <small v-if="reviewTarget.episodeCount > 1" class="review-target-scope">
+            本次操作将同时覆盖合集内全部 {{ reviewTarget.episodeCount }} 集。
           </small>
         </div>
         <label class="review-note-field">
@@ -933,12 +971,12 @@ function goToPage(next: number) {
       </div>
     </ConfirmDialog>
 
-    <LearningTagsDialog
-      :open="tagEditorTarget !== null"
-      :resource="tagEditorTarget"
-      :options="tagDictionary"
-      @update:open="closeTagsEditor"
-      @saved="handleTagsSaved"
+    <LearningCollectionDrawer
+      :open="detailGroup !== null"
+      :group="detailGroup"
+      :verification="verification"
+      @update:open="closeCollectionDrawer"
+      @verify="verifyPlayback"
     />
   </main>
 </template>
@@ -1386,7 +1424,7 @@ function goToPage(next: number) {
 
 .resource-entry {
   display: grid;
-  grid-template-columns: 112px minmax(0, 1fr) 84px;
+  grid-template-columns: 112px minmax(0, 1fr) 96px;
   gap: 14px;
   align-items: start;
   min-width: 0;
@@ -1457,6 +1495,21 @@ function goToPage(next: number) {
 
 .cover-provider.is-mit_learn {
   background: rgba(20, 82, 155, .9);
+}
+
+.cover-count {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(8, 12, 18, .76);
+  color: #f4f7fb;
+  font-size: 8.5px;
+  font-weight: 700;
+  line-height: 1.5;
+  white-space: nowrap;
+  backdrop-filter: blur(5px);
 }
 
 .resource-main {
@@ -1572,27 +1625,6 @@ function goToPage(next: number) {
   white-space: nowrap;
 }
 
-.verification-line {
-  margin: 1px 0 0;
-  padding: 5px 8px;
-  border-left: 2px solid var(--divider);
-  background: color-mix(in srgb, var(--surface-2) 60%, transparent);
-  color: var(--text-muted);
-  font-size: 10.5px;
-  line-height: 1.5;
-}
-
-.verification-line.is-ok {
-  border-left-color: var(--green);
-  background: color-mix(in srgb, var(--green-bg) 55%, transparent);
-  color: var(--green);
-}
-
-.verification-line.is-error {
-  border-left-color: var(--danger);
-  color: var(--danger);
-}
-
 .resource-footer {
   display: flex;
   align-items: center;
@@ -1609,40 +1641,6 @@ function goToPage(next: number) {
   flex-wrap: wrap;
   gap: 5px;
   min-width: 0;
-}
-
-.resource-tag {
-  display: inline-flex;
-  align-items: center;
-  max-width: 100%;
-  min-height: 22px;
-  padding: 1px 7px;
-  border: 1px solid transparent;
-  border-radius: 999px;
-  background: var(--surface-2);
-  color: var(--text-muted);
-  font: inherit;
-  font-size: 10.5px;
-  font-weight: 600;
-  line-height: 1.35;
-  overflow-wrap: anywhere;
-  cursor: pointer;
-}
-
-.resource-tag.is-active {
-  border-color: color-mix(in srgb, var(--link) 36%, var(--divider));
-  background: var(--selection);
-  color: var(--link);
-}
-
-.resource-tag:focus-visible {
-  outline: 2px solid var(--link);
-  outline-offset: 2px;
-}
-
-.no-tags {
-  color: var(--text-faint);
-  font-size: 10.5px;
 }
 
 .resource-links {
@@ -1685,95 +1683,11 @@ function goToPage(next: number) {
   font-size: 10.5px;
 }
 
-.resource-detail {
-  display: grid;
-  gap: 10px;
-  padding: 12px 4px 14px 130px;
-  border-top: 1px solid color-mix(in srgb, var(--divider) 72%, transparent);
-}
-
-.detail-grid {
-  display: grid;
-  grid-template-columns: 1.15fr 1.15fr .8fr;
-  gap: 14px;
-}
-
-.detail-grid > div,
-.detail-review-notes {
-  display: grid;
-  align-content: start;
-  gap: 4px;
-  min-width: 0;
-}
-
-.detail-label {
+.group-scope-hint {
   color: var(--text-faint);
   font-size: 10px;
-  font-weight: 680;
-  letter-spacing: .03em;
-}
-
-.detail-grid p,
-.detail-review-notes ul,
-.detail-note {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: 11px;
-  line-height: 1.55;
-  overflow-wrap: anywhere;
-}
-
-.detail-code {
-  color: var(--text-faint) !important;
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-  font-size: 10px !important;
-}
-
-.issue-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.issue-list span {
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: var(--warn-bg);
-  color: var(--warn);
-  font-size: 10px;
-}
-
-.detail-review-notes ul {
-  padding-left: 16px;
-}
-
-.detail-note {
-  padding: 6px 9px;
-  border-left: 2px solid var(--link);
-  background: color-mix(in srgb, var(--surface-2) 60%, transparent);
-  color: var(--text-soft);
-}
-
-.detail-note strong {
-  color: var(--text);
-}
-
-.detail-links {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 14px;
-  font-size: 11px;
-}
-
-.detail-links a {
-  color: var(--link);
-  font-weight: 620;
-  text-decoration: none;
-}
-
-.detail-links a:hover {
-  text-decoration: underline;
+  line-height: 1.45;
+  text-align: center;
 }
 
 .resource-pager {
@@ -1825,6 +1739,11 @@ function goToPage(next: number) {
   color: var(--warn);
 }
 
+.review-target .review-target-scope {
+  color: var(--link);
+  font-weight: 620;
+}
+
 .review-note-field {
   display: grid;
   gap: 6px;
@@ -1873,10 +1792,6 @@ function goToPage(next: number) {
     text-underline-offset: 3px;
   }
 
-  .resource-tag:hover {
-    border-color: color-mix(in srgb, var(--link) 34%, var(--divider));
-    color: var(--link);
-  }
 }
 
 @media (max-width: 1024px) {
@@ -1902,6 +1817,7 @@ function goToPage(next: number) {
     grid-column: 1 / -1;
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     padding-left: 110px;
   }
 
@@ -1910,12 +1826,9 @@ function goToPage(next: number) {
     min-width: 76px;
   }
 
-  .resource-detail {
-    padding-left: 114px;
-  }
-
-  .detail-grid {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  .group-scope-hint {
+    flex-basis: 100%;
+    text-align: left;
   }
 }
 
@@ -1955,14 +1868,6 @@ function goToPage(next: number) {
     padding-left: 99px;
   }
 
-  .resource-detail {
-    padding: 11px 2px 13px;
-  }
-
-  .detail-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .resource-search input,
   .sync-field input,
   .review-note-field textarea {
@@ -1983,15 +1888,9 @@ function goToPage(next: number) {
 
   .resource-actions {
     padding-left: 0;
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .resource-actions :deep(.app-button) {
-    width: 100%;
-  }
-
-  .resource-actions :deep(.bare-control) {
+  .group-scope-hint {
     grid-column: 1 / -1;
   }
 
@@ -2005,9 +1904,9 @@ function goToPage(next: number) {
 }
 
 @media (pointer: coarse) {
-  .resource-tag,
   .resource-links :deep(.bare-control),
   .resource-actions :deep(.app-button),
+  .resource-actions :deep(.bare-control),
   .filter-bar > :deep(.app-button),
   .sync-field :deep(.select-control),
   .filter-select :deep(.select-control) {

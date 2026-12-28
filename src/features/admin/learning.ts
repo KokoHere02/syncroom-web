@@ -13,6 +13,7 @@ export interface LearningResource {
   tags: string[]
   decision: LearningDecision
   title: string
+  episodeTitle: string
   description: string
   url: string
   imageUrl: string
@@ -42,6 +43,41 @@ export interface LearningResource {
   revision: number
 }
 
+export interface LearningResourceGroup {
+  collectionId: string
+  provider: LearningProvider
+  subject: string
+  tags: string[]
+  decision: LearningDecision
+  title: string
+  description: string
+  url: string
+  imageUrl: string
+  resourceType: string
+  organization: string
+  language: string
+  freeStatus: string
+  licenseCode: string
+  licenseUrl: string
+  topics: string[]
+  evidence: string[]
+  issues: string[]
+  reviewNotes: string[]
+  reviewStatus: LearningReviewStatus
+  reviewNote: string
+  reviewedBy: string
+  reviewedAtMs: number
+  fetchedAtMs: number
+  updatedAtMs: number
+  revision: number
+  episodeCount: number
+  pendingCount: number
+  approvedCount: number
+  rejectedCount: number
+  videoAvailableCount: number
+  episodes: LearningResource[]
+}
+
 export interface LearningResourceSummary {
   total: number
   shortlisted: number
@@ -54,7 +90,7 @@ export interface LearningResourceSummary {
 }
 
 export interface LearningResourcePage {
-  items: LearningResource[]
+  items: LearningResourceGroup[]
   total: number
   page: number
   pageSize: number
@@ -109,19 +145,21 @@ export interface LearningResourceReviewInput {
   revision: number
 }
 
-export interface LearningResourceReviewResult {
-  id: string
+export interface LearningResourceCollectionReviewResult {
+  collectionId: string
   reviewStatus: LearningReviewStatus
   reviewNote: string
   reviewedBy: string
   reviewedAtMs: number
   revision: number
+  episodeCount: number
 }
 
-export interface LearningResourceTagsResult {
-  id: string
+export interface LearningResourceCollectionTagsResult {
+  collectionId: string
   tags: string[]
   revision: number
+  episodeCount: number
 }
 
 export const learningProviderLabels: Record<LearningProvider | 'all', string> = {
@@ -274,6 +312,7 @@ function parseResource(value: unknown): LearningResource {
     tags: requireStringArray(row.tags, '学习资源标签'),
     decision: parseDecision(row.machine_decision),
     title: requireString(row, 'title', '学习资源'),
+    episodeTitle: optionalString(row, 'episode_title', '学习资源'),
     description: optionalString(row, 'description', '学习资源'),
     url: requireString(row, 'url', '学习资源'),
     imageUrl: optionalString(row, 'image_url', '学习资源'),
@@ -301,6 +340,48 @@ function parseResource(value: unknown): LearningResource {
     createdAtMs: requireInteger(row, 'created_at_ms', '学习资源'),
     updatedAtMs: requireInteger(row, 'updated_at_ms', '学习资源'),
     revision: requireInteger(row, 'revision', '学习资源', 1),
+  }
+}
+
+function parseResourceGroup(value: unknown): LearningResourceGroup {
+  const row = requireRecord(value, '学习资源合集')
+  if (!Array.isArray(row.episodes)) invalid('学习资源合集')
+  const episodes = row.episodes.map(parseResource)
+  const episodeCount = requireInteger(row, 'episode_count', '学习资源合集', 1)
+  if (episodeCount !== episodes.length) invalid('学习资源合集')
+  return {
+    collectionId: requireString(row, 'collection_id', '学习资源合集'),
+    provider: parseProvider(row.provider),
+    subject: optionalString(row, 'subject', '学习资源合集'),
+    tags: requireStringArray(row.tags, '学习资源合集标签'),
+    decision: parseDecision(row.machine_decision),
+    title: requireString(row, 'title', '学习资源合集'),
+    description: optionalString(row, 'description', '学习资源合集'),
+    url: requireString(row, 'url', '学习资源合集'),
+    imageUrl: optionalString(row, 'image_url', '学习资源合集'),
+    resourceType: optionalString(row, 'resource_type', '学习资源合集'),
+    organization: optionalString(row, 'organization', '学习资源合集'),
+    language: optionalString(row, 'language', '学习资源合集'),
+    freeStatus: optionalString(row, 'free_status', '学习资源合集'),
+    licenseCode: optionalString(row, 'license_code', '学习资源合集'),
+    licenseUrl: optionalString(row, 'license_url', '学习资源合集'),
+    topics: requireStringArray(row.topics, '学习资源合集主题'),
+    evidence: requireStringArray(row.evidence, '学习资源合集证据'),
+    issues: requireStringArray(row.issues, '学习资源合集问题'),
+    reviewNotes: requireStringArray(row.review_notes, '学习资源合集复核提示'),
+    reviewStatus: parseReviewStatus(row.review_status),
+    reviewNote: optionalString(row, 'review_note', '学习资源合集'),
+    reviewedBy: optionalString(row, 'reviewed_by', '学习资源合集'),
+    reviewedAtMs: requireInteger(row, 'reviewed_at_ms', '学习资源合集'),
+    fetchedAtMs: requireInteger(row, 'fetched_at_ms', '学习资源合集'),
+    updatedAtMs: requireInteger(row, 'updated_at_ms', '学习资源合集'),
+    revision: requireInteger(row, 'revision', '学习资源合集', 1),
+    episodeCount,
+    pendingCount: requireInteger(row, 'pending_count', '学习资源合集'),
+    approvedCount: requireInteger(row, 'approved_count', '学习资源合集'),
+    rejectedCount: requireInteger(row, 'rejected_count', '学习资源合集'),
+    videoAvailableCount: requireInteger(row, 'video_available_count', '学习资源合集'),
+    episodes,
   }
 }
 
@@ -336,18 +417,6 @@ function parseSyncSource(value: unknown): LearningSyncSource {
   }
 }
 
-function parseReviewResult(value: unknown): LearningResourceReviewResult {
-  const row = requireRecord(value, '学习资源复核结果')
-  return {
-    id: requireString(row, 'id', '学习资源复核结果'),
-    reviewStatus: parseReviewStatus(row.review_status),
-    reviewNote: optionalString(row, 'review_note', '学习资源复核结果'),
-    reviewedBy: optionalString(row, 'reviewed_by', '学习资源复核结果'),
-    reviewedAtMs: requireInteger(row, 'reviewed_at_ms', '学习资源复核结果'),
-    revision: requireInteger(row, 'revision', '学习资源复核结果', 1),
-  }
-}
-
 export async function fetchLearningResources(
   filters: LearningResourceFilters,
   signal: AbortSignal,
@@ -366,7 +435,7 @@ export async function fetchLearningResources(
   if (!Array.isArray(root.items)) invalid('学习资源列表')
   if (!Array.isArray(root.available_tags)) invalid('学习资源标签配置')
   return {
-    items: root.items.map(parseResource),
+    items: root.items.map(parseResourceGroup),
     total: requireInteger(root, 'total', '学习资源列表'),
     page: requireInteger(root, 'page', '学习资源列表', 1),
     pageSize: requireInteger(root, 'page_size', '学习资源列表', 1),
@@ -399,13 +468,13 @@ export async function fetchLearningSyncJobs(signal: AbortSignal): Promise<Learni
   return root.items.map(parseSyncJob)
 }
 
-export async function updateLearningResourceReview(
-  resourceId: string,
+export async function updateLearningCollectionReview(
+  collectionId: string,
   input: LearningResourceReviewInput,
   signal?: AbortSignal,
-): Promise<LearningResourceReviewResult> {
+): Promise<LearningResourceCollectionReviewResult> {
   const value = await adminRequest(
-    '/admin/learning-resources/' + encodeURIComponent(resourceId),
+    '/admin/learning-resources/collections/' + encodeURIComponent(collectionId),
     'PATCH',
     {
       review_status: input.reviewStatus,
@@ -414,34 +483,45 @@ export async function updateLearningResourceReview(
     },
     signal,
   )
-  return parseReviewResult(value)
+  const row = requireRecord(value, '学习资源合集复核结果')
+  return {
+    collectionId: requireString(row, 'collection_id', '学习资源合集复核结果'),
+    reviewStatus: parseReviewStatus(row.review_status),
+    reviewNote: optionalString(row, 'review_note', '学习资源合集复核结果'),
+    reviewedBy: optionalString(row, 'reviewed_by', '学习资源合集复核结果'),
+    reviewedAtMs: requireInteger(row, 'reviewed_at_ms', '学习资源合集复核结果'),
+    revision: requireInteger(row, 'revision', '学习资源合集复核结果', 1),
+    episodeCount: requireInteger(row, 'episode_count', '学习资源合集复核结果', 1),
+  }
 }
 
 export async function listAdminLearningTags(signal?: AbortSignal): Promise<string[]> {
   const value = await adminRequest('/admin/terms', 'GET', undefined, signal)
   if (!Array.isArray(value)) invalid('标签词条')
   return value
-    .filter((item): item is Record<string, unknown> => isRecord(item) && item.kind === 'tag' && item.active === true)
+    .filter((item): item is Record<string, unknown> =>
+      isRecord(item) && item.kind === 'tag' && (item.active === true || item.active === 1))
     .sort((left, right) => Number(left.sort_order ?? 0) - Number(right.sort_order ?? 0) ||
       String(left.name ?? '').localeCompare(String(right.name ?? '')))
     .map(item => requireString(item, 'name', '标签词条'))
 }
 
-export async function updateLearningResourceTags(
-  resourceId: string,
+export async function updateLearningCollectionTags(
+  collectionId: string,
   input: { tags: readonly string[]; revision: number },
   signal?: AbortSignal,
-): Promise<LearningResourceTagsResult> {
+): Promise<LearningResourceCollectionTagsResult> {
   const value = await adminRequest(
-    '/admin/learning-resources/' + encodeURIComponent(resourceId) + '/tags',
+    '/admin/learning-resources/collections/' + encodeURIComponent(collectionId) + '/tags',
     'PUT',
     { tags: [...input.tags], revision: input.revision },
     signal,
   )
-  const row = requireRecord(value, '学习资源标签更新结果')
+  const row = requireRecord(value, '学习资源合集标签更新结果')
   return {
-    id: requireString(row, 'id', '学习资源标签更新结果'),
-    tags: requireStringArray(row.tags, '学习资源标签更新结果'),
-    revision: requireInteger(row, 'revision', '学习资源标签更新结果', 1),
+    collectionId: requireString(row, 'collection_id', '学习资源合集标签更新结果'),
+    tags: requireStringArray(row.tags, '学习资源合集标签更新结果'),
+    revision: requireInteger(row, 'revision', '学习资源合集标签更新结果', 1),
+    episodeCount: requireInteger(row, 'episode_count', '学习资源合集标签更新结果', 1),
   }
 }
