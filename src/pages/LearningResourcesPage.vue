@@ -338,7 +338,12 @@ onBeforeUnmount(() => {
                     <span class="tag">{{ item.licenseCode || '许可以来源页为准' }}</span>
                   </div>
 
-                  <div v-if="item.tags.length" class="course-topics" aria-label="学习资源标签">
+                  <div
+                    v-if="item.tags.length"
+                    class="course-topics"
+                    aria-label="学习资源标签"
+                    :title="item.tags.map(itemTag => '#' + itemTag).join(' ')"
+                  >
                     <span v-for="itemTag in item.tags.slice(0, 5)" :key="itemTag">#{{ itemTag }}</span>
                     <small v-if="item.tags.length > 5">+{{ item.tags.length - 5 }}</small>
                   </div>
@@ -442,7 +447,7 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 12px 20px;
-  padding: 28px 0 14px;
+  padding: 20px 0 10px;
   border-bottom: 1px solid var(--divider);
 }
 
@@ -534,8 +539,8 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px 16px;
-  min-height: 48px;
-  padding: 12px 0 14px;
+  min-height: 42px;
+  padding: 9px 0 11px;
   color: var(--text-muted);
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
@@ -553,8 +558,8 @@ onBeforeUnmount(() => {
 
 .course-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 20px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+  gap: 16px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -624,22 +629,22 @@ onBeforeUnmount(() => {
 .cover-pills {
   position: absolute;
   z-index: 1;
-  top: 10px;
-  left: 10px;
+  top: 8px;
+  left: 8px;
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 5px;
 }
 
 .source-pill {
   display: inline-flex;
   align-items: center;
-  min-height: 23px;
-  padding: 2px 8px;
+  min-height: 21px;
+  padding: 2px 7px;
   border-radius: 999px;
   background: rgba(9, 14, 22, .74);
   color: #f4f7fb;
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 650;
   line-height: 1.35;
   backdrop-filter: blur(8px);
@@ -660,16 +665,16 @@ onBeforeUnmount(() => {
 .cover-count {
   position: absolute;
   z-index: 1;
-  right: 10px;
-  bottom: 10px;
+  right: 8px;
+  bottom: 8px;
   display: inline-flex;
   align-items: center;
-  min-height: 23px;
-  padding: 2px 9px;
+  min-height: 21px;
+  padding: 2px 8px;
   border-radius: 999px;
   background: rgba(9, 14, 22, .78);
   color: #f4f7fb;
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 650;
   line-height: 1.35;
   font-variant-numeric: tabular-nums;
@@ -680,28 +685,36 @@ onBeforeUnmount(() => {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 9px;
+  gap: 6px;
   min-width: 0;
-  padding: 16px;
+  padding: 12px 13px 13px;
 }
 
 .course-meta {
   margin: 0;
   overflow: hidden;
   color: var(--text-muted);
-  font-size: 11.5px;
-  line-height: 1.45;
+  font-size: 11px;
+  line-height: 1.4;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .course-body h2 {
   margin: 0;
-  font-size: 16px;
+  font-size: 14.5px;
   font-weight: 670;
-  line-height: 1.42;
+  line-height: 1.4;
   letter-spacing: -.015em;
   overflow-wrap: anywhere;
+}
+
+.course-title-button,
+.course-body h2 > a {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .course-body h2 a {
@@ -716,7 +729,6 @@ onBeforeUnmount(() => {
 }
 
 .course-title-button {
-  display: inline;
   padding: 0;
   border: 0;
   background: none;
@@ -739,31 +751,30 @@ onBeforeUnmount(() => {
   margin: 0;
   overflow: hidden;
   color: var(--text-soft);
-  font-size: 12.5px;
-  line-height: 1.65;
+  font-size: 12px;
+  line-height: 1.55;
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 2;
 }
 
 .course-tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
-  margin-top: 2px;
+  gap: 4px;
 }
 
 .tag {
   display: inline-flex;
   align-items: center;
   max-width: 100%;
-  padding: 3px 8px;
+  padding: 2px 7px;
   border-radius: 999px;
   background: var(--surface-2);
   color: var(--text-muted);
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 620;
-  line-height: 1.45;
+  line-height: 1.4;
   overflow-wrap: anywhere;
 }
 
@@ -773,13 +784,13 @@ onBeforeUnmount(() => {
 }
 
 .course-topics {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 6px;
+  display: block;
+  overflow: hidden;
   color: var(--text-faint);
-  font-size: 10.5px;
+  font-size: 10px;
   line-height: 1.45;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .course-topics span {
@@ -796,19 +807,19 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px 14px;
+  gap: 5px 8px;
   margin-top: auto;
-  padding-top: 10px;
+  padding-top: 7px;
   border-top: 1px solid color-mix(in srgb, var(--divider) 70%, transparent);
-  font-size: 12px;
+  font-size: 11px;
   line-height: 1.45;
 }
 
 .course-actions .collection-link {
-  min-height: 34px;
-  padding: 4px 10px;
+  min-height: 31px;
+  padding: 3px 8px;
   border-radius: 8px;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 650;
   text-decoration: none;
 }
@@ -826,8 +837,8 @@ onBeforeUnmount(() => {
 }
 
 .collection-link svg {
-  width: 13px;
-  height: 13px;
+  width: 12px;
+  height: 12px;
   flex: none;
   fill: currentColor;
   stroke: none;
@@ -840,6 +851,7 @@ onBeforeUnmount(() => {
   color: var(--text-muted);
   font-weight: 550;
   text-decoration: none;
+  white-space: nowrap;
 }
 
 .secondary-link:hover {
@@ -915,8 +927,8 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   gap: 12px;
-  margin-top: 26px;
-  padding-top: 18px;
+  margin-top: 20px;
+  padding-top: 14px;
   border-top: 1px solid var(--divider);
   color: var(--text-muted);
   font-size: 12.5px;
@@ -931,10 +943,10 @@ onBeforeUnmount(() => {
 
 .skeleton-card {
   display: grid;
-  gap: 10px;
+  gap: 8px;
   align-content: start;
-  min-height: 300px;
-  padding: 0 0 16px;
+  min-height: 350px;
+  padding: 0 0 13px;
   overflow: hidden;
   border: 1px solid var(--divider);
   border-radius: 16px;
@@ -962,7 +974,7 @@ onBeforeUnmount(() => {
 
 .skeleton-line {
   height: 11px;
-  margin: 0 16px;
+  margin: 0 13px;
   border-radius: 999px;
 }
 
@@ -1019,12 +1031,6 @@ onBeforeUnmount(() => {
   }
 }
 
-@media (max-width: 1100px) {
-  .course-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
 @media (max-width: 760px) {
   .learning-frame {
     padding: 0 16px 52px;
@@ -1043,16 +1049,15 @@ onBeforeUnmount(() => {
   }
 
   .learning-context {
-    padding: 10px 0 12px;
+    padding: 8px 0 10px;
   }
 
   .course-grid {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 16px;
+    gap: 14px;
   }
 
   .course-body {
-    padding: 14px;
+    padding: 12px;
   }
 }
 
