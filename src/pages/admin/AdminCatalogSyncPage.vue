@@ -20,6 +20,7 @@ import {
   type CatalogSyncInput,
   type CatalogSyncJob,
   type CatalogSyncMode,
+  type CatalogSyncProvider,
   type CatalogSyncSort,
   type CatalogSyncWorkType,
 } from '../../features/admin/api'
@@ -63,7 +64,6 @@ const genreOptions = [
   { value: 'all', label: '不限' },
   { value: 'action', label: '动作' },
   { value: 'adventure', label: '冒险' },
-  { value: 'animation', label: '动画' },
   { value: 'comedy', label: '喜剧' },
   { value: 'crime', label: '犯罪' },
   { value: 'documentary', label: '纪录片' },
@@ -74,8 +74,17 @@ const genreOptions = [
   { value: 'science_fiction', label: '科幻' },
 ] as const
 
-const providerLabels: Record<string, string> = { tmdb: 'TMDB', anilist: 'AniList（历史）' }
+const providerLabels: Record<CatalogSyncProvider, string> = { tmdb: 'TMDB', anilist: 'AniList' }
 const typeLabels: Record<CatalogSyncWorkType, string> = { movie: '电影', tv: '剧集', anime: '动漫' }
+const formatLabels: Record<string, string> = {
+  tv: 'TV',
+  tv_short: '短篇 TV',
+  movie: '剧场版',
+  ova: 'OVA',
+  ona: 'ONA',
+  special: '特别篇',
+  music: '音乐',
+}
 const sortLabels: Record<CatalogSyncSort, string> = {
   popularity: '热门优先',
   rating: '评分优先',
@@ -139,9 +148,11 @@ const pageError = computed(() => {
   return ''
 })
 const normalizedQuery = computed(() => query.value.trim())
+const usesAniList = computed(() => workType.value === 'anime')
+const searchedProvider = computed(() => catalogProvider(searchedType.value))
 const rawQueryError = computed(() => {
   if (mode.value !== 'search') return ''
-  if (!normalizedQuery.value) return '请输入要搜索的片名、剧名或原名'
+  if (!normalizedQuery.value) return '请输入要搜索的片名、剧名、动漫名或原名'
   if ([...normalizedQuery.value].length > 100) return '关键词不能超过 100 个字符'
   return ''
 })
@@ -149,7 +160,7 @@ const queryError = computed(() => searchTouched.value ? rawQueryError.value : ''
 const normalizedYearFrom = computed(() => parseOptionalYear(yearFrom.value))
 const normalizedYearTo = computed(() => parseOptionalYear(yearTo.value))
 const yearError = computed(() => {
-  if (mode.value !== 'discover') return ''
+  if (mode.value !== 'discover' || usesAniList.value) return ''
   for (const year of [normalizedYearFrom.value, normalizedYearTo.value]) {
     if (Number.isNaN(year)) return '年份请输入四位数字'
     if (year !== 0 && (year < 1800 || year > 2200)) return '年份应在 1800 到 2200 之间'
@@ -197,7 +208,6 @@ const displayedTotalPages = computed(() => Math.max(1, searchResult.value?.total
 const resultCountLabel = computed(() => {
   const result = searchResult.value
   if (!result) return ''
-  if (result.workType === 'anime') return `本页 ${result.items.length} 部动画`
   return `共 ${result.totalResults} 条`
 })
 const canGoPrevPage = computed(() =>
@@ -210,25 +220,29 @@ const canGoNextPage = computed(() =>
 
 const sortDescription = computed(() => {
   if (sort.value === 'rating') {
-    return '按 TMDB 评分从高到低，仅纳入至少 200 人评分的作品。'
+    return usesAniList.value
+      ? '按 AniList 评分从高到低排列。'
+      : '按 TMDB 评分从高到低，仅纳入至少 200 人评分的作品。'
   }
   if (sort.value === 'latest') {
     return workType.value === 'movie'
       ? '按上映日期从新到旧排列。'
       : '按首播日期从新到旧排列。'
   }
-  return '按 TMDB 当前热度从高到低排列。'
+  return usesAniList.value
+    ? '按 AniList 热度从高到低排列。'
+    : '按 TMDB 当前热度从高到低排列。'
 })
 
 const searchDescription = computed(() => {
-  if (workType.value === 'anime') {
-    return '按 TMDB 相关度搜索，仅展示 TMDB 动画作品，勾选后手动导入。'
+  if (usesAniList.value) {
+    return '只搜索 AniList 动漫作品；有中文补丁时显示中文标题，否则显示日文原名。'
   }
-  return '按 TMDB 相关度搜索，结果不会自动导入，由你勾选后再导入。'
+  return '按 TMDB 相关度搜索电影或剧集；动画作品请切换到动漫分类使用 AniList。'
 })
 
 const executionSummary = computed(() => {
-  const parts = [typeLabels[workType.value]]
+  const parts = [typeLabels[workType.value], providerLabels[catalogProvider(workType.value)]]
   if (mode.value === 'search') {
     if (!hasSearched.value) {
       parts.push('搜索后勾选要导入的作品')
@@ -239,9 +253,7 @@ const executionSummary = computed(() => {
       } else if (searchResult.value) {
         const result = searchResult.value
         parts.push(`第 ${result.page} / ${displayedTotalPages.value} 页`)
-        parts.push(result.workType === 'anime'
-          ? `本页 ${result.items.length} 部动画`
-          : `共 ${result.totalResults} 条`)
+        parts.push(`共 ${result.totalResults} 条`)
       } else if (searchError.value) {
         parts.push('搜索失败')
       }
@@ -249,13 +261,13 @@ const executionSummary = computed(() => {
     return parts.join(' · ')
   }
   parts.push(sortLabels[sort.value])
-  if (region.value !== 'all') {
+  if (!usesAniList.value && region.value !== 'all') {
     parts.push(regionLabels[region.value] || region.value)
   }
-  if (normalizedYearFrom.value || normalizedYearTo.value) {
+  if (!usesAniList.value && (normalizedYearFrom.value || normalizedYearTo.value)) {
     parts.push(formatYearRange(normalizedYearFrom.value, normalizedYearTo.value))
   }
-  if (genre.value !== 'all') parts.push(genreLabels[genre.value] || genre.value)
+  if (!usesAniList.value && genre.value !== 'all') parts.push(genreLabels[genre.value] || genre.value)
   if (!pageError.value) parts.push(`约 ${pageCount.value * 20} 条`)
   return parts.join(' · ')
 })
@@ -270,6 +282,10 @@ function parseOptionalYear(value: string) {
   const trimmed = value.trim()
   if (!trimmed) return 0
   return parseWholeNumber(trimmed)
+}
+
+function catalogProvider(type: CatalogSyncWorkType): CatalogSyncProvider {
+  return type === 'anime' ? 'anilist' : 'tmdb'
 }
 
 function formatYearRange(from: number, to: number) {
@@ -362,7 +378,7 @@ async function executeSearch(
   }
   try {
     const result = await searchCatalogCandidates(
-      { type: searchType, query: queryText, page },
+      { provider: catalogProvider(searchType), type: searchType, query: queryText, page },
       controller.signal,
     )
     if (token !== searchToken) return
@@ -480,7 +496,7 @@ async function importSelected() {
   importReport.value = null
   try {
     const outcome = await importCatalogSelection(
-      { type: target.workType, externalIds: ids },
+      { provider: target.provider, type: target.workType, externalIds: ids },
       controller.signal,
     )
     if (token !== importToken || controller.signal.aborted) return
@@ -588,17 +604,19 @@ watch(retryCount, async (_, __, cleanup) => {
 async function submitSync() {
   if (mode.value !== 'discover' || !canSubmit.value) return
   const input: CatalogSyncInput = {
-    provider: 'tmdb',
+    provider: catalogProvider(workType.value),
     type: workType.value,
     mode: 'discover',
     pages: pageCount.value,
     sort: sort.value,
-    filters: {
-      region: region.value !== 'all' ? region.value : undefined,
-      genre: genre.value !== 'all' ? genre.value : undefined,
-      year_from: normalizedYearFrom.value || undefined,
-      year_to: normalizedYearTo.value || undefined,
-    },
+    filters: usesAniList.value
+      ? undefined
+      : {
+          region: region.value !== 'all' ? region.value : undefined,
+          genre: genre.value !== 'all' ? genre.value : undefined,
+          year_from: normalizedYearFrom.value || undefined,
+          year_to: normalizedYearTo.value || undefined,
+        },
   }
   isSubmitting.value = true
   submitError.value = ''
@@ -664,12 +682,12 @@ onUnmounted(() => {
   <section class="catalog-sync">
     <AdminPageHeader title="目录同步">
       <template #meta>
-        <p class="page-lead">增量补充 TMDB 片库</p>
+        <p class="page-lead">按来源维护影视与动漫目录</p>
       </template>
       <template #actions>
         <span class="source-badge">
           <i aria-hidden="true" />
-          TMDB
+          {{ providerLabels[catalogProvider(workType)] }}
         </span>
       </template>
     </AdminPageHeader>
@@ -708,7 +726,7 @@ onUnmounted(() => {
               @select="setSort"
             />
           </div>
-          <div class="labeled-control region-control">
+          <div v-if="!usesAniList" class="labeled-control region-control">
             <span class="control-prefix">地区:</span>
             <AppSelect
               :value="region"
@@ -717,7 +735,7 @@ onUnmounted(() => {
               @select="region = $event"
             />
           </div>
-          <div class="labeled-control genre-control">
+          <div v-if="!usesAniList" class="labeled-control genre-control">
             <span class="control-prefix">题材:</span>
             <AppSelect
               :value="genre"
@@ -726,7 +744,7 @@ onUnmounted(() => {
               @select="genre = $event"
             />
           </div>
-          <div class="year-range" :class="{ 'is-invalid': Boolean(yearError) }">
+          <div v-if="!usesAniList" class="year-range" :class="{ 'is-invalid': Boolean(yearError) }">
             <span class="control-prefix">年份:</span>
             <label>
               <input
@@ -829,7 +847,9 @@ onUnmounted(() => {
       </div>
 
       <p v-if="mode === 'search' && !hasSearched" class="mode-hint">
-        输入片名、剧名或原名搜索 TMDB 候选作品。结果会先列在这里，由你勾选后再导入目录。
+        {{ usesAniList
+          ? '输入中文名、日文名或罗马音搜索 AniList 动漫。结果会先列在这里，由你勾选后再导入。'
+          : '输入片名、剧名或原名搜索 TMDB 候选作品。结果会先列在这里，由你勾选后再导入目录。' }}
       </p>
 
       <div v-if="queryError || (mode === 'discover' && (yearError || pageError))" class="form-errors">
@@ -905,7 +925,7 @@ onUnmounted(() => {
           <p>{{ importReport.failed.length }} 部作品未能导入，失败项已保留选中，可重试。</p>
           <ul>
             <li v-for="failure in importReport.failed" :key="failure.externalId">
-              <strong>{{ failure.title || `TMDB #${failure.externalId}` }}</strong>
+              <strong>{{ failure.title || `${providerLabels[searchedProvider]} #${failure.externalId}` }}</strong>
               <span>{{ failure.message }}</span>
             </li>
           </ul>
@@ -917,7 +937,7 @@ onUnmounted(() => {
         <AdminStatePanel
           v-if="searchBusy"
           state="loading"
-          title="正在搜索 TMDB 候选作品…"
+          :title="`正在搜索 ${providerLabels[searchedProvider]} 候选作品…`"
           description="搜索只读取候选信息，不会自动写入目录。"
           compact
         />
@@ -934,8 +954,8 @@ onUnmounted(() => {
           v-else-if="!searchItems.length"
           state="empty"
           title="没有找到匹配作品"
-          :description="searchResult?.workType === 'anime'
-            ? '当前仅展示 TMDB 动画作品，可换一个关键词或翻到下一页查看。'
+          :description="searchResult?.provider === 'anilist'
+            ? '当前只搜索 AniList 动漫，可换一个中文、日文或罗马音关键词再试。'
             : '换一个更短的片名、原名或调整作品类型再试试。'"
           compact
         />
@@ -991,6 +1011,12 @@ onUnmounted(() => {
                   <span v-if="item.alreadyImported" class="candidate-imported">已收录</span>
                   <span v-if="item.releaseYear" class="meta-fact">{{ item.releaseYear }}</span>
                   <span class="meta-fact">{{ typeLabels[item.workType] }}</span>
+                  <span
+                    v-if="item.workType === 'anime' && item.format"
+                    class="meta-fact"
+                  >
+                    {{ formatLabels[item.format] || item.format }}
+                  </span>
                   <span v-if="item.region" class="meta-fact">{{ item.region }}</span>
                   <span v-if="item.episodeCount > 0" class="meta-fact">{{ item.episodeCount }} 集</span>
                 </span>

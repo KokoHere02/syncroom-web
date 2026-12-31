@@ -824,7 +824,7 @@ export interface CatalogSyncFilterInput {
 }
 
 export interface CatalogSyncInput {
-  provider: 'tmdb'
+  provider: CatalogSyncProvider
   type: CatalogSyncWorkType
   mode: CatalogSyncMode
   query?: string
@@ -861,6 +861,7 @@ export interface CatalogSyncJob {
 export interface CatalogCandidate {
   externalId: string
   workType: CatalogSyncWorkType
+  format: string
   title: string
   originalTitle: string
   overview: string
@@ -880,7 +881,7 @@ export interface CatalogCandidate {
 }
 
 export interface CatalogSearchResult {
-  provider: 'tmdb'
+  provider: CatalogSyncProvider
   workType: CatalogSyncWorkType
   query: string
   page: number
@@ -937,6 +938,7 @@ function parseCatalogCandidate(value: unknown): CatalogCandidate {
   return {
     externalId: requiredString(row, 'external_id'),
     workType,
+    format: optionalString(row, 'format'),
     title: requiredString(row, 'title'),
     originalTitle: optionalString(row, 'original_title'),
     overview: optionalString(row, 'overview'),
@@ -957,12 +959,12 @@ function parseCatalogCandidate(value: unknown): CatalogCandidate {
 }
 
 function parseCatalogSearchResult(value: unknown): CatalogSearchResult {
-  const row = requireRecord(value, 'TMDB 搜索结果')
+  const row = requireRecord(value, '搜索结果')
   const provider = requiredString(row, 'provider')
-  if (provider !== 'tmdb') invalid('搜索来源')
+  if (provider !== 'tmdb' && provider !== 'anilist') invalid('搜索来源')
   const workType = requiredString(row, 'work_type')
   if (!isCatalogWorkType(workType)) invalid('搜索作品类型')
-  if (!Array.isArray(row.items)) invalid('TMDB 搜索结果')
+  if (!Array.isArray(row.items)) invalid('搜索结果')
   return {
     provider,
     workType,
@@ -1068,11 +1070,11 @@ export async function triggerCatalogSync(
 }
 
 export async function searchCatalogCandidates(
-  input: { type: CatalogSyncWorkType; query: string; page: number },
+  input: { provider: CatalogSyncProvider; type: CatalogSyncWorkType; query: string; page: number },
   signal?: AbortSignal,
 ): Promise<CatalogSearchResult> {
   const query = queryString({
-    provider: 'tmdb',
+    provider: input.provider,
     type: input.type,
     query: input.query,
     page: input.page,
@@ -1082,14 +1084,14 @@ export async function searchCatalogCandidates(
 }
 
 export async function importCatalogSelection(
-  input: { type: CatalogSyncWorkType; externalIds: readonly string[] },
+  input: { provider: CatalogSyncProvider; type: CatalogSyncWorkType; externalIds: readonly string[] },
   signal?: AbortSignal,
 ): Promise<CatalogImportResult> {
   const value = await adminRequest(
     '/admin/catalog-sync/import',
     'POST',
     {
-      provider: 'tmdb',
+      provider: input.provider,
       type: input.type,
       external_ids: [...input.externalIds],
     },
